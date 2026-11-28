@@ -62,7 +62,7 @@ void Views::setup()
 	scoreYOffset = 0;
 	scoreXStartPnt = 0;
 	scoreBackgroundWidth = view.screenWidth/2;
-	scoreBackgroundHeight = workspace.belowBase; // - cursorHeight;
+	scoreBackgroundHeight = areaBottom(); // - cursorHeight;
 	scoreMoveXCommand = false;
 	scoreMoveYCommand = false;
 	mustUpdateScore = false;
@@ -455,7 +455,7 @@ void Views::drawScore()
 			cv().setColor(atBrightness(color, brightnessCoeff));
 			if (scoreOrientation == 0) {
 				// down to the area below the panes (the messages of the lines, or the shell), as the line that separates the panes
-				cv().line(view.middleOfScreenX, 0, view.middleOfScreenX, workspace.panesBottom());
+				cv().line(view.middleOfScreenX, 0, view.middleOfScreenX, panesBottom());
 			}
 			else {
 				cv().line(0, scoreBackgroundHeight, view.screenWidth, scoreBackgroundHeight);
@@ -987,7 +987,7 @@ void Views::calculateStaffPositions(int bar, bool windowChanged)
 	float minDiff = view.staffLinesDist * 6;
 	requiredDiff = std::max(requiredDiff, minDiff);
 	// the score is displayed in the whole height (vertical view), or in the upper half (horizontal view)
-	float fullHeight = workspace.belowBase - cursorHeight;
+	float fullHeight = areaBottom() - cursorHeight;
 	// in horizontal view, the height of the score background depends on the pane configuration
 	// (see swapScorePosition()), so we use that, if the score is currently displayed horizontally
 	float horizontalHeight = fullHeight / 2;
@@ -1029,6 +1029,23 @@ void Views::swapScorePosition(int orientation)
 	// update the scoreOrientation variable before anything else because it is used in setPaneCoords()
 	// which in turn is called when viewing the score in horizontal view, before calculating the score's size and coords
 	scoreOrientation = orientation;
+	// without panes, the score fills the window, in any orientation
+	if (workspace == nullptr) {
+		scoreXOffset = 0;
+		scoreYOffset = 0;
+		scoreBackgroundWidth = view.screenWidth;
+		scoreBackgroundHeight = areaBottom();
+		view.pianoRollKeysWidth = scoreBackgroundWidth / KEYSWIDTHCOEFF;
+		view.pianoRollKeysHeight = scoreBackgroundHeight / view.pianoRollLength;
+		if (setCoords) {
+			setScoreSizes();
+			calculateStaffPositions(session.getLastBarIndex(), true);
+		}
+		return;
+	}
+	std::map<int, Editor>& editors = workspace->editors;
+	std::map<int, int>& numPanes = workspace->numPanes;
+	int paneSplitOrientation = workspace->paneSplitOrientation;
 	switch (orientation) {
 		case 0:
 			scoreYOffset = 0;
@@ -1038,10 +1055,10 @@ void Views::swapScorePosition(int orientation)
 				// we set the space between the top of the window the beginning of the traceback as the height of the score
 				// in this pane configuration we don't mind which pane index we'll use, so the first is the safest
 				// we add one to the number of editor lines to include the pane separating line
-				scoreBackgroundHeight = workspace.belowBase;
+				scoreBackgroundHeight = areaBottom();
 			}
 			else {
-				scoreBackgroundHeight = workspace.belowBase - cursorHeight;
+				scoreBackgroundHeight = areaBottom() - cursorHeight;
 			}
 			view.pianoRollKeysWidth = scoreBackgroundWidth / KEYSWIDTHCOEFF;
 			view.pianoRollKeysHeight = scoreBackgroundHeight / view.pianoRollLength;
@@ -1050,10 +1067,10 @@ void Views::swapScorePosition(int orientation)
 			// check if the editor is split in panes and change the active pane accordingly
 			if (paneSplitOrientation == 1 && numPanes.size() == 2) {
 				if (scoreXOffset == 0 && session.whichPane < numPanes[0]) {
-					workspace.setActivePane(numPanes[0]);
+					workspace->setActivePane(numPanes[0]);
 				}
 				else if (scoreXOffset > 0 && session.whichPane >= numPanes[0]) {
-					workspace.setActivePane(0);
+					workspace->setActivePane(0);
 				}
 			}
 			// if we have one pane only or two panes spit horizontally, swap its position with the score
@@ -1069,7 +1086,7 @@ void Views::swapScorePosition(int orientation)
 				}
 			}
 			// if we change from horizontal to vertical view, set the coordinates of the panes
-			if (setCoords) workspace.layout();
+			if (setCoords) workspace->layout();
 			break;
 		case 1:
 			scoreXOffset = 0;
@@ -1079,13 +1096,13 @@ void Views::swapScorePosition(int orientation)
 				// we first calculate the panes coordinates because in case we have one pane only
 				// or two panes split vertically, we want to reduce their number of lines
 				// so the horizontal score can nicely fit in the window without obscuring the panes
-				workspace.layout();
+				workspace->layout();
 				// then we set the space between the end of the pane(s) and the beginning of the traceback as the height of the score
 				// in this pane configuration we don't mind which pane index we'll use, so the first is the safest
 				// getMaxNumLines() returns the number of lines minus 1 for the pane separator
 				// but in this case we need this additional line for the score height so we add it
 				int numLines = editors[0].getMaxNumLines() + 1;
-				scoreBackgroundHeight = workspace.belowBase - (numLines * cursorHeight);
+				scoreBackgroundHeight = areaBottom() - (numLines * cursorHeight);
 				if (scoreYOffset == 0) {
 					scoreYOffset = numLines * cursorHeight;
 				}
@@ -1110,17 +1127,17 @@ void Views::swapScorePosition(int orientation)
 				if (scoreYOffset == 0) scoreYOffset = editors[paneNdx].getFrameYOffset();
 				else scoreYOffset = 0;
 				// if we change from horizontal to vertical view, set the coordinates of the panes
-				if (setCoords) workspace.layout();
+				if (setCoords) workspace->layout();
 				// the score covers one row of panes, so the active pane is one of the other row
 				if (scoreYOffset == 0 && session.whichPane < numPanes[0]) {
-					workspace.setActivePane(numPanes[0]);
+					workspace->setActivePane(numPanes[0]);
 				}
 				else if (scoreYOffset > 0 && session.whichPane >= numPanes[0]) {
-					workspace.setActivePane(0);
+					workspace->setActivePane(0);
 				}
 			}
 			else {
-				scoreBackgroundHeight = (workspace.belowBase / 2) - cursorHeight;
+				scoreBackgroundHeight = (areaBottom() / 2) - cursorHeight;
 				// in horizontal view of the score, the height of the score background is rounded half the editor lines
 				// this is because the number of lines of an editor is always odd, so that the line with the file name
 				// and pane index is also included, which makes the total number of lines even
@@ -1130,7 +1147,7 @@ void Views::swapScorePosition(int orientation)
 				// but when viewed on the lower side, it should touch the white line of the editor
 				// hence the scoreYOffset is not the same as the scoreBackgroundHeith
 				// as is the case with scoreXOffset and scoreBarckgroundWidth, in the case above
-				if (scoreYOffset == 0) scoreYOffset = (workspace.belowBase / 2);
+				if (scoreYOffset == 0) scoreYOffset = (areaBottom() / 2);
 				else scoreYOffset = 0;
 			}
 			view.pianoRollKeysWidth = scoreBackgroundWidth / view.pianoRollLength;
@@ -1140,7 +1157,7 @@ void Views::swapScorePosition(int orientation)
 			scoreXOffset = 0;
 			scoreYOffset = 0;
 			scoreBackgroundWidth = view.screenWidth;
-			scoreBackgroundHeight = workspace.belowBase - cursorHeight;
+			scoreBackgroundHeight = areaBottom() - cursorHeight;
 			view.pianoRollKeysWidth = scoreBackgroundWidth / KEYSWIDTHCOEFF;
 			view.pianoRollKeysHeight = scoreBackgroundHeight / view.pianoRollLength;
 		default:
@@ -1568,8 +1585,10 @@ void Views::setShowScore(int ndx)
 	//		showScore = false;
 	//		break;
 	//}
-	workspace.layout();
-	editors[session.whichPane].setMaxCharactersPerString();
+	if (workspace) {
+		workspace->layout();
+		workspace->editors[session.whichPane].setMaxCharactersPerString();
+	}
 }
 
 //--------------------------------------------------------------
@@ -1581,7 +1600,7 @@ void Views::moveScoreWithTraceback(float prevTracebackYCoord)
 	// a score shown at the top of the window in horizontal view is not reached by the traceback
 	// so it is not moved, as moving it would push its upper part out of the window
 	if (scoreOrientation == 1 && scoreYOffset <= 0) return;
-	scoreYOffset += (workspace.belowTop - prevTracebackYCoord);
+	scoreYOffset += (belowTop() - prevTracebackYCoord);
 }
 
 void Views::resetScoreYOffset()
@@ -1596,7 +1615,7 @@ void Views::resetScoreYOffset()
 	int activePane = session.whichPane;
 	swapScorePosition(scoreOrientation);
 	swapScorePosition(scoreOrientation);
-	if (session.whichPane != activePane && editors.find(activePane) != editors.end()) workspace.setActivePane(activePane);
+	if (workspace && session.whichPane != activePane && workspace->editors.find(activePane) != workspace->editors.end()) workspace->setActivePane(activePane);
 }
 
 //--------------------------------------------------------------
@@ -1715,7 +1734,7 @@ void Views::instrumentRemoved(int instNdx)
 		view.longestInstNameWidth = std::max(view.longestInstNameWidth, width);
 	}
 	// the note highlights and the lines connected to the bars of the instruments
-	workspace.instrumentRemoved(instNdx);
+	if (workspace) workspace->instrumentRemoved(instNdx);
 	setScoreCoords();
 }
 
@@ -1748,7 +1767,9 @@ WorkspaceHost::ScorePlacement Views::scorePlacement()
 // the score covers the panes of one column (or row), so when one of them becomes active, the score moves to the other side
 void Views::revealActivePane()
 {
-	if (!showScore) return;
+	if (!showScore || workspace == nullptr) return;
+	std::map<int, int>& numPanes = workspace->numPanes;
+	int paneSplitOrientation = workspace->paneSplitOrientation;
 	if (scoreOrientation == 0 && paneSplitOrientation == 1 && numPanes.size() == 2) {
 		if ((scoreXOffset == 0 && session.whichPane < numPanes[0]) || (scoreXOffset > 0 && session.whichPane >= numPanes[0])) {
 			swapScorePosition(0);

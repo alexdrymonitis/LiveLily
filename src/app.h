@@ -77,7 +77,7 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		bool& executingBind = workspace.executingBind;
 		CellGrid& belowGrid = workspace.belowGrid;
 		// the views beside the panes: the score, the piano roll, the sequencer, the oscilloscope (see views.h)
-		Views views{session, workspace, brightnessCoeff, lineWidth, oneCharacterWidth, cursorHeight, exiting};
+		Views views{session, &workspace, brightnessCoeff, lineWidth, oneCharacterWidth, cursorHeight, exiting};
 		// the names the app had for the state of the views, which it still uses
 		ViewState& view = views.view;
 		std::vector<float>& scopeSamples = views.scopeSamples;

@@ -22,7 +22,9 @@ class Views
 	public:
 		// the views read some values of the front end: the brightness, the width of the lines, the size of a cell of the editor's font
 		// and whether it is quitting (they draw with the canvas the front end sets, see canvas.h)
-		Views(Session& session, Workspace& workspace, float& brightnessCoeff, int& lineWidth, float& oneCharacterWidth, float& cursorHeight,
+		// with the panes of a workspace, the score is beside, above or below them, and arranges them around it (see swapScorePosition())
+		// without one (nullptr, e.g. in LiveLily-part), the score fills the window
+		Views(Session& session, Workspace* workspace, float& brightnessCoeff, int& lineWidth, float& oneCharacterWidth, float& cursorHeight,
 				bool& exiting)
 			: session(session), workspace(workspace), brightnessCoeff(brightnessCoeff), lineWidth(lineWidth),
 			  oneCharacterWidth(oneCharacterWidth), cursorHeight(cursorHeight), exiting(exiting) {}
@@ -131,10 +133,12 @@ class Views
 
 	private:
 		Session& session;
-		Workspace& workspace;
-		std::map<int, Editor>& editors = workspace.editors;
-		std::map<int, int>& numPanes = workspace.numPanes;
-		int& paneSplitOrientation = workspace.paneSplitOrientation;
+		Workspace* workspace;
+		// the bottom of the area the score may fill (the top of the area below the panes when it has the fewest lines), the top of that area now
+		// and the bottom of the panes (see Workspace), which are the bottom of the window without a workspace
+		float areaBottom() const { return (workspace ? workspace->belowBase : (float)view.screenHeight); }
+		float belowTop() const { return (workspace ? workspace->belowTop : (float)view.screenHeight); }
+		float panesBottom() const { return (workspace ? workspace->panesBottom() : (float)view.screenHeight); }
 		// what the front end has, which the views read
 		float& brightnessCoeff;
 		int& lineWidth;
