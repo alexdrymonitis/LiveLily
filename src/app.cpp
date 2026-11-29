@@ -603,7 +603,11 @@ void App::draw()
 	}
 	// draw a horizontal line to separate the panes and score from the traceback area
 	canvas.setColor(atBrightness(foregroundColor, brightnessCoeff));
-	canvas.line(0, workspace.panesBottom(), view.screenWidth, workspace.panesBottom());
+	// at the bottom of the panes, or of the score when it is below them in horizontal view (where the bottom of the panes is
+	// their status lines, whose letters would be cut by the line)
+	WorkspaceHost::ScorePlacement placement = views.scorePlacement();
+	float separatorY = (placement.visible && placement.orientation == 1 && !placement.atStart ? workspace.belowTop : workspace.panesBottom());
+	canvas.line(0, separatorY, view.screenWidth, separatorY);
 	// the shell, or the messages of the lines, below the panes (see Workspace::fillBelowArea())
 	workspace.fillBelowArea();
 	paintBelowGrid();
