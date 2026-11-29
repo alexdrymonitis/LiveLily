@@ -2,6 +2,8 @@
 #   cmake -B build && cmake --build build && ctest --test-dir build
 # (with -DLIVELILY_JUCE_DIR=path to build with a JUCE checkout instead of fetching JUCE, and -DLIVELILY_PYO=OFF to build without Python)
 # the programs are built into bin/, from where they find LiveLily's resources in ../resources (see src/paths.h)
+# included by another project (e.g. LiveLily-part, with FetchContent or add_subdirectory), it builds only its libraries:
+# livelily_core, livelily_platform_juce and livelily_juce_canvas (set LIVELILY_PYO to OFF before, for no Python)
 
 cmake_minimum_required(VERSION 3.20)
 project(LiveLily LANGUAGES C CXX)
@@ -14,6 +16,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(LIVELILY_PYO "Build with Python and pyo (needs Python's development files, and pyo installed in that Python)" ON)
+# the programs (the desktop app and the headless runner) and the tests, when LiveLily is built by itself, not included by another project
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+	set(livelily_top_level ON)
+else()
+	set(livelily_top_level OFF)
+endif()
+option(LIVELILY_BUILD_PROGRAMS "Build the desktop app, the headless runner and the tests" ${livelily_top_level})
 
 # FluidSynth, for SoundFonts (\instname.sndfont): with pkg-config (Linux, macOS), as a CMake package (e.g. vcpkg on Windows)
 # or as a library file of its own
@@ -60,7 +69,10 @@ endif()
 # JUCE, for the platform (MIDI and audio devices, see platform/), from a directory given (e.g. a JUCE checkout), or fetched at a fixed version
 # (AGPLv3, see the migration plan); its helper juceaide is built when CMake configures
 set(LIVELILY_JUCE_DIR "" CACHE PATH "A directory with JUCE to build with, instead of fetching JUCE")
-if(LIVELILY_JUCE_DIR)
+# (unless the project that includes LiveLily has added JUCE already)
+if(TARGET juce::juce_core)
+	message(STATUS "JUCE: added by the project that includes LiveLily")
+elseif(LIVELILY_JUCE_DIR)
 	add_subdirectory("${LIVELILY_JUCE_DIR}" "${CMAKE_BINARY_DIR}/juce" EXCLUDE_FROM_ALL)
 else()
 	include(FetchContent)
@@ -81,8 +93,10 @@ else()
 endif()
 target_include_directories(livelily_platform_juce INTERFACE "${PROJECT_SOURCE_DIR}/platform")
 target_link_libraries(livelily_platform_juce INTERFACE juce::juce_audio_devices juce::juce_recommended_config_flags)
+# the platform runs JUCE's message loop for a moment to find the MIDI ports (see platform.h), which needs modal loops
 target_compile_definitions(livelily_platform_juce INTERFACE
-	JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 JUCE_STANDALONE_APPLICATION=1 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+	JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 JUCE_STANDALONE_APPLICATION=1 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_DISPLAY_SPLASH_SCREEN=0
+	JUCE_MODAL_LOOPS_PERMITTED=1)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	# JACK, besides ALSA: JUCE loads the JACK library when the program runs, and needs only its headers to build
 	target_compile_definitions(livelily_platform_juce INTERFACE JUCE_JACK=1)
@@ -117,14 +131,24 @@ else()
 	target_compile_options(livelily_core PRIVATE -Wall -Werror=return-type)
 endif()
 
+# the canvas of the views with JUCE (see desktop/juce_canvas.h), for the desktop app and LiveLily-part, compiled into every program
+# that links it, as the platform is, with the JUCE module it needs (the program links livelily_platform_juce too, for JUCE's settings)
+add_library(livelily_juce_canvas INTERFACE)
+target_sources(livelily_juce_canvas INTERFACE "${PROJECT_SOURCE_DIR}/desktop/juce_canvas.cpp")
+target_include_directories(livelily_juce_canvas INTERFACE "${PROJECT_SOURCE_DIR}/desktop")
+target_link_libraries(livelily_juce_canvas INTERFACE livelily_core juce::juce_gui_basics)
+
+if(NOT LIVELILY_BUILD_PROGRAMS)
+	return()
+endif()
+
 # the desktop app, bin/livelily (see desktop/ and doc/stage4_inventory.md, step 8): a window with LiveLily in it, drawn with JUCE
 # on macOS an app bundle, bin/LiveLily.app, with the resources in it (in Contents/Resources, see src/paths.h)
 juce_add_gui_app(livelily_desktop PRODUCT_NAME "LiveLily" COMPANY_NAME "LiveLily" VERSION 0.2)
-target_sources(livelily_desktop PRIVATE desktop/main.cpp desktop/main_component.cpp desktop/juce_canvas.cpp desktop/x11_keys.cpp)
+target_sources(livelily_desktop PRIVATE desktop/main.cpp desktop/main_component.cpp desktop/x11_keys.cpp)
 target_include_directories(livelily_desktop PRIVATE desktop)
-# the file dialogs wait for the choice of the user (see MainComponent::chooseFileToSave())
-target_compile_definitions(livelily_desktop PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)
-target_link_libraries(livelily_desktop PRIVATE livelily_core livelily_platform_juce juce::juce_gui_basics juce::juce_recommended_config_flags)
+# the file dialogs wait for the choice of the user (see MainComponent::chooseFileToSave()), with modal loops (see livelily_platform_juce)
+target_link_libraries(livelily_desktop PRIVATE livelily_core livelily_platform_juce livelily_juce_canvas juce::juce_recommended_config_flags)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	# X, asked whether Alt is held (see desktop/x11_keys.h)
 	find_package(X11 REQUIRED)
@@ -144,8 +168,6 @@ endif()
 # the headless runner
 add_executable(livelily_headless headless/main.cpp headless/platform.cpp)
 target_link_libraries(livelily_headless PRIVATE livelily_core livelily_platform_juce)
-# the headless runner runs JUCE's message loop for a moment to find the MIDI ports (see platform.h)
-target_compile_definitions(livelily_headless PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)
 set_target_properties(livelily_headless PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin")
 foreach(config ${CMAKE_CONFIGURATION_TYPES})
 	string(TOUPPER ${config} CONFIG)
