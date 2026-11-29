@@ -138,6 +138,8 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['a']["accoffset"] = Colors::violet;
 	// the methods of instruments for their parts (LiveLily-part), see askPart()
 	commandsMap[livelily]['b']["buffersize"] = Colors::violet;
+	commandsMap[livelily]['b']["beatcolor"] = Colors::violet;
+	commandsMap[livelily]['s']["size"] = Colors::violet;
 	commandsMap[livelily]['c']["clicktrack"] = Colors::violet;
 	commandsMap[livelily]['l']["listaudiodev"] = Colors::violet;
 	commandsMap[livelily]['s']["samplerate"] = Colors::violet;

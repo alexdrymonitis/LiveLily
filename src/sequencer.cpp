@@ -281,7 +281,13 @@ void Sequencer::stop()
 {
 	// the sequencer stops at the end of the bar it plays, so there is nothing to stop when it doesn't play
 	// (otherwise the next \score.play would stop at once)
-	if (isThreadRunning()) mustStop = true;
+	if (isThreadRunning()) {
+		mustStop = true;
+		// the parts stop at the end of the bar too, and their clocks don't click the first beat of the next one (see LiveLily-part)
+		OscMessage m;
+		m.setAddress("/stop");
+		session->sendToParts(m, false);
+	}
 }
 
 //--------------------------------------------------------------
