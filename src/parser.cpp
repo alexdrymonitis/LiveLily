@@ -6181,6 +6181,32 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("unknown argument to \"cursor\""));
 					}
 				}
+				else if (commands[1] == "clicktrack" || commands[1] == "volume" || commands[1] == "listaudiodev" || commands[1] == "setaudiodev" ||
+						commands[1] == "setoutaudiodev" || commands[1] == "samplerate" || commands[1] == "buffersize") {
+					// the click track and the audio of the part of the instrument (LiveLily-part), which runs the command in its own session
+					// and answers with its note, warning, or error (see askPart()): \instname.clicktrack on|off, \instname.volume x
+					// (of the click track), \instname.listaudiodev, and \instname.setaudiodev, setoutaudiodev, samplerate, buffersize n
+					if (!hasDot) {
+						return std::make_pair(instrumentExists, genError("\"" + commands[1] + "\" is a method, must be concatenated to instrument name with a dot"));
+					}
+					std::string line;
+					if (commands[1] == "listaudiodev") {
+						if (commands.size() != 2) return std::make_pair(instrumentExists, genError("\"listaudiodev\" takes no arguments"));
+						line = "\\listaudiodev";
+					}
+					else {
+						if (commands.size() != 3) return std::make_pair(instrumentExists, genError("\"" + commands[1] + "\" takes one argument"));
+						if (commands[1] == "clicktrack") {
+							if (commands[2] != "on" && commands[2] != "off") {
+								return std::make_pair(instrumentExists, genError("\"clicktrack\" takes one argument, \"on\" or \"off\""));
+							}
+							line = "\\clicktrack " + commands[2];
+						}
+						else if (commands[1] == "volume") line = "\\clicktrack.volume " + commands[2];
+						else line = "\\" + commands[1] + " " + commands[2];
+					}
+					return std::make_pair(instrumentExists, askPart(lastInstrumentIndex, line));
+				}
 				else if (commands[1].compare("update") == 0) {
 					if (!hasDot) {
 						return std::make_pair(instrumentExists, genError("\"update\" is a method, must be concatenated to instrument name with a dot"));

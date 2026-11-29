@@ -2,6 +2,7 @@
 // storing bars, loops, lists and instruments, sending to score parts, pyo and audio
 #include "session.h"
 #include "clock.h"
+#include <thread>
 #include <sstream>
 #include <algorithm>
 #include <cmath>
@@ -241,6 +242,45 @@ void Session::sendToParts(OscMessage m, bool delay)
 			sharedData.instruments[*it].scorePartSender->send(m);
 		}
 	}
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::askPart(int instNdx, const std::string& line)
+{
+	Instrument& inst = sharedData.instruments[instNdx];
+	if (!inst.sendToPart) {
+		return genError(inst.getName() + " has no part, see \\" + inst.getName() + ".sendto");
+	}
+	if (!partReplies) {
+		partReplies = makeOscReceiver();
+		if (!partReplies->setup(0)) {
+			partReplies.reset();
+			return genError("can't receive the answers of the parts");
+		}
+	}
+	// an answer to an earlier question that came too late
+	OscMessage m;
+	while (partReplies->hasWaitingMessages()) partReplies->getNextMessage(m);
+	OscMessage question;
+	question.setAddress("/command");
+	question.addStringArg(line);
+	question.addIntArg(partReplies->port());
+	inst.scorePartSender->send(question);
+	uint64_t start = Clock::millis();
+	while (Clock::millis() - start < 2000) {
+		while (partReplies->hasWaitingMessages()) {
+			if (!partReplies->getNextMessage(m) || m.getAddress() != "/reply" || m.getNumArgs() < 2) continue;
+			std::string text = m.getArgAsString(1);
+			switch (m.getArgAsInt32(0)) {
+				case 1: return genNote(text);
+				case 2: return genWarning(text);
+				case 3: return genError(text);
+				default: return CmdOutput();
+			}
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	return genError("the part of " + inst.getName() + " didn't answer (is LiveLily-part running?)");
 }
 
 //--------------------------------------------------------------

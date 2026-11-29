@@ -349,8 +349,9 @@ std::vector<std::string> Workspace::getMethodCompletions(const std::string& name
 		{"\\maestro", {"levareaddr", "mainaddr", "toggleaddr", "valndx", "valthresh"}}
 	};
 	// groups of instruments take the methods of instruments
-	static const std::vector<std::string> instrumentMethods = {"accoffset", "beatcolor", "cursor", "delay", "fullscreen", "midichan",
-		"midiport", "numbars", "rhythm", "sendmidi", "sendto", "size", "sndfont", "transpose", "update"};
+	static const std::vector<std::string> instrumentMethods = {"accoffset", "beatcolor", "buffersize", "clicktrack", "cursor", "delay",
+		"fullscreen", "listaudiodev", "midichan", "midiport", "numbars", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
+		"setoutaudiodev", "size", "sndfont", "transpose", "update", "volume"};
 	static const std::vector<std::string> functionMethods = {"bind", "onrelease", "setargs", "unbind"};
 	static const std::vector<std::string> listMethods = {"traverse"};
 	static const std::vector<std::string> barLoopMethods = {"check", "goto", "locate"};

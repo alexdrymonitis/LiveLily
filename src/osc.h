@@ -18,6 +18,10 @@ class OscMessage
 	public:
 		void setAddress(const std::string& address) { this->address = address; }
 		const std::string& getAddress() const { return address; }
+		// where a received message comes from (as ofxOscMessage gave it), e.g. to answer it
+		const std::string& getRemoteHost() const { return remoteHost; }
+		int getRemotePort() const { return remotePort; }
+		void setRemoteEndpoint(const std::string& host, int port) { remoteHost = host; remotePort = port; }
 		void addIntArg(int32_t value);
 		void addInt64Arg(int64_t value);
 		void addFloatArg(float value);
@@ -46,6 +50,8 @@ class OscMessage
 		};
 		std::string address;
 		std::vector<Arg> args;
+		std::string remoteHost;
+		int remotePort = 0;
 };
 
 class OscSender
@@ -64,6 +70,8 @@ class OscReceiver
 		virtual bool setup(int port) = 0;
 		virtual bool hasWaitingMessages() = 0;
 		virtual bool getNextMessage(OscMessage& m) = 0;
+		// the port it receives on (e.g. the one the system chose with setup(0)), or -1
+		virtual int port() const { return -1; }
 };
 
 // osc_udp.cpp makes these

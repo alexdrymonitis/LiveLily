@@ -136,6 +136,13 @@ void Session::setup(Color foreground)
 
 	// methods
 	commandsMap[livelily]['a']["accoffset"] = Colors::violet;
+	// the methods of instruments for their parts (LiveLily-part), see askPart()
+	commandsMap[livelily]['b']["buffersize"] = Colors::violet;
+	commandsMap[livelily]['c']["clicktrack"] = Colors::violet;
+	commandsMap[livelily]['l']["listaudiodev"] = Colors::violet;
+	commandsMap[livelily]['s']["samplerate"] = Colors::violet;
+	commandsMap[livelily]['s']["setaudiodev"] = Colors::violet;
+	commandsMap[livelily]['s']["setoutaudiodev"] = Colors::violet;
 	commandsMap[livelily]['a']["add"] = Colors::violet;
 	commandsMap[livelily]['a']["alignment"] = Colors::violet;
 	commandsMap[livelily]['a']["autobrackets"] = Colors::violet;

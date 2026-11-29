@@ -50,15 +50,22 @@ class UdpOscReceiver : public OscReceiver
 			waiting.pop_front();
 			return true;
 		}
+		int port() const override { return socket.localPort(); }
 	private:
 		UdpSocket socket;
 		std::deque<OscMessage> waiting;
 		void readArrived()
 		{
 			std::string datagram;
+			std::string fromHost;
+			int fromPort = 0;
 			std::vector<OscMessage> messages;
-			// malformed packets are dropped, as ofxOsc did
-			while (socket.receive(datagram)) OscPacket::decode(datagram.data(), datagram.size(), messages);
+			// malformed packets are dropped, as ofxOsc did, and every message knows where it comes from
+			while (socket.receive(datagram, &fromHost, &fromPort)) {
+				size_t first = messages.size();
+				OscPacket::decode(datagram.data(), datagram.size(), messages);
+				for (size_t i = first; i < messages.size(); i++) messages[i].setRemoteEndpoint(fromHost, fromPort);
+			}
 			waiting.insert(waiting.end(), messages.begin(), messages.end());
 		}
 };

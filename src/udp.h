@@ -19,11 +19,14 @@ class UdpSocket
 		// sends one datagram, returns false if it couldn't be sent
 		bool send(const std::string& datagram);
 
-		// receives on a port of every interface, which other programs may share (as ofxOsc did)
+		// receives on a port of every interface, which other programs may share (as ofxOsc did), or on a port the system chooses (0)
 		// returns false if the socket can't be made or bound
 		bool openReceiver(int port);
 		// the next datagram that has arrived, without waiting: returns false if there is none
-		bool receive(std::string& datagram);
+		// with the address and the port it was sent from, if they are asked for
+		bool receive(std::string& datagram, std::string* fromHost = nullptr, int* fromPort = nullptr);
+		// the port the socket receives on (e.g. the one the system chose), or -1
+		int localPort() const;
 
 		bool isOpen() const;
 		void close();

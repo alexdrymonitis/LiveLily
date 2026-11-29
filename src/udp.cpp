@@ -125,14 +125,31 @@ bool UdpSocket::openReceiver(int port)
 	return true;
 }
 
-bool UdpSocket::receive(std::string& datagram)
+bool UdpSocket::receive(std::string& datagram, std::string* fromHost, int* fromPort)
 {
 	if (!isOpen() || hasDestination) return false;
 	// the largest datagram of UDP over IPv4
 	char buffer[65536];
-	auto received = recv(toSocket(handle), buffer, (int)sizeof(buffer), 0);
+	sockaddr_in from{};
+	socklen_t fromLength = sizeof(from);
+	auto received = recvfrom(toSocket(handle), buffer, (int)sizeof(buffer), 0, (sockaddr*)&from, &fromLength);
 	// nothing has arrived (or an error, e.g. on Windows the refusal of an earlier datagram, which loses nothing)
 	if (received < 0) return false;
 	datagram.assign(buffer, (size_t)received);
+	if (fromHost) {
+		char host[INET_ADDRSTRLEN] = {};
+		inet_ntop(AF_INET, &from.sin_addr, host, sizeof(host));
+		*fromHost = host;
+	}
+	if (fromPort) *fromPort = ntohs(from.sin_port);
 	return true;
+}
+
+int UdpSocket::localPort() const
+{
+	if (!isOpen()) return -1;
+	sockaddr_in address{};
+	socklen_t length = sizeof(address);
+	if (getsockname(toSocket(handle), (sockaddr*)&address, &length) != 0) return -1;
+	return ntohs(address.sin_port);
 }
