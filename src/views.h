@@ -134,6 +134,11 @@ class Views
 	private:
 		Session& session;
 		Workspace* workspace;
+		// whether the sequencer plays, for the repeat signs and the places of single bars
+		bool playing() const;
+		// the two places of a loop of a single bar in horizontal view (see loopChanged()), and the one of the current single bar
+		std::pair<int, int> singleBarSlots() const;
+		int currentSingleBarSlot() const;
 		// the bottom of the area the score may fill (the top of the area below the panes when it has the fewest lines), the top of that area now
 		// and the bottom of the panes (see Workspace), which are the bottom of the window without a workspace
 		float areaBottom() const { return (workspace ? workspace->belowBase : (float)view.screenHeight); }

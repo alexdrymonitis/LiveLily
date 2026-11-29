@@ -68,11 +68,14 @@ struct ViewState
 	bool beatTypeCommand;
 	int beatVizType;
 	bool beatUpdated;
-	// the bars shown in horizontal view, and the number and position of the previous ones, kept when the loop changes (see FrontendHost::loopChanged())
+	// the bars shown in horizontal view (the places of the score that are drawn, with a single bar and the loop that comes after it)
 	int numBars;
-	int thisPosition;
-	int prevNumBars;
-	int prevPosition;
+	// the place of a loop of a single bar in horizontal view, set when the loop becomes the one that plays (see Views::loopChanged())
+	// and whether the loop before it was a single bar too, -1 for the first of its places
+	int singleBarSlot;
+	bool prevLoopSingle;
+	// the place a single bar that comes was shown at, while a loop of more bars played, where it plays when it starts (-1 for none)
+	int comingSingleSlot;
 	float maxBarFirstStaffAnchor;
 	float allStaffDiffs;
 	float yStartPnts[3];

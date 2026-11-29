@@ -244,16 +244,18 @@ void Staff::drawStaff(int bar, float xStartPnt, float yStartPnt, float yOffset, 
 			notationFont->draw(Smufl::timeSigNumber(denominator[bar]), xPos, denominatorY);
 		}
 	}
-	if (drawLoopStartEnd && barOfLoop < 0) {
-		if (isLoopStart) drawLoopStart(bar, xStartLocal, yStartPnt, yOffset);
-		if (isLoopEnd) drawLoopEnd(bar, xEndLocal, yStartPnt, yOffset);
+	// the repeat signs only while the sequencer plays (drawLoopStartEnd), and the end of the score (see \finish) whenever it is set
+	// in vertical view by what the sequencer set (barOfLoop < 0), in horizontal view by the place of the bar in its loop
+	if (barOfLoop < 0) {
+		if (drawLoopStartEnd && isLoopStart) drawLoopStart(bar, xStartLocal, yStartPnt, yOffset, drawClef, drawMeter);
+		if (drawLoopStartEnd && isLoopEnd) drawLoopEnd(bar, xEndLocal, yStartPnt, yOffset);
 		if (isScoreEnd) drawScoreEnd(bar, xEndLocal, yStartPnt, yOffset);
 	}
-	else if (drawLoopStartEnd) {
-		if (barOfLoop == 0) drawLoopStart(bar, xStartLocal, yStartPnt, yOffset);
+	else {
+		if (drawLoopStartEnd && barOfLoop == 0) drawLoopStart(bar, xStartLocal, yStartPnt, yOffset, drawClef, drawMeter);
 		if (barOfLoop == loopLength - 1) {
 			if (isScoreEnd) drawScoreEnd(bar, xEndLocal, yStartPnt, yOffset);
-			else drawLoopEnd(bar, xEndLocal, yStartPnt, yOffset);
+			else if (drawLoopStartEnd) drawLoopEnd(bar, xEndLocal, yStartPnt, yOffset);
 		}
 	}
 	if (drawTempo && groupID == -1) {
@@ -273,17 +275,21 @@ void Staff::drawStaff(int bar, float xStartPnt, float yStartPnt, float yOffset, 
 }
 
 //--------------------------------------------------------------
-void Staff::drawLoopStart(int bar, float xStart, float yStartPnt, float yOffset)
+void Staff::drawLoopStart(int bar, float xStart, float yStartPnt, float yOffset, bool afterClef, bool afterMeter)
 {
+	// after the clef and the meter, if they are drawn at the start of this bar (always at the start of the score, and in vertical view)
+	// but at the start of the bar when they are not, as when a loop starts after another bar in horizontal view
 	// the " + (yDist*3.5)" is taken from drawStaff() where the meter is drawn
-	float xPos = xStart + (yDist*3.5);
-	if (meterIndex[bar] < 2) {
-		xPos += notationFont->width(meterSyms[meterIndex[bar]]);
-	}
-	else {
-		float maxWidth = std::max(notationFont->width(Smufl::timeSigNumber(numerator[bar])),
-							 notationFont->width(Smufl::timeSigNumber(denominator[bar])));
-		xPos += maxWidth;
+	float xPos = xStart + (afterClef ? (yDist*3.5) : (yDist*0.5));
+	if (afterMeter) {
+		if (meterIndex[bar] < 2) {
+			xPos += notationFont->width(meterSyms[meterIndex[bar]]);
+		}
+		else {
+			float maxWidth = std::max(notationFont->width(Smufl::timeSigNumber(numerator[bar])),
+								 notationFont->width(Smufl::timeSigNumber(denominator[bar])));
+			xPos += maxWidth;
+		}
 	}
 	// a little bit of offset so that symbols are not clamped together
 	xPos += (yDist * 0.5);
@@ -2506,7 +2512,8 @@ void Notes::insertNaturalSigns(int bar, int loopNdx, std::vector<int> *v)
 	// determines whether this note has already been corrected
 	int notesAlreadyCorrected[7] = {0};
 	// iterate backwards through the bars already displayed to see if we need to add a natural sign
-	for (int i = loopNdx-1; i >= 0; i--) {
+	// (loopNdx is the place of the bar in its loop, among the bars of that loop shown before it, which can't be more than the loop has)
+	for (int i = std::min(loopNdx, (int)v->size()) - 1; i >= 0; i--) {
 		for (int j = (int)allNotes[v->at(i)].size()-1; j >= 0; j--) {
 			for (int k = (int)allNotes[v->at(i)][j].size()-1; k >= 0; k--) {
 				// once we access a note from a previous bar, we iterate over this bar to see if we have the same note
