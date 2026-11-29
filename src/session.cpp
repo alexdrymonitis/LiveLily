@@ -247,10 +247,26 @@ void Session::sendToParts(OscMessage m, bool delay)
 void Session::sendBarToParts(int barIndex)
 {
 	OscMessage m;
+	// the name of the bar, and its index, which the loops (/loop) and the loop that plays (/loopndx) refer to
 	m.setAddress("/bar");
 	m.addStringArg(sharedData.barsOrdered[barIndex]);
+	m.addIntArg(barIndex);
 	sendToParts(m, false);
 	m.clear();
+	// the lines of the bar that belong to all its instruments, as they are written in it (its meter, tempo and beats)
+	// which a part parses before the line of its instrument, as LiveLily does (see LiveLily-part)
+	for (const std::string& line : tokenizeString(sharedData.barLines[sharedData.barsOrdered[barIndex]], "\n")) {
+		size_t start = line.find_first_not_of(" \t");
+		if (start == std::string::npos) continue;
+		std::string statement = line.substr(start);
+		std::string command = statement.substr(0, statement.find_first_of(" \t"));
+		if (command == "\\time" || command == "\\tempo" || command == "\\beatat") {
+			m.setAddress("/line");
+			m.addStringArg(statement);
+			sendToParts(m, false);
+			m.clear();
+		}
+	}
 	for (auto inst = sharedData.instruments.begin(); inst != sharedData.instruments.end(); ++inst) {
 		if (inst->second.sendToPart) {
 			m.setAddress("/line");
