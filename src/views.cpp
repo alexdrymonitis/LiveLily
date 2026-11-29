@@ -495,7 +495,7 @@ void Views::drawScore()
 				if (pos < loop.size()) {
 					if (pos + 1 < loop.size()) nextBarOfScore = loop[pos+1];
 					else if (insertNaturalsNdx == session.sharedData.loopIndex && session.sharedData.tempLoopIndex != session.sharedData.loopIndex &&
-							session.sequencer.isThreadRunning() && !session.sharedData.loopData[session.sharedData.tempLoopIndex].empty()) {
+							playing() && !session.sharedData.loopData[session.sharedData.tempLoopIndex].empty()) {
 						nextBarOfScore = session.sharedData.loopData[session.sharedData.tempLoopIndex].front();
 					}
 					else nextBarOfScore = loop.front();
@@ -724,7 +724,7 @@ void Views::drawPianoRoll()
 					// the position of the note along the roll, towards the keyboard
 					// the ADSR release part is removed from the length of the note, so its start moves by as much
 					float pos = rollStart + rollLength - posAccum - noteLength + (noteLength * (1 - durPercentage));
-					if (session.sequencer.isThreadRunning()) {
+					if (playing()) {
 						// advance according to the elapsed time since the start of the bar
 						pos += ((rollLength * (timeStamp - view.pianoRollTimeStamp)) / (session.sharedData.tempoMs[thisBar] * session.sharedData.numerator[thisBar]));
 					}
@@ -745,7 +745,7 @@ void Views::drawPianoRoll()
 						length = std::min(length, pos - (rollStart - length));
 						pos = std::max(pos, rollStart);
 					}
-					bool active = session.sequencer.isThreadRunning() && bar == thisBar &&
+					bool active = playing() && bar == thisBar &&
 						((instIt->second.getSeqToggle() && (int)j == instIt->second.getBarDataCounter()) ||
 						 (instIt->second.getDurPercentage(bar) == 100 && (int)j == instIt->second.getBarDataCounter()-1));
 					const std::vector<int>& velocities = instIt->second.midiVels[bar];
@@ -1024,7 +1024,7 @@ void Views::drawSequencer()
 		}
 	}
 	// the step that plays, while the sequencer plays, as a red rectangle over the steps of all the rows, with 25% transparency
-	if (session.sequencer.isThreadRunning() && session.sharedData.tempoMs.count(bar) && session.sharedData.numerator.count(bar)) {
+	if (playing() && session.sharedData.tempoMs.count(bar) && session.sharedData.numerator.count(bar)) {
 		float barMs = (float)(session.sharedData.tempoMs[bar] * session.sharedData.numerator[bar]);
 		if (barMs > 0) {
 			float progress = std::clamp((float)(Clock::millis() - view.pianoRollTimeStamp) / barMs, 0.0f, 1.0f);
@@ -1144,11 +1144,12 @@ void Views::calculateStaffPositions(int bar, bool windowChanged)
 	float minDiff = view.staffLinesDist * 6;
 	requiredDiff = std::max(requiredDiff, minDiff);
 	// the score is displayed in the whole height (vertical view), or in the upper half (horizontal view)
-	float fullHeight = areaBottom() - cursorHeight;
+	// and without panes (see Views()), in the whole window, in either view
+	float fullHeight = (workspace ? areaBottom() - cursorHeight : areaBottom());
 	// in horizontal view, the height of the score background depends on the pane configuration
 	// (see swapScorePosition()), so we use that, if the score is currently displayed horizontally
-	float horizontalHeight = fullHeight / 2;
-	if (scoreOrientation == 1 && scoreBackgroundHeight > 0) horizontalHeight = std::min(horizontalHeight, scoreBackgroundHeight);
+	float horizontalHeight = (workspace ? fullHeight / 2 : fullHeight);
+	if (workspace && scoreOrientation == 1 && scoreBackgroundHeight > 0) horizontalHeight = std::min(horizontalHeight, scoreBackgroundHeight);
 	float availableHeight = (scoreOrientation == 1 ? horizontalHeight : fullHeight);
 	// the total height of the score is the distance from the top staff to the bottom staff
 	// plus what sticks out above the first and below the last staff
@@ -1568,7 +1569,7 @@ std::string Views::scoreViewCommand(const std::vector<std::string>& commands)
 				showTempo = true;
 			}
 			else if (commands[1].compare("beat") == 0) {
-				if (session.sequencer.isThreadRunning()) {
+				if (playing()) {
 					view.beatAnimate = true;
 				}
 				else {
@@ -2035,5 +2036,5 @@ int Views::currentSingleBarSlot() const
 //--------------------------------------------------------------
 bool Views::playing() const
 {
-	return session.sequencer.isThreadRunning();
+	return session.sequencer.isThreadRunning() || externallyPlaying;
 }

@@ -125,6 +125,8 @@ class Views
 		int numBarsToDisplay = 2;
 		float notesLength = 0; // used to derive the ratio when we display more than two bars horizontally
 		bool mustUpdateScore = false;
+		// the sequencer of another program plays (LiveLily's, for LiveLily-part, which doesn't run its own), see playing()
+		bool externallyPlaying = false;
 		bool scoreUpdated = false;
 		bool scoreChangeOnLastBar = false;
 		std::map<int, int> instNameWidths;
