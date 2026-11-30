@@ -19,7 +19,7 @@
 *.qbs.user
 .qtc_clangd/
 /bin/livelily_headless
-/bin/LiveLily.app/
+/bin/*.app/
 /build/
 
 # left over from the openFrameworks build, which can be deleted

@@ -143,7 +143,7 @@ if(NOT LIVELILY_BUILD_PROGRAMS)
 endif()
 
 # the desktop app, bin/livelily (see desktop/ and doc/stage4_inventory.md, step 8): a window with LiveLily in it, drawn with JUCE
-# on macOS an app bundle, bin/LiveLily.app, with the resources in it (in Contents/Resources, see src/paths.h)
+# on macOS an app bundle, bin/livelily.app (named after the program), with the resources in it (in Contents/Resources, see src/paths.h)
 juce_add_gui_app(livelily_desktop PRODUCT_NAME "LiveLily" COMPANY_NAME "LiveLily" VERSION 0.2)
 target_sources(livelily_desktop PRIVATE desktop/main.cpp desktop/main_component.cpp desktop/x11_keys.cpp)
 target_include_directories(livelily_desktop PRIVATE desktop)

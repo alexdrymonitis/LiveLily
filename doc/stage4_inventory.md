@@ -34,7 +34,7 @@ Each step is one commit, checked with the snapshot tests of the app and the head
   - the desktop app's window goes on the screen once it has its size and its place (it showed at 128x128 in a corner for a moment)
 - [x] Step 10: openFrameworks is removed, and CI builds the desktop app (green on Linux, macOS and Windows); checked live
   - the makefiles, `config.make`, `addons.make`, `livelily.qbs`, the `of_*` files, `ofApp.*`, `main.cpp` and `testmode.cpp` are removed;
-    CMake builds the desktop app as `bin/livelily` (on macOS `bin/LiveLily.app`, with the resources in the bundle),
+    CMake builds the desktop app as `bin/livelily` (on macOS `bin/livelily.app`, with the resources in the bundle),
     and the test scripts run it; the comments that pointed to `ofApp` point to where its code went
   - the snapshot of `font_size_panes_test` is saved with the JUCE app (the panes have 27 rows after the font grows, as the font is measured
     by its outlines); the screenshots of `bin/livelily` are the baseline `p10`
