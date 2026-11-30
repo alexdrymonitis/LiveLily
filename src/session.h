@@ -193,10 +193,13 @@ class Session
 		static const std::vector<std::string>& instrumentMethodNames();
 		// \instname.stack: classes of Pyo of pyo_classes.cpp (e.g. sineloop lowpass) added to the stack of the instrument, a Python object
 		// named after it, to which the sequencer sends its notes (see pyoStackHelpers), which starts pyo if it hasn't started
-		CmdOutput stackPyo(int instNdx, const std::vector<std::string>& classes);
+		// the classes may be followed by the most notes the stack plays at once (e.g. sineloop lowpass 3), 1 if none, set when it is made
+		CmdOutput stackPyo(int instNdx, std::vector<std::string> classes);
 		// \instname.stagename attribute value: sets an attribute of a stage of the stack to a number, or to an expression of the frequency
 		// of the note (e.g. \instname.lowpass freq note/2), with numbers, note, + - * /, and brackets
 		CmdOutput setPyoStage(int instNdx, const std::string& stageName, const std::vector<std::string>& args);
+		// \instname.pan left|right|center: the speakers the stack of the instrument plays from, in the Mixer of the stacks
+		CmdOutput panPyo(int instNdx, const std::string& pan);
 		// whether a name is the name of a stage of a stack: the name of a class of pyo_classes.cpp, numbered or not (e.g. lowpass2)
 		bool isPyoStageName(const std::string& name);
 		// whether the Python code of the stacks, and of each class, has been run in the interpreter

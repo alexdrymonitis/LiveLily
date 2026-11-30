@@ -310,7 +310,9 @@ class LowpassFilter:
 };
 
 // the stack of Pyo objects of an instrument (see \instname.stack), a Python object named after the instrument
-// its signal generators are mixed, and go through its filters and effects in their order, and the last one plays
+// its signal generators are mixed, and go through its filters and effects in their order, and the last one, summed to one channel
+// goes into the Mixer of all the stacks, under the name of the instrument, which plays through the outputs of the audio
+// (_livelily_outs_, which LiveLily sets): from both speakers at equal power, or from one of them (see \instname.pan)
 // the sequencer calls setFreq(), setAmp(), and play() (for rhythm staffs) on it, as on an object of \instname.sendto python
 // which it passes to the generators, and sets the attributes that follow the note (e.g. \instname.lowpass freq note/2)
 // the attributes of a stage are those of the object its class returns (e.g. the ButLP of LowpassFilter), which can be set
@@ -332,17 +334,46 @@ def _livelily_play_(obj, out):
 	else:
 		obj.play()
 
+_livelily_mixer_ = None
+
+def _livelily_the_mixer_():
+	global _livelily_mixer_
+	if _livelily_mixer_ is None:
+		_livelily_mixer_ = Mixer(outs=max(1, _livelily_outs_), chnls=1, time=0.025).out()
+	return _livelily_mixer_
+
 def _livelily_connected_(value, controls):
 	# connected to a Pyo object other than a control of the class (see @pyoObj, which keeps them in _sigs)
 	values = value if isinstance(value, (list, tuple)) else [value]
 	return any(isinstance(v, PyoObject) and id(v) not in controls for v in values)
 
 class _LiveLilyStack:
-	def __init__(self):
+	# voices: the most notes it plays at once (e.g. \instname.stack sineloop 3), each a stream of its generators, which have a list of
+	# frequencies (e.g. freq=[440, 440, 440]); the voices without a note are silent, with a gain per voice (gains) that follows the notes
+	def __init__(self, name, voices):
+		self.name = name
+		self.voices = max(1, voices)
+		self.gains = SigTo([1.0] + [0.0] * (self.voices - 1), time=0.005) if self.voices > 1 else None
+		self.voiced = []
 		self.stages = []
 		self.follow = {}
 		self.mix = None
 		self.output = None
+		self.mono = None
+		self.pan = "center"
+
+	def setPan(self, pan):
+		self.pan = pan
+		self.applyPan()
+
+	def applyPan(self):
+		# both speakers (the first two outputs) at equal power, or one of them, as the levels of this input of the Mixer
+		if self.mono is None:
+			return
+		mixer = _livelily_the_mixer_()
+		levels = {"center": (0.707, 0.707), "left": (1, 0), "right": (0, 1)}[self.pan]
+		for out in range(max(1, _livelily_outs_)):
+			mixer.setAmp(self.name, out, levels[out] if out < 2 else 0)
 
 	def stage(self, name):
 		for stage in self.stages:
@@ -352,9 +383,16 @@ class _LiveLilyStack:
 
 	def add(self, name, cls, inner):
 		# a filter or an effect takes an input, which its class has without a default value
-		params = _livelily_inspect_.signature(cls).parameters.values()
-		takesInput = any(p.default is p.empty and p.kind == p.POSITIONAL_OR_KEYWORD for p in params)
-		obj = cls(Sig(0)) if takesInput else cls()
+		params = _livelily_inspect_.signature(cls).parameters
+		takesInput = any(p.default is p.empty and p.kind == p.POSITIONAL_OR_KEYWORD for p in params.values())
+		if takesInput:
+			# as many streams as the voices, as an object keeps the streams it is made with
+			obj = cls(Sig([0.0] * self.voices))
+		elif self.voices > 1 and "freq" in params:
+			# a stream for every voice
+			obj = cls(freq=[float(params["freq"].default)] * self.voices)
+		else:
+			obj = cls()
 		stage = {"name": name, "obj": obj, "inner": getattr(obj, inner), "generator": not takesInput}
 		self.stages.append(stage)
 		self.route()
@@ -379,11 +417,13 @@ class _LiveLilyStack:
 		generators = [s["obj"] for s in self.stages if s["generator"]]
 		for g in generators:
 			_livelily_play_(g, False)
+		# with more voices, the streams of the generators by the gains of the voices, so that the voices without a note are silent
+		self.voiced = [g * self.gains for g in generators] if self.gains is not None else generators
 		last = None
-		if len(generators) == 1:
-			last = generators[0]
-		elif generators:
-			self.mix = sum(generators[1:], generators[0])
+		if len(self.voiced) == 1:
+			last = self.voiced[0]
+		elif self.voiced:
+			self.mix = sum(self.voiced[1:], self.voiced[0])
 			last = self.mix
 		for s in self.stages:
 			if not s["generator"]:
@@ -391,13 +431,27 @@ class _LiveLilyStack:
 					s["obj"].set("input", last)
 				last = s["obj"]
 		if last is not self.output:
-			if self.output is not None:
-				_livelily_play_(self.output, False)
+			# the last stage goes into the Mixer, in place of the one before it, summed to one channel (e.g. the notes of a chord)
+			mixer = _livelily_the_mixer_()
+			if self.mono is not None:
+				mixer.delInput(self.name)
+				self.mono = None
 			if last is not None:
-				_livelily_play_(last, True)
+				_livelily_play_(last, False)
+				self.mono = Mix(last, voices=1)
+				mixer.addInput(self.name, self.mono)
+				self.applyPan()
 			self.output = last
 
 	def setFreq(self, freq):
+		if self.gains is not None:
+			# the notes of a chord to the first voices, the others silent, at the last note, so that they don't sound if their gain
+			# is still fading, and the notes that don't fit in the voices left out
+			notes = list(freq) if isinstance(freq, (list, tuple)) else [freq]
+			notes = notes[:self.voices] or [440.0]
+			played = len(notes)
+			freq = notes + [notes[-1]] * (self.voices - played)
+			self.gains.value = [1.0] * played + [0.0] * (self.voices - played)
 		for s in self.stages:
 			if s["generator"]:
 				s["obj"].setFreq(freq)
@@ -424,22 +478,29 @@ class _LiveLilyStack:
 		code = compile(expression, "<livelily>", "eval")
 		self.follow[(name, attr)] = lambda note, code=code: eval(code, {"__builtins__": {}}, {"note": note})
 
-def _livelily_stack_(name):
+def _livelily_stack_(name, voices=1):
 	stack = globals().get(name)
 	if not isinstance(stack, _LiveLilyStack):
-		stack = _LiveLilyStack()
+		stack = _LiveLilyStack(name, voices)
 		globals()[name] = stack
 	return stack
 
-def _livelily_stack_add_(name, stage, cls, inner):
+def _livelily_stack_add_(name, stage, cls, inner, voices):
 	try:
-		return "\n".join(_livelily_stack_(name).add(stage, cls, inner))
+		return "\n".join(_livelily_stack_(name, voices).add(stage, cls, inner))
 	except Exception as e:
 		return "error: " + str(e)
 
 def _livelily_stack_set_(name, stage, attr, value):
 	try:
 		_livelily_stack_(name).set(stage, attr, value)
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_stack_pan_(name, pan):
+	try:
+		_livelily_stack_(name).setPan(pan)
 		return ""
 	except Exception as e:
 		return "error: " + str(e)

@@ -253,12 +253,12 @@ const std::vector<std::string>& Session::instrumentMethodNames()
 {
 	static const std::vector<std::string> names = {"accoffset", "beatcolor", "brightness", "buffersize", "clicktrack", "cursor", "delay",
 		"fullscreen", "listaudiodev", "midichan", "midiport", "numbars", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
-		"setoutaudiodev", "size", "sndfont", "stack", "transpose", "update", "volume"};
+		"setoutaudiodev", "size", "sndfont", "stack", "transpose", "update", "volume", "pan"};
 	return names;
 }
 
 //--------------------------------------------------------------
-CmdOutput Session::stackPyo(int instNdx, const std::vector<std::string>& classes)
+CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 {
 #ifndef USEPYO
 	(void)instNdx;
@@ -267,6 +267,19 @@ CmdOutput Session::stackPyo(int instNdx, const std::vector<std::string>& classes
 #else
 	Instrument& inst = sharedData.instruments[instNdx];
 	const std::string instName = inst.getName();
+	// the most notes it plays at once, a number after the classes
+	int voices = (inst.pyoStack.empty() ? 1 : inst.pyoVoices);
+	if (!classes.empty() && (isNumber(classes.back()) || isFloat(classes.back()))) {
+		if (!isNumber(classes.back())) return genError(classes.back() + ": the most notes of a stack must be a whole number");
+		int given = std::stoi(classes.back());
+		if (given < 1 || given > 32) return genError("the most notes of a stack must be between 1 and 32");
+		if (!inst.pyoStack.empty() && given != inst.pyoVoices) {
+			return genError(instName + "'s stack plays " + std::to_string(inst.pyoVoices) + " notes at most, which is set when it is made");
+		}
+		voices = given;
+		classes.pop_back();
+		if (classes.empty()) return genError("\"stack\" takes the names of classes of Pyo before the most notes, e.g. sineloop lowpass 3");
+	}
 	// all the classes are checked before any of them is stacked
 	for (const std::string& name : classes) {
 		if (pyoClasses.find(name) == pyoClasses.end()) {
@@ -282,6 +295,8 @@ CmdOutput Session::stackPyo(int instNdx, const std::vector<std::string>& classes
 	initPyo();
 	if (!pyoSet) return genError("pyo couldn't start");
 	if (!pyoStackReady) {
+		// the number of outputs of the audio, for the Mixer of the stacks (see pyoStackHelpers)
+		sharedData.pyo.exec(("_livelily_outs_ = " + std::to_string(outChannels)).c_str());
 		sharedData.pyo.exec(pyoStackHelpers);
 		pyoStackReady = true;
 	}
@@ -304,10 +319,12 @@ CmdOutput Session::stackPyo(int instNdx, const std::vector<std::string>& classes
 			if (stage.pyoClass == name) sameClass++;
 		}
 		std::string stageName = (sameClass == 0 ? name : name + std::to_string(sameClass + 1));
-		std::string answer = sharedData.pyo.eval("_livelily_stack_add_('" + instName + "', '" + stageName + "', " + className[1].str() + ", '" + innerName[1].str() + "')");
+		std::string answer = sharedData.pyo.eval("_livelily_stack_add_('" + instName + "', '" + stageName + "', " + className[1].str() + ", '" +
+				innerName[1].str() + "', " + std::to_string(voices) + ")");
 		if (startsWith(answer, "error: ")) return genError(stageName + ": " + answer.substr(7));
 		std::vector<std::string> attributes = tokenizeString(answer, "\n");
 		inst.pyoStack.push_back({stageName, name, attributes});
+		inst.pyoVoices = voices;
 		// the stage is a method of the instrument, and its attributes are its arguments, which the editor colours and completes
 		commandsMap[livelily][stageName[0]][stageName] = Colors::violet;
 		for (const std::string& attribute : attributes) {
@@ -319,10 +336,33 @@ CmdOutput Session::stackPyo(int instNdx, const std::vector<std::string>& classes
 		for (const std::string& attribute : attributes) list += (list.empty() ? "" : ", ") + attribute;
 		summary += (summary.empty() ? "" : "\n") + stageName + ": " + list;
 	}
+	// where it plays, if it was set before the stack was made (see \instname.pan)
+	if (inst.pyoPan != "center") sharedData.pyo.eval("_livelily_stack_pan_('" + instName + "', '" + inst.pyoPan + "')");
 	// the sequencer sends the notes of the instrument to its stack, as with \instname.sendto python
 	inst.setSendToPython(true);
 	return genNote(summary);
 #endif
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::panPyo(int instNdx, const std::string& pan)
+{
+	Instrument& inst = sharedData.instruments[instNdx];
+	if (pan != "left" && pan != "right" && pan != "center") {
+		return genError(pan + ": \"pan\" takes left, right, or center");
+	}
+	if (pan == "right" && outChannels < 2) {
+		return genError("the audio has one output channel only, so there is no right speaker");
+	}
+	inst.pyoPan = pan;
+#ifdef USEPYO
+	// applied at once if the instrument has a stack, or when it is made (see stackPyo())
+	if (!inst.pyoStack.empty()) {
+		std::string answer = sharedData.pyo.eval("_livelily_stack_pan_('" + inst.getName() + "', '" + pan + "')");
+		if (startsWith(answer, "error: ")) return genError("pan: " + answer.substr(7));
+	}
+#endif
+	return CmdOutput();
 }
 
 //--------------------------------------------------------------

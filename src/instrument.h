@@ -62,6 +62,10 @@ class Instrument
 			std::vector<std::string> attributes;
 		};
 		std::vector<PyoStage> pyoStack;
+		// the most notes the stack plays at once (see \instname.stack), set when it is made
+		int pyoVoices = 1;
+		// where the stack plays: center (both speakers), left, or right (see \instname.pan)
+		std::string pyoPan = "center";
 		void setDelay(int64_t dur);
 		bool hasDelay();
 		int64_t getDelayTime();

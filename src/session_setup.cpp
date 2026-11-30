@@ -142,6 +142,11 @@ void Session::setup(Color foreground)
 	// the methods of instruments for their parts (LiveLily-part), see askPart()
 	commandsMap[livelily]['b']["buffersize"] = Colors::violet;
 	commandsMap[livelily]['s']["stack"] = Colors::violet;
+	commandsMap[livelily]['p']["pan"] = Colors::violet;
+	// the arguments of \instname.pan
+	commandsMap[livelily]['l']["left"] = Colors::skyBlue;
+	commandsMap[livelily]['r']["right"] = Colors::skyBlue;
+	commandsMap[livelily]['c']["center"] = Colors::skyBlue;
 #ifdef USEPYO
 	// the classes of Pyo that \instname.stack takes, as its arguments
 	for (const auto& pyoClass : pyoClasses) commandsMap[livelily][pyoClass.first[0]][pyoClass.first] = Colors::skyBlue;

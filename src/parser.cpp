@@ -6181,13 +6181,23 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("unknown argument to \"cursor\""));
 					}
 				}
+				else if (commands[1].compare("pan") == 0) {
+					// the speakers the stack of the instrument plays from (see Session::panPyo())
+					if (!hasDot) {
+						return std::make_pair(instrumentExists, genError("\"pan\" is a method, must be concatenated to instrument name with a dot"));
+					}
+					if (commands.size() != 3) {
+						return std::make_pair(instrumentExists, genError("\"pan\" takes one argument, left, right, or center"));
+					}
+					return std::make_pair(instrumentExists, panPyo(lastInstrumentIndex, commands[2]));
+				}
 				else if (commands[1].compare("stack") == 0) {
 					// classes of Pyo (pyo_classes.cpp) in the stack of the instrument, which the sequencer sends its notes to (see Session::stackPyo())
 					if (!hasDot) {
 						return std::make_pair(instrumentExists, genError("\"stack\" is a method, must be concatenated to instrument name with a dot"));
 					}
 					if (commands.size() < 3) {
-						return std::make_pair(instrumentExists, genError("\"stack\" takes the names of classes of Pyo, e.g. sineloop lowpass"));
+						return std::make_pair(instrumentExists, genError("\"stack\" takes the names of classes of Pyo, and the most notes it plays at once, e.g. sineloop lowpass 3"));
 					}
 					return std::make_pair(instrumentExists, stackPyo(lastInstrumentIndex, {commands.begin() + 2, commands.end()}));
 				}
