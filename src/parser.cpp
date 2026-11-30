@@ -6181,6 +6181,38 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("unknown argument to \"cursor\""));
 					}
 				}
+				else if (commands[1].compare("brightness") == 0) {
+					// the brightness of the part of the instrument (LiveLily-part), as a percentage, as Ctrl+Alt+= and - set LiveLily's
+					if (!hasDot) {
+						return std::make_pair(instrumentExists, genError("\"brightness\" is a method, must be concatenated to instrument name with a dot"));
+					}
+					if (commands.size() != 3) {
+						return std::make_pair(instrumentExists, genError("\"brightness\" takes one argument, the brightness of the part in percent, from 0 to 100"));
+					}
+					if (!sharedData.instruments[lastInstrumentIndex].sendToPart) {
+						return std::make_pair(instrumentExists, genError(sharedData.instruments[lastInstrumentIndex].getName() + " has no part, see \\" +
+									sharedData.instruments[lastInstrumentIndex].getName() + ".sendto"));
+					}
+					bool truncated = false;
+					if (!isNumber(commands[2])) {
+						if (!isFloat(commands[2])) {
+							return std::make_pair(instrumentExists, genError(commands[2] + " is not a number"));
+						}
+						truncated = true;
+					}
+					double value = std::stod(commands[2]);
+					if (value < 0 || value > 100) {
+						return std::make_pair(instrumentExists, genError("the brightness of a part must be between 0 and 100"));
+					}
+					int percent = (int)value;
+					OscMessage m;
+					m.setAddress("/brightness");
+					m.addIntArg(percent);
+					sharedData.instruments[lastInstrumentIndex].scorePartSender->send(m);
+					if (truncated) {
+						return std::make_pair(instrumentExists, genWarning("the brightness is a whole percentage, " + commands[2] + " is truncated to " + std::to_string(percent)));
+					}
+				}
 				else if (commands[1] == "clicktrack" || commands[1] == "volume" || commands[1] == "listaudiodev" || commands[1] == "setaudiodev" ||
 						commands[1] == "setoutaudiodev" || commands[1] == "samplerate" || commands[1] == "buffersize") {
 					// the click track and the audio of the part of the instrument (LiveLily-part), which runs the command in its own session
