@@ -299,5 +299,155 @@ class SampPlayer:
 			self.trig.play()
 	def trigger(self):
 		# plays the sound from its beginning (a method called play() would replace play() of the object)
-		self.trig.play())PY"}
+		self.trig.play())PY"},
+	// filters and effects take the output of the classes before them in the stack of an instrument (see \instname.stack) as input
+	// and have no setFreq() and setAmp(), which the stack passes to the signal generators only
+	{"lowpass", R"PY(@pyoObj
+class LowpassFilter:
+	def build(self, input, freq=1000):
+		self.butlp = ButLP(input, freq=freq)
+		return self.butlp)PY"}
 };
+
+// the stack of Pyo objects of an instrument (see \instname.stack), a Python object named after the instrument
+// its signal generators are mixed, and go through its filters and effects in their order, and the last one plays
+// the sequencer calls setFreq(), setAmp(), and play() (for rhythm staffs) on it, as on an object of \instname.sendto python
+// which it passes to the generators, and sets the attributes that follow the note (e.g. \instname.lowpass freq note/2)
+// the attributes of a stage are those of the object its class returns (e.g. the ButLP of LowpassFilter), which can be set
+// with a number, except those connected to another Pyo object (e.g. mul, connected to an envelope, and input), apart from the controls
+// that @pyoObj makes of the parameters of build() (e.g. freq, a Sig), which are set like the others
+// the functions called by LiveLily answer with what LiveLily needs, or with an error that starts with "error: "
+const char* pyoStackHelpers = R"PY(
+import inspect as _livelily_inspect_
+
+def _livelily_play_(obj, out):
+	# a signal generator's own play() and out() would start its envelope (a note), so its objects are started without it
+	# and its envelope starts with setAmp(), as with \instname.sendto python
+	if getattr(obj, "_gated", None):
+		for o in obj._internal:
+			o.play()
+		(PyoObject.out if out else PyoObject.play)(obj)
+	elif out:
+		obj.out()
+	else:
+		obj.play()
+
+def _livelily_connected_(value, controls):
+	# connected to a Pyo object other than a control of the class (see @pyoObj, which keeps them in _sigs)
+	values = value if isinstance(value, (list, tuple)) else [value]
+	return any(isinstance(v, PyoObject) and id(v) not in controls for v in values)
+
+class _LiveLilyStack:
+	def __init__(self):
+		self.stages = []
+		self.follow = {}
+		self.mix = None
+		self.output = None
+
+	def stage(self, name):
+		for stage in self.stages:
+			if stage["name"] == name:
+				return stage
+		raise KeyError("no stage called " + name)
+
+	def add(self, name, cls, inner):
+		# a filter or an effect takes an input, which its class has without a default value
+		params = _livelily_inspect_.signature(cls).parameters.values()
+		takesInput = any(p.default is p.empty and p.kind == p.POSITIONAL_OR_KEYWORD for p in params)
+		obj = cls(Sig(0)) if takesInput else cls()
+		stage = {"name": name, "obj": obj, "inner": getattr(obj, inner), "generator": not takesInput}
+		self.stages.append(stage)
+		self.route()
+		return self.attributes(stage)
+
+	def attributes(self, stage):
+		controls = set(id(c) for c in getattr(stage["obj"], "_sigs", {}).values())
+		names = set()
+		for klass in type(stage["inner"]).__mro__:
+			for name, value in vars(klass).items():
+				if name.startswith("_") or not isinstance(value, property) or value.fset is None:
+					continue
+				try:
+					if _livelily_connected_(getattr(stage["inner"], name), controls):
+						continue
+				except Exception:
+					continue
+				names.add(name)
+		return sorted(names)
+
+	def route(self):
+		generators = [s["obj"] for s in self.stages if s["generator"]]
+		for g in generators:
+			_livelily_play_(g, False)
+		last = None
+		if len(generators) == 1:
+			last = generators[0]
+		elif generators:
+			self.mix = sum(generators[1:], generators[0])
+			last = self.mix
+		for s in self.stages:
+			if not s["generator"]:
+				if last is not None:
+					s["obj"].set("input", last)
+				last = s["obj"]
+		if last is not self.output:
+			if self.output is not None:
+				_livelily_play_(self.output, False)
+			if last is not None:
+				_livelily_play_(last, True)
+			self.output = last
+
+	def setFreq(self, freq):
+		for s in self.stages:
+			if s["generator"]:
+				s["obj"].setFreq(freq)
+		for (name, attr), function in self.follow.items():
+			value = [function(f) for f in freq] if isinstance(freq, list) else function(freq)
+			setattr(self.stage(name)["inner"], attr, value)
+
+	def setAmp(self, amp):
+		for s in self.stages:
+			if s["generator"]:
+				s["obj"].setAmp(amp)
+
+	def play(self, *args):
+		for s in self.stages:
+			if s["generator"]:
+				s["obj"].play()
+
+	def set(self, name, attr, value):
+		self.follow.pop((name, attr), None)
+		setattr(self.stage(name)["inner"], attr, value)
+
+	def followNote(self, name, attr, expression):
+		# an expression of the note's frequency (e.g. note/2), which LiveLily has checked has only numbers, note, and arithmetic
+		code = compile(expression, "<livelily>", "eval")
+		self.follow[(name, attr)] = lambda note, code=code: eval(code, {"__builtins__": {}}, {"note": note})
+
+def _livelily_stack_(name):
+	stack = globals().get(name)
+	if not isinstance(stack, _LiveLilyStack):
+		stack = _LiveLilyStack()
+		globals()[name] = stack
+	return stack
+
+def _livelily_stack_add_(name, stage, cls, inner):
+	try:
+		return "\n".join(_livelily_stack_(name).add(stage, cls, inner))
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_stack_set_(name, stage, attr, value):
+	try:
+		_livelily_stack_(name).set(stage, attr, value)
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_stack_follow_(name, stage, attr, expression):
+	try:
+		_livelily_stack_(name).followNote(stage, attr, expression)
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+)PY";

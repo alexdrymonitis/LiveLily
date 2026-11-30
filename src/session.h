@@ -189,6 +189,19 @@ class Session
 		// (e.g. \clicktrack on, or \listaudiodev), and waits for its answer, a note, a warning, or an error, for at most two seconds
 		// the part answers to a port of LiveLily's that the system chooses (partReplies), which the question tells it
 		CmdOutput askPart(int instNdx, const std::string& line);
+		// the methods of instruments (e.g. sendto, stack), which a stage of a stack of Pyo objects can't be called, and which the editor completes
+		static const std::vector<std::string>& instrumentMethodNames();
+		// \instname.stack: classes of Pyo of pyo_classes.cpp (e.g. sineloop lowpass) added to the stack of the instrument, a Python object
+		// named after it, to which the sequencer sends its notes (see pyoStackHelpers), which starts pyo if it hasn't started
+		CmdOutput stackPyo(int instNdx, const std::vector<std::string>& classes);
+		// \instname.stagename attribute value: sets an attribute of a stage of the stack to a number, or to an expression of the frequency
+		// of the note (e.g. \instname.lowpass freq note/2), with numbers, note, + - * /, and brackets
+		CmdOutput setPyoStage(int instNdx, const std::string& stageName, const std::vector<std::string>& args);
+		// whether a name is the name of a stage of a stack: the name of a class of pyo_classes.cpp, numbered or not (e.g. lowpass2)
+		bool isPyoStageName(const std::string& name);
+		// whether the Python code of the stacks, and of each class, has been run in the interpreter
+		bool pyoStackReady = false;
+		std::set<std::string> pyoClassesDefined;
 		std::shared_ptr<OscReceiver> partReplies;
 		void sendLoopToParts();
 		void sendSizeToPart(int instNdx, int size);

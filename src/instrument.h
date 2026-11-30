@@ -52,6 +52,16 @@ class Instrument
 		bool isRhythm();
 		void setSendToPython(bool b);
 		bool sendToPython();
+		// the stages of the stack of Pyo objects of the instrument (see \instname.stack), in their order: the name of each stage
+		// (the name of its class in LiveLily, e.g. lowpass, numbered from the second one of a class, e.g. lowpass2)
+		// the class, and the attributes that can be set (e.g. \instname.lowpass freq 1000)
+		struct PyoStage
+		{
+			std::string name;
+			std::string pyoClass;
+			std::vector<std::string> attributes;
+		};
+		std::vector<PyoStage> pyoStack;
 		void setDelay(int64_t dur);
 		bool hasDelay();
 		int64_t getDelayTime();

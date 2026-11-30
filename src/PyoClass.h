@@ -42,6 +42,8 @@ class Pyo {
 		// the help that help(name) stored when code was executed (see Editor::loadHelpText()), as the name and its help text
 		// in the first line and the lines after it, or an empty string, which is taken only once
 		std::string takeHelp();
+		// the value of a Python expression as a string (e.g. a call to a function defined with exec()), or an empty string
+		std::string eval(const std::string& expression);
 
 	private:
 		//PyGILState_STATE gstate; // to acquire and release the Global Interpreter Lock (GIL)

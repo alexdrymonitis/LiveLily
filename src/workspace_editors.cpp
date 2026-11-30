@@ -348,10 +348,6 @@ std::vector<std::string> Workspace::getMethodCompletions(const std::string& name
 		{"\\clicktrack", {"tune", "volume"}},
 		{"\\maestro", {"levareaddr", "mainaddr", "toggleaddr", "valndx", "valthresh"}}
 	};
-	// groups of instruments take the methods of instruments
-	static const std::vector<std::string> instrumentMethods = {"accoffset", "beatcolor", "brightness", "buffersize", "clicktrack", "cursor", "delay",
-		"fullscreen", "listaudiodev", "midichan", "midiport", "numbars", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
-		"setoutaudiodev", "size", "sndfont", "transpose", "update", "volume"};
 	static const std::vector<std::string> functionMethods = {"bind", "onrelease", "setargs", "unbind"};
 	static const std::vector<std::string> listMethods = {"traverse"};
 	static const std::vector<std::string> barLoopMethods = {"check", "goto", "locate"};
@@ -363,7 +359,16 @@ std::vector<std::string> Workspace::getMethodCompletions(const std::string& name
 	// some of the maps below store names with their backslash and some without it
 	std::string plainName = (startsWith(name, "\\") ? name.substr(1) : name);
 	auto has = [&](const auto& m) { return m.find(name) != m.end() || m.find(plainName) != m.end(); };
-	if (has(session.sharedData.instrumentIndexes) || has(session.instGroups)) return instrumentMethods;
+	// groups of instruments take the methods of instruments, and an instrument also the stages of its stack (see \instname.stack)
+	if (has(session.sharedData.instrumentIndexes) || has(session.instGroups)) {
+		std::vector<std::string> methods = Session::instrumentMethodNames();
+		auto inst = session.sharedData.instrumentIndexes.find("\\" + plainName);
+		if (inst == session.sharedData.instrumentIndexes.end()) inst = session.sharedData.instrumentIndexes.find(plainName);
+		if (inst != session.sharedData.instrumentIndexes.end()) {
+			for (const Instrument::PyoStage& stage : session.sharedData.instruments[inst->second].pyoStack) methods.push_back(stage.name);
+		}
+		return methods;
+	}
 	if (has(session.functionIndexes)) return functionMethods;
 	if (has(session.listIndexes)) return listMethods;
 	if (has(session.sharedData.barsIndexes) || has(session.sharedData.loopsIndexes)) return barLoopMethods;

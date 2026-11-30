@@ -370,6 +370,10 @@ static std::string evalString(PyThreadState *interp, bool& helpersDefined, const
 /*
 ** The dotted name is passed as a Python string literal, with only the characters of names and dots
 */
+std::string Pyo::eval(const std::string& expression) {
+	return evalString(interpreter, helpersDefined, expression);
+}
+
 static std::string quotedName(const std::string& dotted) {
 	std::string clean;
 	for (char c : dotted) {

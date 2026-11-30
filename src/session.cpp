@@ -8,6 +8,10 @@
 #include <cmath>
 #include <iostream>
 #include <stack>
+#include <regex>
+#ifdef USEPYO
+#include "pyo_classes.h"
+#endif
 
 //--------------------------------------------------------------
 std::string Session::tieWarning(int loopNdx)
@@ -242,6 +246,148 @@ void Session::sendToParts(OscMessage m, bool delay)
 			sharedData.instruments[*it].scorePartSender->send(m);
 		}
 	}
+}
+
+//--------------------------------------------------------------
+const std::vector<std::string>& Session::instrumentMethodNames()
+{
+	static const std::vector<std::string> names = {"accoffset", "beatcolor", "brightness", "buffersize", "clicktrack", "cursor", "delay",
+		"fullscreen", "listaudiodev", "midichan", "midiport", "numbars", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
+		"setoutaudiodev", "size", "sndfont", "stack", "transpose", "update", "volume"};
+	return names;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::stackPyo(int instNdx, const std::vector<std::string>& classes)
+{
+#ifndef USEPYO
+	(void)instNdx;
+	(void)classes;
+	return genError("\"stack\" needs Python and pyo, which this LiveLily is built without");
+#else
+	Instrument& inst = sharedData.instruments[instNdx];
+	const std::string instName = inst.getName();
+	// all the classes are checked before any of them is stacked
+	for (const std::string& name : classes) {
+		if (pyoClasses.find(name) == pyoClasses.end()) {
+			std::string known;
+			for (const auto& c : pyoClasses) known += (known.empty() ? "" : ", ") + c.first;
+			return genError(name + ": unknown class, the classes are " + known);
+		}
+		const std::vector<std::string>& methods = instrumentMethodNames();
+		if (std::find(methods.begin(), methods.end(), name) != methods.end()) {
+			return genError(name + " is a method of instruments, so it can't be stacked");
+		}
+	}
+	initPyo();
+	if (!pyoSet) return genError("pyo couldn't start");
+	if (!pyoStackReady) {
+		sharedData.pyo.exec(pyoStackHelpers);
+		pyoStackReady = true;
+	}
+	std::string summary;
+	for (const std::string& name : classes) {
+		const std::string& code = pyoClasses.at(name);
+		if (pyoClassesDefined.find(name) == pyoClassesDefined.end()) {
+			sharedData.pyo.exec(code.c_str());
+			pyoClassesDefined.insert(name);
+		}
+		// the Python class, and the attribute of the object its build() returns, whose attributes the stage has
+		std::smatch className, innerName;
+		static const std::regex classPattern("class (\\w+)"), returnPattern("return self\\.(\\w+)");
+		if (!std::regex_search(code, className, classPattern) || !std::regex_search(code, innerName, returnPattern)) {
+			return genError(name + ": its class doesn't return an object of its own (return self.something)");
+		}
+		// the second stage of a class is called e.g. lowpass2
+		int sameClass = 0;
+		for (const Instrument::PyoStage& stage : inst.pyoStack) {
+			if (stage.pyoClass == name) sameClass++;
+		}
+		std::string stageName = (sameClass == 0 ? name : name + std::to_string(sameClass + 1));
+		std::string answer = sharedData.pyo.eval("_livelily_stack_add_('" + instName + "', '" + stageName + "', " + className[1].str() + ", '" + innerName[1].str() + "')");
+		if (startsWith(answer, "error: ")) return genError(stageName + ": " + answer.substr(7));
+		std::vector<std::string> attributes = tokenizeString(answer, "\n");
+		inst.pyoStack.push_back({stageName, name, attributes});
+		// the stage is a method of the instrument, and its attributes are its arguments, which the editor colours and completes
+		commandsMap[livelily][stageName[0]][stageName] = Colors::violet;
+		for (const std::string& attribute : attributes) {
+			if (!attribute.empty() && commandsMap[livelily][attribute[0]].find(attribute) == commandsMap[livelily][attribute[0]].end()) {
+				commandsMap[livelily][attribute[0]][attribute] = Colors::skyBlue;
+			}
+		}
+		std::string list;
+		for (const std::string& attribute : attributes) list += (list.empty() ? "" : ", ") + attribute;
+		summary += (summary.empty() ? "" : "\n") + stageName + ": " + list;
+	}
+	// the sequencer sends the notes of the instrument to its stack, as with \instname.sendto python
+	inst.setSendToPython(true);
+	return genNote(summary);
+#endif
+}
+
+//--------------------------------------------------------------
+bool Session::isPyoStageName(const std::string& name)
+{
+#ifdef USEPYO
+	size_t end = name.find_last_not_of("0123456789");
+	return end != std::string::npos && pyoClasses.find(name.substr(0, end + 1)) != pyoClasses.end();
+#else
+	(void)name;
+	return false;
+#endif
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::setPyoStage(int instNdx, const std::string& stageName, const std::vector<std::string>& args)
+{
+#ifndef USEPYO
+	(void)instNdx;
+	(void)stageName;
+	(void)args;
+	return genError("\"" + stageName + "\" needs Python and pyo, which this LiveLily is built without");
+#else
+	Instrument& inst = sharedData.instruments[instNdx];
+	const Instrument::PyoStage* stage = nullptr;
+	for (const Instrument::PyoStage& s : inst.pyoStack) {
+		if (s.name == stageName) stage = &s;
+	}
+	if (stage == nullptr) return genError(stageName + ": no such stage in the stack of " + inst.getName());
+	std::string attributes;
+	for (const std::string& attribute : stage->attributes) attributes += (attributes.empty() ? "" : ", ") + attribute;
+	if (args.size() < 2) {
+		// the example is freq, if the stage has it (the attributes are in alphabetical order, and add would come first)
+		std::string example = (std::find(stage->attributes.begin(), stage->attributes.end(), "freq") != stage->attributes.end() ? "freq" :
+				(stage->attributes.empty() ? "" : stage->attributes.front()));
+		return genError("\"" + stageName + "\" takes an attribute and a value, e.g. " + example + " 1000, its attributes are " + attributes);
+	}
+	const std::string& attribute = args[0];
+	if (std::find(stage->attributes.begin(), stage->attributes.end(), attribute) == stage->attributes.end()) {
+		return genError(attribute + ": " + stageName + " has no such attribute, its attributes are " + attributes);
+	}
+	std::string value;
+	for (size_t i = 1; i < args.size(); i++) value += args[i];
+	std::string call;
+	if (isNumber(value) || isFloat(value)) {
+		call = "_livelily_stack_set_('" + inst.getName() + "', '" + stageName + "', '" + attribute + "', " + value + ")";
+	}
+	else {
+		// an expression of the frequency of the note, with numbers, note, + - * /, and brackets only, so that it can't run any other Python
+		static const std::regex allowed("[0-9a-z.+\\-*/() ]+"), word("[a-z]+");
+		bool valid = std::regex_match(value, allowed);
+		bool hasNote = false;
+		for (std::sregex_iterator it(value.begin(), value.end(), word), end; valid && it != end; ++it) {
+			if (it->str() != "note") valid = false;
+			else hasNote = true;
+		}
+		if (!valid || !hasNote) {
+			return genError(value + ": the value of " + attribute + " must be a number, or an expression of the note (e.g. note/2)");
+		}
+		call = "_livelily_stack_follow_('" + inst.getName() + "', '" + stageName + "', '" + attribute + "', '" + value + "')";
+	}
+	std::string answer = sharedData.pyo.eval(call);
+	if (startsWith(answer, "error: ")) return genError(stageName + " " + attribute + ": " + answer.substr(7));
+	return CmdOutput();
+#endif
 }
 
 //--------------------------------------------------------------

@@ -3,6 +3,9 @@
 
 #include "session.h"
 #include "clock.h"
+#ifdef USEPYO
+#include "pyo_classes.h"
+#endif
 
 //--------------------------------------------------------------
 void Session::setup(Color foreground)
@@ -138,6 +141,11 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['a']["accoffset"] = Colors::violet;
 	// the methods of instruments for their parts (LiveLily-part), see askPart()
 	commandsMap[livelily]['b']["buffersize"] = Colors::violet;
+	commandsMap[livelily]['s']["stack"] = Colors::violet;
+#ifdef USEPYO
+	// the classes of Pyo that \instname.stack takes, as its arguments
+	for (const auto& pyoClass : pyoClasses) commandsMap[livelily][pyoClass.first[0]][pyoClass.first] = Colors::skyBlue;
+#endif
 	commandsMap[livelily]['b']["beatcolor"] = Colors::violet;
 	commandsMap[livelily]['b']["brightness"] = Colors::violet;
 	commandsMap[livelily]['s']["size"] = Colors::violet;

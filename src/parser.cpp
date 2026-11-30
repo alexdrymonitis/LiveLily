@@ -6181,6 +6181,16 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("unknown argument to \"cursor\""));
 					}
 				}
+				else if (commands[1].compare("stack") == 0) {
+					// classes of Pyo (pyo_classes.cpp) in the stack of the instrument, which the sequencer sends its notes to (see Session::stackPyo())
+					if (!hasDot) {
+						return std::make_pair(instrumentExists, genError("\"stack\" is a method, must be concatenated to instrument name with a dot"));
+					}
+					if (commands.size() < 3) {
+						return std::make_pair(instrumentExists, genError("\"stack\" takes the names of classes of Pyo, e.g. sineloop lowpass"));
+					}
+					return std::make_pair(instrumentExists, stackPyo(lastInstrumentIndex, {commands.begin() + 2, commands.end()}));
+				}
 				else if (commands[1].compare("brightness") == 0) {
 					// the brightness of the part of the instrument (LiveLily-part), as a percentage, as Ctrl+Alt+= and - set LiveLily's
 					if (!hasDot) {
@@ -6403,6 +6413,16 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						if (newDelay == 0) inst.timeSynced = false;
 					}
 					inst.setDelay(newDelay);
+				}
+				else if (hasDot && std::any_of(sharedData.instruments[lastInstrumentIndex].pyoStack.begin(), sharedData.instruments[lastInstrumentIndex].pyoStack.end(),
+							[&](const Instrument::PyoStage& stage) { return stage.name == commands[1]; })) {
+					// an attribute of a stage of the stack of the instrument (see Session::setPyoStage())
+					return std::make_pair(instrumentExists, setPyoStage(lastInstrumentIndex, commands[1], {commands.begin() + 2, commands.end()}));
+				}
+				else if (hasDot && isPyoStageName(commands[1])) {
+					// the name of a stage, which the instrument's stack doesn't have
+					return std::make_pair(instrumentExists, genError(sharedData.instruments[lastInstrumentIndex].getName() + " has no " + commands[1] +
+								" in its stack, see \\" + sharedData.instruments[lastInstrumentIndex].getName() + ".stack"));
 				}
 				else {
 					if (parsingBars && barsIterCounter == 1 && !firstInstForBarsSet) {
