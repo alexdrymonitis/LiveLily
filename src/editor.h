@@ -155,6 +155,8 @@ class Editor
 		const CellGrid& getTextGrid() const { return textGrid; }
 		const CellGrid& getGutterGrid() const { return gutterGrid; }
 		const CellGrid& getStatusGrid() const { return statusGrid; }
+		// how many lines were replaced by lines moved onto their keys (see changeMapKeys()), which is a bug, written in the test dumps
+		int getReplacedLines() const { return replacedLines; }
 		void drawPaneSeparator();
 		void setDPressed(bool dPressedState);
 		void setStringsStartPos();
@@ -447,6 +449,7 @@ class Editor
 		bool animationState;
 		// the id of the next line that gets one (see line::id)
 		int nextLineId = 0;
+		int replacedLines = 0;
 		std::map<int, std::map<int, int>> instsConnectedToLine;
 
 		// variables for highlighting pairs of curly brackets

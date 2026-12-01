@@ -83,6 +83,13 @@ void writeState(Workspace& workspace, Session& session, std::ostream& out, float
 	// the text of the editor at the end, which commands like \editor.alignment change
 	out << "=== editor\n";
 	for (const auto& line : workspace.editors[session.whichPane].allLines) out << line.second.str << "\n";
+	// lines that replaced others when they moved (see Editor::changeMapKeys()), written only if there were any, so that a test that has them
+	// differs from its snapshot
+	for (auto& editor : workspace.editors) {
+		if (editor.second.getReplacedLines() > 0) {
+			out << "=== pane " << editor.first + 1 << ": " << editor.second.getReplacedLines() << " lines replaced by moved lines\n";
+		}
+	}
 }
 
 //--------------------------------------------------------------

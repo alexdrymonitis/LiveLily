@@ -1660,6 +1660,14 @@ void Editor::changeMapKeys(int key, int increment)
 	auto nodeHolder = allLines.extract(it);
 	nodeHolder.key() = key + increment;
 
+	// a line moved onto a key that is taken replaces what is there, which is always a leftover: lines move down from the last one
+	// up, and up after the lines above them are deleted, so no line of the text can be in the way (e.g. hidden lines beyond the last one
+	// left by a bug), and the line that moves is kept, rather than lost; test mode writes how many there were (see replacedLines)
+	auto taken = allLines.find(key + increment);
+	if (taken != allLines.end()) {
+		allLines.erase(taken);
+		replacedLines++;
+	}
 	auto result = allLines.insert(std::move(nodeHolder));
 	if (!result.inserted)
 		return;
