@@ -3524,23 +3524,23 @@ void Editor::pasteStringUnrecorded(int pasteFrom)
 	if (tempCursorPos < (int)allLines[cursorLineIndex].str.size()) {
 		remainingStr += allLines[cursorLineIndex].str.substr(tempCursorPos+allLines[cursorLineIndex].startPos);
 	}
-	// first create as many new lines as there are in what we're pasting
+	// first the lines below the cursor move down, to make room for the pasted lines, and the new lines are created in that room
+	// (as pasteLinesUnrecorded() does), with the line count and the scroll they would have if they were typed at the end of the text
+	// new lines created at the end and then moved down with the others would stay beyond the last line, hidden, and a line moved
+	// onto one of them later would be lost (see changeMapKeys())
 	size_t i = 0;
+	int numNewLines = (int)tokens.size() - 1;
+	if (numNewLines > 0) moveLineNumbers(numNewLines);
+	for (int k = 1; k <= numNewLines; k++) createNewLine("", k);
 	// cursorLineIndex increments by one in postIncrementOnNewLine()
 	// so we temporarily save it and restore it below
 	int tempCursorLineIndex = cursorLineIndex;
 	int tempCursorPos2 = cursorPos;
 	cursorLineIndex = lineCount - 1;
 	cursorPos = maxCursorPos();
-	for (i = 0; i < tokens.size()-1; i++) {
-		createNewLine("", 1);
-		postIncrementOnNewLine();
-	}
-	i = 0;
+	for (int k = 0; k < numNewLines; k++) postIncrementOnNewLine();
 	cursorLineIndex = tempCursorLineIndex;
 	cursorPos = tempCursorPos2;
-	// then change the keys of the lines below where we are pasting
-	if (tokens.size() > 1) moveLineNumbers((int)tokens.size()-1);
 	for (std::string originalToken : tokens) {
 		std::string token = replaceCharInStr(originalToken, "\t", tabStr);
 		if (i == 0) {
