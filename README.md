@@ -7,7 +7,48 @@ LiveLily is a live sequencing and live scoring system through live coding with a
 
 LiveLily does not produce any sound. It sends OSC or MIDI messages to control other software and hardware. It can be combined with the LiveLily-Score, to display parts of the full score separately, that can be sight-read by instrumentalists. The possible setups that LiveLily supports are pure electronic, electroacoustic, or acoustic only.
 
-LiveLily is written in C++ with [JUCE], and is built with CMake. It needs FluidSynth and zlib, and, for pyo, Python with its development files and pyo installed:
+LiveLily-part, which displays one part of the score for a performer to sight-read, has a repository of its own: [LiveLily-part].
+   
+![LiveLily screenshow](images/livelily_screenshot.png?raw=true)
+  
+[Demo video] (including earlier syntax with some quotation symbols that are now removed):
+
+## Building
+
+LiveLily is written in C++ with [JUCE] and is built with CMake (3.20 or later), with a C++20 compiler. CMake fetches JUCE by itself. LiveLily also needs FluidSynth and zlib, and, for its embedded Python and [pyo], Python 3 with its development files and pyo installed in that Python.
+
+### Dependencies
+
+On Linux (Debian, Ubuntu), the packages of FluidSynth and of what JUCE needs (ALSA, JACK, FreeType, fontconfig, X11 and OpenGL):
+
+```
+sudo apt-get install build-essential cmake pkg-config libfluidsynth-dev libasound2-dev libjack-jackd2-dev \
+    libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
+    libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev
+```
+
+and for Python and pyo:
+
+```
+sudo apt-get install python3-dev python3-pip
+pip install --user pyo
+```
+
+pyo is installed for the Python that LiveLily embeds, the system's Python 3 (recent Debian and Ubuntu refuse to install packages outside a virtual environment, unless `--break-system-packages` is added).
+
+On macOS, with the Xcode command line tools and [Homebrew]:
+
+```
+brew install cmake pkg-config fluid-synth
+```
+
+On Windows, with Visual Studio 2022 (its C++ workload) and [vcpkg]:
+
+```
+vcpkg install fluidsynth:x64-windows zlib:x64-windows
+```
+
+### Compiling
 
 ```
 cmake -B build
@@ -15,13 +56,35 @@ cmake --build build
 bin/livelily
 ```
 
-CMake fetches JUCE by itself (or builds with a JUCE checkout given with `-DLIVELILY_JUCE_DIR=path`), and `-DLIVELILY_PYO=OFF` builds without Python. On Linux, JUCE needs the development files of ALSA, JACK, FreeType, fontconfig and X11 (see .github/workflows/ci.yml for the packages).
+This builds the desktop app in `bin` (`bin/livelily`, or `bin/livelily.app` on macOS), and `bin/livelily_headless`, which runs a `.lyv` file without a window, for the tests.
 
-LiveLily-part, which displays one part of the score for a performer to sight-read, has a repository of its own: [LiveLily-part].
-   
-![LiveLily screenshow](images/livelily_screenshot.png?raw=true)
-  
-[Demo video] (including earlier syntax with some quotation symbols that are now removed):
+On macOS, CMake needs to be told where Homebrew's packages are, and FluidSynth's pkg-config file needs readline's:
+
+```
+export PKG_CONFIG_PATH="$(brew --prefix readline)/lib/pkgconfig:$PKG_CONFIG_PATH"
+cmake -B build -DCMAKE_PREFIX_PATH=$(brew --prefix)
+```
+
+On Windows, CMake is given vcpkg's toolchain, and the build its configuration:
+
+```
+cmake -B build -DCMAKE_TOOLCHAIN_FILE=<vcpkg root>/scripts/buildsystems/vcpkg.cmake
+cmake --build build --config Release
+```
+
+The options of CMake (given as `-DNAME=value` when configuring):
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `LIVELILY_PYO` | `ON` | Python and pyo, embedded; `OFF` builds without them |
+| `LIVELILY_JUCE_DIR` | (empty) | a JUCE checkout to build with, instead of fetching JUCE |
+| `CMAKE_BUILD_TYPE` | (empty) | `Release` for an optimised build (on Linux and macOS) |
+
+For example, a release build without Python, with a local JUCE: `cmake -B build -DCMAKE_BUILD_TYPE=Release -DLIVELILY_PYO=OFF -DLIVELILY_JUCE_DIR=~/JUCE`.
+
+After a change to the sources, `cmake --build build` builds again (add `-j2`, or more, to build in parallel). The tests run with `ctest --test-dir build`. The workflow of the continuous integration, `.github/workflows/ci.yml`, builds LiveLily on Linux, macOS and Windows in the same way.
+
+## Citing
 
 If you use this software in an academic context, please cite it as follows:
 ```
@@ -48,6 +111,9 @@ LiveLily can also be used as a live scoring system to write music scores for aco
 TODO:
 - write the documentation of the program
 
+[pyo]: https://github.com/belangeo/pyo
+[Homebrew]: https://brew.sh/
+[vcpkg]: https://vcpkg.io/
 [JUCE]: https://juce.com/
 [LiveLily-part]: https://github.com/alexdrymonitis/LiveLily-part
 [Demo video]: https://vimeo.com/781559305

@@ -1,0 +1,207 @@
+# How to add commands to LiveLily
+
+LiveLily's language has two kinds of things to add:
+
+- a **command**, e.g. `\numinsts` or `\clicktrack on`, possibly with methods, e.g. `\clicktrack.volume 0.5`;
+- a **method of an instrument**, e.g. `\violin.brightness 80`.
+
+Both are parsed by the `Session` (`src/parser.cpp`, `src/session.cpp`), with no user interface involved, so a new command
+also works in the headless runner, in the tests, and in LiveLily-part, which runs LiveLily's own `Session`.
+
+Every line starts with a command, which takes no argument, one argument, several in curly brackets, or a first argument
+followed by the rest in curly brackets. Methods are attached with a dot.
+
+## Adding a command
+
+### 1. Write its handler
+
+In `src/parser.cpp`, write a `cmd...()` function, named after the command, next to the others:
+
+```cpp
+//--------------------------------------------------------------
+CmdOutput Session::cmdNumloops(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	if (cmdInput.inputVec.size() > 1) return genError("\\numloops takes no arguments");
+	return genOutput(std::to_string(sharedData.loopsIndexes.size()));
+}
+```
+
+(`\numloops` is an example; it doesn't exist.)
+
+What the handler gets, in `CmdInput`:
+
+- `inputVec`: the command as written, `inputVec[0]` (e.g. `\numloops`, or `\clicktrack.volume` with a method), followed by its arguments,
+  already evaluated unless the command is `raw` (see step 2). Curly brackets are tokens of their own, `{` and `}`.
+- `isMainCmd`: true if the command starts the line, false if it is inside another line (e.g. `\print \numloops`).
+  A command that only makes sense on its own refuses the second case, as `\print` does.
+
+What it returns, a `CmdOutput`, made with one of these:
+
+| Helper | Meaning |
+| --- | --- |
+| `CmdOutput()` | done, nothing to say |
+| `genNote(text)` | a note, shown under the line (e.g. the result of a list) |
+| `genWarning(text)` | a warning; the line still counts as run |
+| `genError(text)` | an error; the line is marked and the rest of what runs stops |
+| `genOutput(value)` | a value (one string or a vector), which replaces the command when it is inside another line, e.g. `\print \numloops` prints its number |
+
+Write the error messages so that they tell the user what the command takes, e.g.
+`"\\clicktrack takes one argument only, \"on\" or \"off\""`, and check every argument: its count, whether it is a number
+(`isNumber()`, `isFloat()` in `src/utils.h`), and its bounds.
+
+### 2. Declare it
+
+In `src/session.h`, with the other handlers (after `CommandHandler commandHandler(const std::string& name);`):
+
+```cpp
+		CmdOutput cmdNumloops(CmdInput& cmdInput, int lineNum, int numLines);
+```
+
+### 3. Register it
+
+Add one line to `commandTable()` in `src/parser.cpp`, in the group it belongs to:
+
+```cpp
+		{"\\numloops", {&Session::cmdNumloops, {ArgsMode::values, true}}},
+```
+
+The entry is `{handler, {mode, noArgs}, takesMethods}`:
+
+- **mode**, how the arguments arrive (see `CommandSpec` in `src/session.h`):
+  - `ArgsMode::values`: all evaluated before the handler runs, so `\mycmd \rand 1 4` gets a number. Most commands are this.
+  - `ArgsMode::names`: instrument names (or `\all`) taken as written, other commands evaluated, as `\mute \violin \viola` needs.
+  - `ArgsMode::raw`: as written; the handler evaluates what it needs with `evalArgs()`. For definitions that store their lines,
+    such as `\bar`, `\loop` and `\function`.
+- **noArgs**: `true` if the command takes no arguments, so that inside a line a command after it is not taken as its argument,
+  as in `\print \mousex \mousey`.
+- **takesMethods**: `true` if the command has methods, e.g. `\insts.init`. The handler then also gets `\insts.init` etc., see below.
+
+Two names can share a handler (`\tuplet` and `\tup`), which tells them apart by `inputVec[0]`.
+
+This one line also does the following, with nothing else to write (see `Session::setup()` in `src/session_setup.cpp`):
+
+- the command is coloured in the editor (fuchsia);
+- it is offered by autocompletion;
+- its name is reserved, so no instrument, bar, loop, function or other name can take it.
+
+### 4. If it has methods
+
+With `takesMethods` set, the handler receives the command with its method, e.g. `\clicktrack.volume`, and reads the method itself,
+as `cmdClicktrack()` does:
+
+```cpp
+	std::string method = cmdInput.inputVec[0].substr(cmdInput.inputVec[0].find('.') + 1);
+	if (method == "volume") { ... }
+	else return genError(method + ": unknown method of \\clicktrack");
+```
+
+Then:
+
+- **completion**: add the methods to `commandMethods` in `Workspace::getMethodCompletions()` (`src/workspace_editors.cpp`),
+  e.g. `{"\\clicktrack", {"tune", "volume"}}`;
+- **colour**: add each method to `commandsMap` in `Session::setup()` (`src/session_setup.cpp`), violet for methods
+  and sky blue for the words they take as arguments:
+
+  ```cpp
+  	commandsMap[livelily]['v']["volume"] = Colors::violet;
+  ```
+
+  The key is the word's first character. The map colours a word wherever it appears, so a word added here also colours
+  an instrument or bar of the same name (as `bass`, `left` and `right` do).
+
+### 5. Help file (optional)
+
+`\help mycmd` opens `resources/help/mycmd-help.lyv`. Add one in the style of the others, e.g. `resources/help/instorder-help.lyv`.
+
+## Adding a method of an instrument
+
+Instrument methods (`\violin.size 12`) are not in `commandTable()`. They are a chain of `else if` branches on `commands[1]`
+in `Session::isInstrument()` (`src/parser.cpp`). Here `commands[0]` is the instrument's name, `commands[1]` the method,
+and the arguments follow; `lastInstrumentIndex` is the instrument's index in `sharedData.instruments`.
+
+### 1. Add a branch
+
+Copy the shape of an existing branch, e.g. `brightness`:
+
+```cpp
+				else if (commands[1].compare("mymethod") == 0) {
+					if (!hasDot) {
+						return std::make_pair(instrumentExists, genError("\"mymethod\" is a method, must be concatenated to instrument name with a dot"));
+					}
+					if (commands.size() != 3) {
+						return std::make_pair(instrumentExists, genError("\"mymethod\" takes one argument, ..."));
+					}
+					...
+				}
+```
+
+Every return is a pair of `instrumentExists` and the `CmdOutput`. Falling out of the branch is success.
+
+If the instrument's state grows, add the field to `Instrument` (`src/instrument.h`), with a comment and a default.
+
+### 2. List its name
+
+Add the name to `Session::instrumentMethodNames()` (`src/session.cpp`). This list:
+
+- gives the methods to autocompletion, for instruments and groups;
+- keeps the stages of a Pyo stack (`\violin.stack ...`) from taking a method's name.
+
+### 3. Colour it
+
+Add it to `commandsMap` in `Session::setup()` (`src/session_setup.cpp`), violet, and any fixed words it takes as arguments
+in sky blue (e.g. `on`, `off`).
+
+### 4. If LiveLily-part needs it
+
+A method that sets something in the part (e.g. `brightness`, `size`, `numbars`) is sent to it as an OSC message,
+through the instrument's `scorePartSender`, after checking that the instrument has a part (`sendToPart`):
+
+```cpp
+					OscMessage m;
+					m.setAddress("/brightness");
+					m.addIntArg(percent);
+					sharedData.instruments[lastInstrumentIndex].scorePartSender->send(m);
+```
+
+A method that the part runs and answers (its audio and click track, e.g. `\violin.volume 0.5`) is sent as a line of LiveLily
+with `askPart(lastInstrumentIndex, line)`, which waits for the part's note, warning or error and returns it.
+
+On the part's side, handle the new message in `PartApp::handle()` (`app/part_app.cpp` in LiveLily-part).
+Commit LiveLily first, then the part with its `GIT_TAG` (in its `CMakeLists.txt`) set to LiveLily's new commit,
+and push in the same order.
+
+## Testing
+
+1. Build: `cmake --build build -j2`.
+2. Try the command in test mode, with a `.lyv` file of the right uses and of every error, which prints what each line answers:
+
+   ```
+   bin/livelily_headless --test mytest.lyv --out mytest.dump
+   grep -E "error|warning|note" mytest.dump
+   ```
+
+3. Check that nothing else changed: `tests/snapshots.sh check` (or `ctest --test-dir build`).
+   A difference that is intended, such as a new colour, is saved with `tests/snapshots.sh save`.
+4. To keep a test, put its `.lyv` in `tests/private/lyv` and save its snapshot with `tests/snapshots.sh save`.
+   CTest runs every test file that has a snapshot. The test files and snapshots are kept in the private repository
+   `tests/private`, never in LiveLily's.
+5. Try it live in the app, including the colours and autocompletion.
+
+## Checklist
+
+For a command:
+
+- [ ] `cmd...()` in `src/parser.cpp`
+- [ ] its declaration in `src/session.h`
+- [ ] its line in `commandTable()`
+- [ ] with methods: `commandMethods` in `src/workspace_editors.cpp`, and their colours in `src/session_setup.cpp`
+- [ ] a help file, if useful
+- [ ] tests
+
+For a method of an instrument:
+
+- [ ] its branch in `Session::isInstrument()`
+- [ ] its name in `Session::instrumentMethodNames()`
+- [ ] its colour (and its arguments') in `src/session_setup.cpp`
+- [ ] for the part: the OSC message, its handling in LiveLily-part, and the `GIT_TAG`
+- [ ] tests
