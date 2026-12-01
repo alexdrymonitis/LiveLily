@@ -107,10 +107,6 @@ LiveLily can also be used as a live scoring system to write music scores for aco
 }
 ```
 
-  
-TODO:
-- write the documentation of the program
-
 [pyo]: https://github.com/belangeo/pyo
 [Homebrew]: https://brew.sh/
 [vcpkg]: https://vcpkg.io/
