@@ -283,8 +283,8 @@ class SampPlayer:
 		self.trig = Trig()
 		self.trigenv = TrigEnv(self.trig, self.snd_tab, self.dur)
 		# the output is returned, and played with .out() on the object, like the other classes
-		# (an attribute called out would replace the out() method of the object)
-		self.output = Sig(self.trigenv).mix(2)
+		# (an attribute called out would replace the out() method of the object), and goes to the Mixer of the stacks
+		self.output = Sig(self.trigenv)
 		return self.output
 	def setSound(self, path):
 		self.snd_tab.setSound(path)
@@ -354,6 +354,8 @@ class _LiveLilyStack:
 		self.name = name
 		self.voices = max(1, voices)
 		self.gains = SigTo([1.0] + [0.0] * (self.voices - 1), time=0.005) if self.voices > 1 else None
+		# the first voice only, for a generator with one stream (see route())
+		self.first = Sig([1.0] + [0.0] * (self.voices - 1)) if self.voices > 1 else None
 		self.voiced = []
 		self.stages = []
 		self.follow = {}
@@ -381,11 +383,14 @@ class _LiveLilyStack:
 				return stage
 		raise KeyError("no stage called " + name)
 
-	def add(self, name, cls, inner):
+	def add(self, name, cls, inner, path=None):
 		# a filter or an effect takes an input, which its class has without a default value
 		params = _livelily_inspect_.signature(cls).parameters
 		takesInput = any(p.default is p.empty and p.kind == p.POSITIONAL_OR_KEYWORD for p in params.values())
-		if takesInput:
+		if path is not None:
+			# a class that loads a file (e.g. samp), which is given when it is stacked
+			obj = cls(path=path)
+		elif takesInput:
 			# as many streams as the voices, as an object keeps the streams it is made with
 			obj = cls(Sig([0.0] * self.voices))
 		elif self.voices > 1 and "freq" in params:
@@ -418,7 +423,12 @@ class _LiveLilyStack:
 		for g in generators:
 			_livelily_play_(g, False)
 		# with more voices, the streams of the generators by the gains of the voices, so that the voices without a note are silent
-		self.voiced = [g * self.gains for g in generators] if self.gains is not None else generators
+		# a generator without frequencies (e.g. samp, noise) has one stream, which goes to the first voice only, as the effects after it
+		# have a stream for every voice, and would otherwise copy it into all of them, which sounds as loud as the number of voices
+		if self.gains is None:
+			self.voiced = generators
+		else:
+			self.voiced = [g * self.gains if len(g) == self.voices else g * self.first for g in generators]
 		last = None
 		if len(self.voiced) == 1:
 			last = self.voiced[0]
@@ -485,9 +495,9 @@ def _livelily_stack_(name, voices=1):
 		globals()[name] = stack
 	return stack
 
-def _livelily_stack_add_(name, stage, cls, inner, voices):
+def _livelily_stack_add_(name, stage, cls, inner, voices, path=None):
 	try:
-		return "\n".join(_livelily_stack_(name, voices).add(stage, cls, inner))
+		return "\n".join(_livelily_stack_(name, voices).add(stage, cls, inner, path))
 	except Exception as e:
 		return "error: " + str(e)
 

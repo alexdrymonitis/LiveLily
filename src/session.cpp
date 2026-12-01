@@ -1,6 +1,7 @@
 // the engine functions of Session (see session.h) that are not the parser (parser.cpp): helpers of the commands
 // storing bars, loops, lists and instruments, sending to score parts, pyo and audio
 #include "session.h"
+#include "system_command.h"
 #include "clock.h"
 #include <thread>
 #include <sstream>
@@ -280,8 +281,13 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 		classes.pop_back();
 		if (classes.empty()) return genError("\"stack\" takes the names of classes of Pyo before the most notes, e.g. sineloop lowpass 3");
 	}
-	// all the classes are checked before any of them is stacked
-	for (const std::string& name : classes) {
+	// all the classes are checked before any of them is stacked, and a class that loads a file (whose build() has a path, e.g. samp)
+	// takes its path after it, quoted or not, which can start with ~ for the home directory, or be relative to the data directory
+	// e.g. \violin.stack samp "kick.wav" lowpass, as \instname.sndfont takes its path
+	std::vector<std::pair<std::string, std::string>> stages;
+	static const std::regex pathParameter("def build\\(self[^)]*\\bpath\\b");
+	for (size_t i = 0; i < classes.size(); i++) {
+		const std::string& name = classes[i];
 		if (pyoClasses.find(name) == pyoClasses.end()) {
 			std::string known;
 			for (const auto& c : pyoClasses) known += (known.empty() ? "" : ", ") + c.first;
@@ -291,6 +297,19 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 		if (std::find(methods.begin(), methods.end(), name) != methods.end()) {
 			return genError(name + " is a method of instruments, so it can't be stacked");
 		}
+		std::string path;
+		if (std::regex_search(pyoClasses.at(name), pathParameter)) {
+			if (i + 1 >= classes.size()) {
+				return genError(name + " takes the path of a sound file after it, e.g. " + name + " \"kick.wav\"");
+			}
+			path = classes[++i];
+			if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size()-2);
+			if (path.empty()) return genError(name + " takes the path of a sound file after it, e.g. " + name + " \"kick.wav\"");
+			if (startsWith(path, "~")) path = homeDirectory() + path.substr(1);
+			else if (!std::filesystem::path(path).is_absolute()) path = (std::filesystem::path(dataDirectory) / path).string();
+			if (!std::filesystem::is_regular_file(path)) return genError(path + ": no such file");
+		}
+		stages.push_back({name, path});
 	}
 	initPyo();
 	if (!pyoSet) return genError("pyo couldn't start");
@@ -301,7 +320,7 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 		pyoStackReady = true;
 	}
 	std::string summary;
-	for (const std::string& name : classes) {
+	for (const auto& [name, path] : stages) {
 		const std::string& code = pyoClasses.at(name);
 		if (pyoClassesDefined.find(name) == pyoClassesDefined.end()) {
 			sharedData.pyo.exec(code.c_str());
@@ -319,8 +338,18 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 			if (stage.pyoClass == name) sameClass++;
 		}
 		std::string stageName = (sameClass == 0 ? name : name + std::to_string(sameClass + 1));
+		// the path as a string of Python, with its backslashes and quotes escaped
+		std::string pathArgument;
+		if (!path.empty()) {
+			pathArgument = ", '";
+			for (char c : path) {
+				if (c == '\\' || c == '\'') pathArgument += '\\';
+				pathArgument += c;
+			}
+			pathArgument += "'";
+		}
 		std::string answer = sharedData.pyo.eval("_livelily_stack_add_('" + instName + "', '" + stageName + "', " + className[1].str() + ", '" +
-				innerName[1].str() + "', " + std::to_string(voices) + ")");
+				innerName[1].str() + "', " + std::to_string(voices) + pathArgument + ")");
 		if (startsWith(answer, "error: ")) return genError(stageName + ": " + answer.substr(7));
 		std::vector<std::string> attributes = tokenizeString(answer, "\n");
 		inst.pyoStack.push_back({stageName, name, attributes});
