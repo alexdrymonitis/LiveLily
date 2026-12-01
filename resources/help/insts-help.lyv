@@ -94,3 +94,163 @@ To hide the cursor in a LiveLily-part program, call:
 \inst1.cursor hide
 
 To bring the cursor back, call it with show.
+
+Sound with Pyo: stacks
+
+An instrument can play its own sound, made with Pyo, the
+audio library of Python, instead of sending its notes
+elsewhere. This needs a LiveLily built with Python and pyo.
+Give it a stack of classes: a tone generator, followed by
+the filters and effects its sound goes through, in order:
+
+\inst1.stack {sineloop lowpass}
+
+The notes of inst1 then play the stack: each note sets the
+frequency of its tone generators, and its dynamic their
+amplitude. A stack can have more than one tone generator,
+which are mixed, before the filters and effects:
+
+\inst1.stack {sine supersaw lowpass}
+
+By default, a stack plays one note at a time. To play
+chords, give the most notes it plays at once as a number
+after the classes:
+
+\inst1.stack {sineloop lowpass 3}
+
+The notes of a chord beyond this number are left out. This
+number is set when the stack is made, and can't change.
+Classes can be added to the stack later, and are appended
+after the ones already in it:
+
+\inst1.stack freeverb
+
+A class can be stacked more than once, and its second
+stage is called with a 2 at the end (e.g. lowpass2), its
+third with a 3, and so on.
+The arguments of \inst1.stack can also be written without
+the curly brackets, e.g. \inst1.stack sineloop lowpass 3.
+
+When a stack is made, LiveLily prints the attributes of
+each of its stages, which are set with the name of the
+stage, the attribute, and its value:
+
+\inst1.lowpass freq {800}
+
+The value can also be an expression of the frequency of
+the note, so that the attribute follows the notes:
+
+\inst1.lowpass freq {note * 2}
+
+An expression can have numbers, the word note, + - * /,
+and parentheses. Setting the attribute to a number again
+stops it from following the notes. A single value can be
+written without the curly brackets (e.g. freq 800), and
+the attribute and its value can be in the brackets
+together (e.g. {freq 800}). Every stage also has add, and
+the filters and effects mul, their level. The amplitude of
+the tone generators comes from the dynamics of the notes.
+
+The stacks of all the instruments are mixed, and play from
+both speakers. To play an instrument's stack from one
+speaker only, call:
+
+\inst1.pan left
+
+with left, right, or center (both speakers, the default).
+The mix goes through a limiter before the speakers, which
+turns it down only when it gets close to the full scale
+(above -3 dB), so that many stacks playing together don't
+distort. Quieter sounds pass through untouched.
+
+Tone generators, and their attributes:
+
+blit        freq, harms (band-limited impulse train)
+brownnoise  (brown noise)
+chenlee     chaos, pitch (chaotic attractor)
+crossfm     carrier, ratio, ind1, ind2 (cross FM)
+fastsine    freq, quality (sine, fast)
+fm          carrier, ratio, index (FM)
+input       (the first audio input)
+lfo         freq, sharp, type (waveforms of an LFO)
+lorenz      chaos, pitch (chaotic attractor)
+noise       type (white noise)
+phasor      freq, phase (rising ramp)
+pinknoise   (pink noise)
+rcosc       freq, sharp (RC oscillator)
+rossler     chaos, pitch (chaotic attractor)
+samp        (a sound file)
+sine        freq, phase (sine)
+sineloop    freq, feedback (sine with feedback)
+sumosc      freq, ratio, index (sum of sines)
+supersaw    freq, detune, bal (detuned saws)
+
+The noises, input, samp, and the chaotic attractors don't
+follow the frequency of the notes, only their dynamics.
+samp plays a sound file from its start with every note.
+Its file is given right after it, when it is stacked:
+
+\inst2.stack {samp "kick.wav"}
+
+The path can be in quotes (needed if it has spaces), can
+start with ~ for the home directory, and if it is not a
+full path, it is found in the data directory of LiveLily.
+
+Filters, and their attributes:
+
+lowpass     freq (Butterworth lowpass)
+highpass    freq (Butterworth highpass)
+bandpass    freq, q (Butterworth bandpass)
+moog        freq, res (Moog lowpass)
+phaser      freq, spread, q, feedback (8 notches)
+reson       freq, q (resonant bandpass)
+
+Effects, and their attributes:
+
+allpasswg   freq, feed, detune (allpass waveguide)
+chorus      depth, feedback, bal
+convolve    (convolution with a sound file)
+del         delay, feedback (delay, up to 5 seconds)
+disto       drive, slope (distortion)
+freeverb    size, damp, bal (reverb)
+freqshift   shift (frequency shifter)
+harmonizer  transpo, feedback, winsize (transposer)
+smoothdel   delay, feedback, crossfade (delay, up to 5
+            seconds, without clicks when delay changes)
+waveguide   freq, dur (resonating waveguide)
+wgverb      feedback, cutoff, bal (waveguide reverb)
+
+The delay is called del, as delay is a method of the
+instruments (see above). bal is the balance of the dry and
+the processed sound, from 0 (dry) to 1. The resonators
+(waveguide, allpasswg) can be tuned to the notes:
+
+\inst1.waveguide freq {note}
+
+convolve takes the impulse response it convolves with as a
+sound file, given right after it, like samp:
+
+\inst3.stack {noise convolve "ir.wav" bandpass}
+
+Its cost grows with the length of the file, which should
+be short (a few thousand samples).
+With more than one note at a time, the filters and effects
+process every note on its own, so their cost grows with
+the number of notes.
+
+A complete example, three-note chords through a filter
+that follows the notes, a delay, and a reverb:
+
+\insts.init synth
+\synth.stack {supersaw moog del freeverb 3}
+\synth.moog freq {note * 4}
+\synth.moog res {0.4}
+\synth.del delay {0.375}
+\synth.del feedback {0.4}
+\synth.freeverb bal {0.3}
+\bar 1 {
+	\time 4/4
+	\synth <c' e' g'>4\mf <d' f' a'> <e' g' b'> <f' a' c''>
+}
+\1
+\score.play
