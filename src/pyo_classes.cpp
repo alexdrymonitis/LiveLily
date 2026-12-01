@@ -302,16 +302,110 @@ class SampPlayer:
 		self.trig.play())PY"},
 	// filters and effects take the output of the classes before them in the stack of an instrument (see \instname.stack) as input
 	// and have no setFreq() and setAmp(), which the stack passes to the signal generators only
+	// a parameter of build() becomes a control (a Sig), so the parameters of Pyo that take a number only, or are set when the object
+	// is made (e.g. maxdelay), are left out of build(), and those that can be set are attributes of the object, set with a number
+	// the object a class returns can't be named after a parameter of build(), which @pyoObj makes a property of the class
+	// filters (https://belangeo.github.io/pyo/api/classes/filters.html)
 	{"lowpass", R"PY(@pyoObj
 class LowpassFilter:
 	def build(self, input, freq=1000):
 		self.butlp = ButLP(input, freq=freq)
-		return self.butlp)PY"}
+		return self.butlp)PY"},
+	{"highpass", R"PY(@pyoObj
+class HighpassFilter:
+	def build(self, input, freq=1000):
+		self.buthp = ButHP(input, freq=freq)
+		return self.buthp)PY"},
+	{"bandpass", R"PY(@pyoObj
+class BandpassFilter:
+	def build(self, input, freq=1000, q=1):
+		self.butbp = ButBP(input, freq=freq, q=q)
+		return self.butbp)PY"},
+	{"moog", R"PY(@pyoObj
+class MoogFilter:
+	def build(self, input, freq=1000, res=0):
+		self.mooglp = MoogLP(input, freq=freq, res=res)
+		return self.mooglp)PY"},
+	{"phaser", R"PY(@pyoObj
+class PhaserFilter:
+	def build(self, input, freq=1000, spread=1.1, q=10, feedback=0):
+		# the number of its notches (num) is set when it is made
+		self.phaser = Phaser(input, freq=freq, spread=spread, q=q, feedback=feedback, num=8)
+		return self.phaser)PY"},
+	{"reson", R"PY(@pyoObj
+class ResonFilter:
+	def build(self, input, freq=1000, q=1):
+		self.reson = Reson(input, freq=freq, q=q)
+		return self.reson)PY"},
+	// effects (https://belangeo.github.io/pyo/api/classes/effects.html), without SDelay and Delay1
+	{"allpasswg", R"PY(@pyoObj
+class AllpassWGEffect:
+	def build(self, input, freq=100, feed=0.95, detune=0.5):
+		# the lowest frequency it can be tuned to (minfreq) is set when it is made
+		self.allpasswg = AllpassWG(input, freq=freq, feed=feed, detune=detune, minfreq=20)
+		return self.allpasswg)PY"},
+	{"chorus", R"PY(@pyoObj
+class ChorusEffect:
+	def build(self, input, depth=1, feedback=0.25, bal=0.5):
+		self.chorus = Chorus(input, depth=depth, feedback=feedback, bal=bal)
+		return self.chorus)PY"},
+	{"convolve", R"PY(@pyoObj
+class ConvolveEffect:
+	def build(self, input, path=None):
+		# the impulse response is a sound file, given when it is stacked (e.g. \instname.stack sineloop convolve "ir.wav")
+		# its convolution is direct, so its cost grows with the length of the file, which should be short (a few thousand samples)
+		self.impulse = SndTable(path, chnl=0)
+		self.convolve = Convolve(input, self.impulse, size=self.impulse.getSize())
+		return self.convolve)PY"},
+	{"del", R"PY(@pyoObj
+class DelayEffect:
+	def build(self, input, delay=0.25, feedback=0):
+		# called del, as delay is a method of instruments (see \instname.delay); its longest delay (maxdelay) is set when it is made
+		self.delayline = Delay(input, delay=delay, feedback=feedback, maxdelay=5)
+		return self.delayline)PY"},
+	{"disto", R"PY(@pyoObj
+class DistoEffect:
+	def build(self, input, drive=0.75, slope=0.5):
+		self.disto = Disto(input, drive=drive, slope=slope)
+		return self.disto)PY"},
+	{"freeverb", R"PY(@pyoObj
+class FreeverbEffect:
+	def build(self, input, size=0.5, damp=0.5, bal=0.5):
+		self.freeverb = Freeverb(input, size=size, damp=damp, bal=bal)
+		return self.freeverb)PY"},
+	{"freqshift", R"PY(@pyoObj
+class FreqShiftEffect:
+	def build(self, input, shift=100):
+		self.freqshift = FreqShift(input, shift=shift)
+		return self.freqshift)PY"},
+	{"harmonizer", R"PY(@pyoObj
+class HarmonizerEffect:
+	def build(self, input, transpo=-7.0, feedback=0):
+		# its window (winsize) takes a number only, so it is set as an attribute, not a control
+		self.harmonizer = Harmonizer(input, transpo=transpo, feedback=feedback)
+		return self.harmonizer)PY"},
+	{"smoothdel", R"PY(@pyoObj
+class SmoothDelayEffect:
+	def build(self, input, delay=0.25, feedback=0):
+		# called smoothdel, as del is Delay; its crossfade takes a number only, and its longest delay (maxdelay) is set when it is made
+		self.smoothdelay = SmoothDelay(input, delay=delay, feedback=feedback, maxdelay=5)
+		return self.smoothdelay)PY"},
+	{"waveguide", R"PY(@pyoObj
+class WaveguideEffect:
+	def build(self, input, freq=100, dur=10):
+		# the lowest frequency it can be tuned to (minfreq) is set when it is made
+		self.waveguide = Waveguide(input, freq=freq, dur=dur, minfreq=20)
+		return self.waveguide)PY"},
+	{"wgverb", R"PY(@pyoObj
+class WGVerbEffect:
+	def build(self, input, feedback=0.5, cutoff=5000, bal=0.5):
+		self.wgverb = WGVerb(input, feedback=feedback, cutoff=cutoff, bal=bal)
+		return self.wgverb)PY"}
 };
 
 // the stack of Pyo objects of an instrument (see \instname.stack), a Python object named after the instrument
 // its signal generators are mixed, and go through its filters and effects in their order, and the last one, summed to one channel
-// goes into the Mixer of all the stacks, under the name of the instrument, which plays through the outputs of the audio
+// goes into the Mixer of all the stacks, under the name of the instrument, which plays through a limiter to the outputs of the audio
 // (_livelily_outs_, which LiveLily sets): from both speakers at equal power, or from one of them (see \instname.pan)
 // the sequencer calls setFreq(), setAmp(), and play() (for rhythm staffs) on it, as on an object of \instname.sendto python
 // which it passes to the generators, and sets the attributes that follow the note (e.g. \instname.lowpass freq note/2)
@@ -335,17 +429,32 @@ def _livelily_play_(obj, out):
 		obj.play()
 
 _livelily_mixer_ = None
+_livelily_limiter_ = None
 
 def _livelily_the_mixer_():
-	global _livelily_mixer_
+	# the Mixer of the stacks, which plays through a limiter, so that the stacks summed don't go over the full scale of the outputs
+	global _livelily_mixer_, _livelily_limiter_
 	if _livelily_mixer_ is None:
-		_livelily_mixer_ = Mixer(outs=max(1, _livelily_outs_), chnls=1, time=0.025).out()
+		outs = max(1, _livelily_outs_)
+		_livelily_mixer_ = Mixer(outs=outs, chnls=1, time=0.025)
+		# the outputs of a Mixer are lists of its streams, which a Sig makes objects of
+		channels = [Sig(_livelily_mixer_[i]) for i in range(outs)]
+		# the limiter is linked: its gain follows the loudest output, and turns all of them down together, so that a peak
+		# on one side doesn't move the sound to the other; it acts only above -3 dB (about 0.7, quieter sounds pass untouched)
+		# as its envelope follows the level rather than every sample, which keeps the peaks under about 0.88
+		# the outputs are delayed by its lookahead, so that it turns them down before a peak arrives
+		peak = Abs(channels[0])
+		for channel in channels[1:]:
+			peak = Max(peak, Abs(channel))
+		gain = Compress(peak, thresh=-3, ratio=100, risetime=0.001, falltime=0.1, lookahead=5, knee=0, outputAmp=True)
+		outputs = [(SDelay(channel, delay=0.005, maxdelay=0.01) * gain).out(chnl=i) for i, channel in enumerate(channels)]
+		_livelily_limiter_ = (channels, peak, gain, outputs)
 	return _livelily_mixer_
 
 def _livelily_connected_(value, controls):
 	# connected to a Pyo object other than a control of the class (see @pyoObj, which keeps them in _sigs)
 	values = value if isinstance(value, (list, tuple)) else [value]
-	return any(isinstance(v, PyoObject) and id(v) not in controls for v in values)
+	return any(isinstance(v, (PyoObject, PyoTableObject)) and id(v) not in controls for v in values)
 
 class _LiveLilyStack:
 	# voices: the most notes it plays at once (e.g. \instname.stack sineloop 3), each a stream of its generators, which have a list of
@@ -388,8 +497,8 @@ class _LiveLilyStack:
 		params = _livelily_inspect_.signature(cls).parameters
 		takesInput = any(p.default is p.empty and p.kind == p.POSITIONAL_OR_KEYWORD for p in params.values())
 		if path is not None:
-			# a class that loads a file (e.g. samp), which is given when it is stacked
-			obj = cls(path=path)
+			# a class that loads a file (e.g. samp, or the impulse response of convolve), which is given when it is stacked
+			obj = cls(Sig([0.0] * self.voices), path=path) if takesInput else cls(path=path)
 		elif takesInput:
 			# as many streams as the voices, as an object keeps the streams it is made with
 			obj = cls(Sig([0.0] * self.voices))

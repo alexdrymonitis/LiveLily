@@ -300,11 +300,11 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 		std::string path;
 		if (std::regex_search(pyoClasses.at(name), pathParameter)) {
 			if (i + 1 >= classes.size()) {
-				return genError(name + " takes the path of a sound file after it, e.g. " + name + " \"kick.wav\"");
+				return genError(name + " takes the path of a sound file after it, e.g. " + name + " \"sound.wav\"");
 			}
 			path = classes[++i];
 			if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size()-2);
-			if (path.empty()) return genError(name + " takes the path of a sound file after it, e.g. " + name + " \"kick.wav\"");
+			if (path.empty()) return genError(name + " takes the path of a sound file after it, e.g. " + name + " \"sound.wav\"");
 			if (startsWith(path, "~")) path = homeDirectory() + path.substr(1);
 			else if (!std::filesystem::path(path).is_absolute()) path = (std::filesystem::path(dataDirectory) / path).string();
 			if (!std::filesystem::is_regular_file(path)) return genError(path + ": no such file");
