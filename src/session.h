@@ -197,7 +197,7 @@ class Session
 		CmdOutput stackPyo(int instNdx, std::vector<std::string> classes);
 		// \instname.stagename attribute value: sets an attribute of a stage of the stack to a number, or to an expression of the frequency
 		// of the note (e.g. \instname.lowpass freq note/2), with numbers, note, + - * /, and brackets
-		CmdOutput setPyoStage(int instNdx, const std::string& stageName, const std::vector<std::string>& args);
+		CmdOutput setPyoStage(int instNdx, const std::string& stageName, std::vector<std::string> args);
 		// \instname.pan left|right|center: the speakers the stack of the instrument plays from, in the Mixer of the stacks
 		CmdOutput panPyo(int instNdx, const std::string& pan);
 		// whether a name is the name of a stage of a stack: the name of a class of pyo_classes.cpp, numbered or not (e.g. lowpass2)

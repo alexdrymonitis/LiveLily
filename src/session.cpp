@@ -268,6 +268,11 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 #else
 	Instrument& inst = sharedData.instruments[instNdx];
 	const std::string instName = inst.getName();
+	// the classes can be in curly brackets, as any arguments (e.g. \violin.stack {sineloop lowpass 3})
+	if (classes.size() >= 2 && classes.front() == "{" && classes.back() == "}") {
+		classes = {classes.begin() + 1, classes.end() - 1};
+		if (classes.empty()) return genError("\"stack\" takes the names of classes of Pyo, and the most notes it plays at once, e.g. sineloop lowpass 3");
+	}
 	// the most notes it plays at once, a number after the classes
 	int voices = (inst.pyoStack.empty() ? 1 : inst.pyoVoices);
 	if (!classes.empty() && (isNumber(classes.back()) || isFloat(classes.back()))) {
@@ -407,7 +412,7 @@ bool Session::isPyoStageName(const std::string& name)
 }
 
 //--------------------------------------------------------------
-CmdOutput Session::setPyoStage(int instNdx, const std::string& stageName, const std::vector<std::string>& args)
+CmdOutput Session::setPyoStage(int instNdx, const std::string& stageName, std::vector<std::string> args)
 {
 #ifndef USEPYO
 	(void)instNdx;
@@ -423,6 +428,10 @@ CmdOutput Session::setPyoStage(int instNdx, const std::string& stageName, const 
 	if (stage == nullptr) return genError(stageName + ": no such stage in the stack of " + inst.getName());
 	std::string attributes;
 	for (const std::string& attribute : stage->attributes) attributes += (attributes.empty() ? "" : ", ") + attribute;
+	// the arguments can be in curly brackets, all of them, or the value after the attribute, as any arguments
+	// e.g. \violin.lowpass {freq 1000}, or \violin.lowpass freq {note / 2}, as \violin.lowpass freq 1000
+	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
+	else if (args.size() >= 3 && args[1] == "{" && args.back() == "}") args.erase(args.end() - 1), args.erase(args.begin() + 1);
 	if (args.size() < 2) {
 		// the example is freq, if the stage has it (the attributes are in alphabetical order, and add would come first)
 		std::string example = (std::find(stage->attributes.begin(), stage->attributes.end(), "freq") != stage->attributes.end() ? "freq" :
@@ -433,8 +442,13 @@ CmdOutput Session::setPyoStage(int instNdx, const std::string& stageName, const 
 	if (std::find(stage->attributes.begin(), stage->attributes.end(), attribute) == stage->attributes.end()) {
 		return genError(attribute + ": " + stageName + " has no such attribute, its attributes are " + attributes);
 	}
+	// a value of more than one token is an expression of the note written with spaces (e.g. note / 2), which is joined
+	// and anything else is more than one value (e.g. two numbers), which would be joined into another number
 	std::string value;
 	for (size_t i = 1; i < args.size(); i++) value += args[i];
+	if (args.size() > 2 && value.find("note") == std::string::npos) {
+		return genError(attribute + " takes one value, a number, or an expression of the note (e.g. note / 2), in curly brackets if it has spaces");
+	}
 	std::string call;
 	if (isNumber(value) || isFloat(value)) {
 		call = "_livelily_stack_set_('" + inst.getName() + "', '" + stageName + "', '" + attribute + "', " + value + ")";
