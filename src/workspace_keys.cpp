@@ -163,23 +163,10 @@ void Workspace::executeKeyPressed(int key)
 			break;
 		case 27: // esc
 			editors[session.whichPane].setInserting(false);
-			editors[session.whichPane].setTypingShell(false);
-			editors[session.whichPane].setShowingShell(false);
-			// the output of a command is cleared, and the panes get back the lines they gave to it (see layoutPanesForShell())
-			shellStr = "";
-			shellLsOutputStr = "";
-			shellScroll = 0;
-			restorePaneLayout();
-			editors[session.whichPane].resetMaxNumLines();
+			// the output of a command (or a timed message, see showTimedMessage()) is cleared
+			hideShell();
 			if (editors[session.whichPane].getVisualMode()) editors[session.whichPane].setVisualMode(false);
 			if (editors[session.whichPane].highlightManyChars) editors[session.whichPane].highlightManyChars = false;
-			// if we have typed commands and their output is greater than two lines
-			// then sharedData.tracebackYCoord will have changed so we need to reset it
-			belowTop = belowBase;
-			// the same applies to the number of lines for commands and their output
-			numShellLines = numShellLsOutputLines = 0;
-			// and the sizes of the areas are calculated again the next time they are shown
-			shellNumLinesShown = tracebackNumLinesShown = -1;
 			//resetScoreYOffset();
 		default:
 		{

@@ -125,6 +125,9 @@ void App::setup(int width, int height, bool testModeOn, const std::string& resou
 	noIndentCheck[Session::python].push_back("while");
 	noIndentCheck[Session::python].push_back("if");
 
+	// LiveLily starts with an empty pane, as no file is opened when it starts, so it welcomes the user for ten seconds
+	// (Esc hides it before), and points to the tutorial (see \help), but not in test mode, whose screen the snapshots compare
+	if (!testMode) workspace.showTimedMessage("Welcome to LiveLily! type \\help and press Ctrl+Enter for help", 10000);
 }
 
 //--------------------------------------------------------------
@@ -132,6 +135,8 @@ void App::update()
 {
 	// apply any tracebacks set from the sequencer thread
 	workspace.applyPendingTracebacks();
+	// the welcome text disappears after its time (see Workspace::showTimedMessage())
+	workspace.updateTimedMessage();
 	// check for OSC messages
 	static float prevVal = 0;
 	while (session.oscReceiver->hasWaitingMessages()) {

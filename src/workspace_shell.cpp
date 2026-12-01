@@ -38,6 +38,53 @@ void Workspace::fillBelowArea()
 }
 
 //--------------------------------------------------------------
+void Workspace::hideShell()
+{
+	editors[session.whichPane].setTypingShell(false);
+	editors[session.whichPane].setShowingShell(false);
+	// the output of a command is cleared, and the panes get back the lines they gave to it (see layoutPanesForShell())
+	shellStr = "";
+	shellLsOutputStr = "";
+	shellScroll = 0;
+	restorePaneLayout();
+	editors[session.whichPane].resetMaxNumLines();
+	// if we have typed commands and their output is greater than two lines
+	// then sharedData.tracebackYCoord will have changed so we need to reset it
+	belowTop = belowBase;
+	// the same applies to the number of lines for commands and their output
+	numShellLines = numShellLsOutputLines = 0;
+	// and the sizes of the areas are calculated again the next time they are shown
+	shellNumLinesShown = tracebackNumLinesShown = -1;
+	timedMessageEnd = 0;
+}
+
+//--------------------------------------------------------------
+void Workspace::showTimedMessage(const std::string& text, uint64_t durationMs)
+{
+	// shown as the output of a command is, without a cursor, as nothing is typed
+	shellStr = text;
+	shellLsOutputStr = "";
+	shellStrColor = Colors::white;
+	shellStrCursorPos = (int)shellStr.size();
+	shellScroll = 0;
+	numShellLines = 1;
+	numShellLsOutputLines = 0;
+	editors[session.whichPane].setTypingShell(false);
+	editors[session.whichPane].setShowingShell(true);
+	timedMessage = text;
+	timedMessageEnd = Clock::millis() + durationMs;
+}
+
+//--------------------------------------------------------------
+void Workspace::updateTimedMessage()
+{
+	if (timedMessageEnd == 0 || Clock::millis() < timedMessageEnd) return;
+	timedMessageEnd = 0;
+	// only if the shell still shows the message, and not, e.g., a command typed since
+	if (editors[session.whichPane].showingShell() && !editors[session.whichPane].isTypingShell() && shellStr == timedMessage) hideShell();
+}
+
+//--------------------------------------------------------------
 void Workspace::fillMessages()
 {
 	int tracebackCounter = 0;

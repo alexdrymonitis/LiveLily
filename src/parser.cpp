@@ -3837,9 +3837,8 @@ CmdOutput Session::cmdAccoffset(CmdInput& cmdInput, int lineNum, int numLines)
 //--------------------------------------------------------------
 CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 {
-	if (cmdInput.inputVec.size() == 1) {
-		return genError("nothing specified to open its help file");
-	}
+	// \help alone opens the tutorial (resources/help/tutorial-help.lyv), which the welcome text of LiveLily points to
+	if (cmdInput.inputVec.size() == 1) cmdInput.inputVec.push_back("tutorial");
 	int newPane = 0;
 	if (cmdInput.inputVec.size() > 2 && (cmdInput.inputVec[2].compare("vert") == 0 || cmdInput.inputVec[2].compare("hor") == 0)) {
 		if (cmdInput.inputVec[2].compare("vert") == 0) {

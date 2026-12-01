@@ -20,5 +20,10 @@ horizontally, like the keyboard shortcuts for new panes.
 
 If no help file exists for the command, you get the error
 "couldn't find help file for" followed by the command,
-and the new pane, if any, is closed. \help alone gives
-the error "nothing specified to open its help file".
+and the new pane, if any, is closed.
+
+Run alone, \help opens the tutorial of LiveLily, which
+tells how to run code and how to write a score, with
+examples to run. It is also opened with:
+
+\help tutorial

@@ -133,6 +133,16 @@ class Workspace
 		// and makes room for them, making the panes shorter (see layoutPanesForShell())
 		void fillBelowArea();
 
+		// a message shown in the shell area for a while, e.g. the welcome text of LiveLily when it starts (see App::setup())
+		// it disappears when its time is up, or with Esc, as the output of a command does
+		void showTimedMessage(const std::string& text, uint64_t durationMs);
+		// hides the message once its time is up, unless the shell shows something else by then (called in every frame, see App::update())
+		void updateTimedMessage();
+		// hides the shell and gives the panes back the lines they gave to it, as Esc does
+		void hideShell();
+		std::string timedMessage;
+		uint64_t timedMessageEnd = 0;
+
 		// the shell: a command typed after a colon (an editor command, as in Vim, or a program), and its output
 		// the command (or its output, or an error message), and the output of :ls and of Tab completion, which is shown below it
 		std::string shellStr;

@@ -65,9 +65,12 @@ and without an argument it hides the score.
 
 To highlight the notes that play in the score, call:
 
-\score.animate
+\score.animation on
 
-and to turn this off, call \score.inanimate.
+and to turn this off, call:
+
+\score.animation off
+
 If the sequencer is not running, the animation starts with
 \score.play.
 

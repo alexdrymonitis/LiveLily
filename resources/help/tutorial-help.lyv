@@ -1,0 +1,156 @@
+Welcome to LiveLily!
+
+LiveLily is a system for live sequencing and live scoring
+through live coding. You write music in a language
+inspired by Lilypond, run it while you write, and LiveLily
+plays it with its sequencer and draws it as a score, which
+it animates as it plays. It sends the notes with OSC or
+MIDI to other programs and hardware, plays them with
+SoundFonts or Pyo, or sends parts of the score to
+performers, who read them in LiveLily-part.
+
+This tutorial is a pane like any other: you can run its
+examples right here. Your own text is not lost, close the
+tutorial to get it back (see Help files, below).
+
+
+Running code
+
+The pane starts in insert mode, where you type as in any
+editor. Esc switches to normal mode, where keys move
+around and edit as in Vim, and i switches back to insert
+mode.
+
+Ctrl+Enter runs the line of the cursor. Move the cursor to
+the line below and press Ctrl+Enter:
+
+\print hello
+
+The line flashes as it runs, and its note, warning, or
+error is shown below the panes. Lines that start with %
+are comments, and are not run.
+
+When the cursor is in a chunk of code, a definition in
+curly brackets that spans many lines (e.g. a bar, see
+below), Ctrl+Enter runs the whole chunk, wherever the
+cursor is in it. Shift+Enter does the same, and moves the
+cursor to the next line, so you can run line after line.
+To run some lines together, select them with Shift and
+the arrow keys, and press Ctrl+Enter.
+
+Ctrl+S saves the pane, and Ctrl+O opens a file.
+Ctrl+Shift+V and Ctrl+Shift+H split the window into panes
+vertically and horizontally, and in normal mode Ctrl+W
+followed by h, j, k, or l moves to the pane on the left,
+below, above, or on the right.
+
+
+Help files
+
+Every command has a help file. Write \help and the
+command, and run the line:
+
+\help \insts
+
+The help file replaces the text of the pane, like this
+tutorial. Close it with Ctrl+W followed by q in normal
+mode (or Ctrl+W alone in insert mode, or :q), and the
+pane gets its text back. To open it in a new pane
+instead, add vert or hor:
+
+\help \bar vert
+
+Running \help alone opens this tutorial. Good help files
+to start with: \insts, \bar, \loop, \score, \editor.
+
+
+Instruments and a score
+
+Every session starts with its instruments. Run the line
+below to create two of them, called violin and cello:
+
+\insts.init violin cello
+
+Show the score, and let both the score and the editor
+highlight the notes that play:
+
+\score.show
+\score.animation on
+\editor.animation on
+
+Music is written in bars. Put the cursor anywhere in the
+bar below and press Ctrl+Enter, to run it as one chunk:
+
+\bar 1 {
+	\time 4/4
+	\tempo 100
+	\violin c''4\mf d'' e'' f''
+	\cello c4 g c' g
+}
+
+A bar has a line for every instrument, with notes as in
+Lilypond: a note name, ' or , for octaves above or below,
+and the duration (4 for a quarter note). \time and \tempo
+set the meter and the tempo. Once defined, a bar is called
+by its name, which makes it the bar to play, and then
+the sequencer starts with \score.play:
+
+\1
+\score.play
+
+The bar plays over and over, and the notes light up in the
+score and in the bar above. \score.stop stops at the end
+of the bar (and \score.stopnow stops at once):
+
+\score.stop
+
+
+Loops
+
+A loop is a sequence of bars, or of other loops. Run these
+two bars, then the loop and its call, then play:
+
+\bar 2 {
+	\violin g''2 e''\p
+	\cello e1
+}
+
+\bar 3 {
+	\violin <c'' e''>2 <b' d''>
+	\cello a,2 g,
+}
+
+\loop phrase {\1 \2 \1 \3}
+\phrase
+\score.play
+
+While the sequencer plays, you can write and run new bars,
+or change the ones that exist. Calling another loop (or a
+bar) while one plays makes it play once the one that plays
+reaches its end, so the music changes in time:
+
+\loop other {\3 \2}
+\other
+
+\score.stop
+
+
+Sound
+
+LiveLily makes no sound by itself, it sends the notes
+elsewhere. An instrument can play a SoundFont:
+
+\violin.sndfont "path/to/soundfont.sf2"
+
+or send its notes to another program with OSC, or to a
+MIDI port (see \help \insts). If this LiveLily is built
+with Python and Pyo, an instrument can also play its own
+sound, made of a tone generator, filters, and effects:
+
+\cello.stack {sineloop lowpass}
+\cello.lowpass freq {note * 3}
+
+\help \insts lists the tone generators, filters, and
+effects, with more examples.
+
+That's it to start with. Have fun!

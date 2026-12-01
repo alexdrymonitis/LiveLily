@@ -5,11 +5,11 @@ call one of its methods, concatenated with a dot.
 To highlight the notes in the editor while they are played
 by the sequencer, call:
 
-\editor.animate
+\editor.animation on
 
 To turn this highlighting off, call:
 
-\editor.inanimate
+\editor.animation off
 
 To align the melodic lines of bar definitions, so that the
 notes that sound together are written under each other,
