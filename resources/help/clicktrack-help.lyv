@@ -27,9 +27,13 @@ with a value from 0 to 1. The default is 0.5:
 
 \clicktrack.volume 0.3
 
+\score.volume, the overall volume of LiveLily, applies to
+the clicks too, after their own volume.
+
 The click track plays through the audio output of LiveLily,
-together with Python (pyo), if it runs. The audio settings
-(e.g. \samplerate and \buffersize) apply to it too, if they
-are set before the click track or Python starts.
+together with Python (pyo) and the SoundFonts, if they
+play. The audio settings (e.g. \samplerate and \buffersize)
+apply to it too, if they are set before the click track,
+Python, or a SoundFont starts.
 It is in time with the score and the instruments without a
 delay (see the delay method in the help of \insts).

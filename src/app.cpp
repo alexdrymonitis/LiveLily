@@ -894,18 +894,33 @@ void App::onAudioOut(float* out, int numFrames, int numChannels, int sampleRate)
 	if (session.pyoSet && !exiting) {
 		// process and get new audio samples from pyo
 		session.sharedData.pyo.process(out);
-		if (showScope) {
-			std::lock_guard<std::mutex> lock(scopeMutex);
-			scopeSamples.assign(out, out + (size_t)numFrames * numChannels);
-			scopeChannels = numChannels;
-		}
 		pyoProcessed = true;
 	}
 #endif
-	// without pyo, the stream plays the click track only
+	// without pyo, the stream plays the SoundFonts and the click track only
 	if (!pyoProcessed) std::fill(out, out + (size_t)numFrames * numChannels, 0.0f);
+	// the SoundFonts are added to the output (see \instname.sndfont)
+	if (!exiting) session.sharedData.soundFonts.render(out, numFrames, numChannels);
 	// the click track is added to the output (see \clicktrack)
 	if (!exiting) session.sharedData.clickTrack.process(out, numFrames, numChannels, sampleRate);
+	// the overall volume of all of it (see \score.volume), ramping from the volume of the last buffer, so that changing it doesn't click
+	float volume = session.volume.load();
+	if (volume != 1.0f || lastVolume != 1.0f) {
+		float step = (numFrames > 0 ? (volume - lastVolume) / (float)numFrames : 0.0f);
+		float gain = lastVolume;
+		float* frame = out;
+		for (int i = 0; i < numFrames; i++, frame += numChannels) {
+			gain += step;
+			for (int c = 0; c < numChannels; c++) frame[c] *= gain;
+		}
+		lastVolume = volume;
+	}
+	// the oscilloscope shows all that plays (see \score.show scope)
+	if (showScope) {
+		std::lock_guard<std::mutex> lock(scopeMutex);
+		scopeSamples.assign(out, out + (size_t)numFrames * numChannels);
+		scopeChannels = numChannels;
+	}
 }
 
 /*********** front-end functions moved from the parser (see Session in session.h) ***********/

@@ -1335,6 +1335,8 @@ void Session::initPyo()
 	if (soundStreamSet) audioStream->close();
 	audioStream->setup(settings, audioCallback);
 	soundStreamSet = true;
+	// the SoundFonts render at the sample rate of the new stream (see SoundFontPlayer::setSampleRate())
+	sharedData.soundFonts.setSampleRate(audioStream->sampleRate());
 #endif
 	pyoSet = true;
 }
@@ -1891,6 +1893,22 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 		sequencer.setFinish(true);
 	}
 
+	else if (commands[0].compare("volume") == 0) {
+		// the overall volume of LiveLily, from 0 to 1, of all that its audio output plays (see App::onAudioOut())
+		// pyo (the instruments that play with it, after their limiter, and the objects of the Python panes), the SoundFonts, and the click track
+		if (commands.size() != 2) {
+			return genError("\"volume\" takes one argument, the volume of the instruments from 0 to 1");
+		}
+		if (!isNumber(commands[1]) && !isFloat(commands[1])) {
+			return genError(commands[1] + " is not a number");
+		}
+		double volume = std::stod(commands[1]);
+		if (volume < 0 || volume > 1) {
+			return genError("the volume must be between 0 and 1");
+		}
+		this->volume = (float)volume;
+	}
+
 	else if (commands[0].compare("beatsin") == 0) {
 		if (commands.size() < 2) {
 			return genError("\"beatsin\" takes a number for beat countdown");
@@ -2266,6 +2284,8 @@ void Session::startSoundStream()
 	// which pyo replaces when it starts (see initPyo())
 	if (soundStreamSet) return;
 	soundStreamSet = audioStream->setup(audioSettings(), audioCallback);
+	// the SoundFonts render at the sample rate the stream runs at (see SoundFontPlayer::setSampleRate())
+	sharedData.soundFonts.setSampleRate(audioStream->sampleRate());
 }
 
 //--------------------------------------------------------------

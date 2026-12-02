@@ -6044,7 +6044,9 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					}
 					// the instrument plays on its own channel of the SoundFont synthesizer, which it keeps if it loads another SoundFont
 					int channel = sharedData.instruments[lastInstrumentIndex].getSoundFontChannel();
-					std::string error = sharedData.soundFonts.assign(path, bank, preset, channel);
+					// the SoundFonts play through the audio output of LiveLily (see SoundFontPlayer::render()), which starts if it hasn't
+					startSoundStream();
+					std::string error = sharedData.soundFonts.assign(path, bank, preset, channel, sampleRate);
 					if (!error.empty()) {
 						return std::make_pair(instrumentExists, genError(error));
 					}

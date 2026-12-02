@@ -274,6 +274,8 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		// called by the audio stream (see audio.h) from the audio thread
 		void onAudioIn(const float* in, int numFrames, int numChannels) override;
 		void onAudioOut(float* out, int numFrames, int numChannels, int sampleRate) override;
+		// the overall volume the last buffer ended at, which the next one ramps from (see \score.volume), on the audio thread only
+		float lastVolume = 1.0f;
 
 		// a mutex to avoid accessing the same data by different threads at the same time
 		std::mutex mutex;

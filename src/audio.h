@@ -50,6 +50,8 @@ class AudioStream
 		virtual void close() = 0;
 		// the device the stream plays to, with its sample rate and its buffer size, as the platform names it, or empty if it isn't open
 		virtual std::string currentDevice() { return ""; }
+		// the sample rate the stream runs at, which the device can set to another than the one asked for, or 0 if it isn't open
+		virtual int sampleRate() { return 0; }
 };
 
 // the platform makes it (see platform/juce_audio.cpp)

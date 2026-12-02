@@ -102,6 +102,11 @@ class JuceAudioStream : public AudioStream, private juce::AudioIODeviceCallback
 					+ juce::String(device->getCurrentBufferSizeSamples()) + " frames").toStdString();
 		}
 
+		int sampleRate() override
+		{
+			return (device == nullptr ? 0 : (int)device->getCurrentSampleRate());
+		}
+
 		void close() override
 		{
 			if (device == nullptr) return;
@@ -117,7 +122,7 @@ class JuceAudioStream : public AudioStream, private juce::AudioIODeviceCallback
 		AudioCallback* callback = nullptr;
 		int inChannels = 0;
 		int outChannels = 2;
-		int sampleRate = 44100;
+		int runningRate = 44100;
 		// LiveLily's samples are interleaved, and JUCE's have a buffer for each channel
 		std::vector<float> inInterleaved, outInterleaved;
 
@@ -132,7 +137,7 @@ class JuceAudioStream : public AudioStream, private juce::AudioIODeviceCallback
 
 		void audioDeviceAboutToStart(juce::AudioIODevice* starting) override
 		{
-			sampleRate = (int)starting->getCurrentSampleRate();
+			runningRate = (int)starting->getCurrentSampleRate();
 			int frames = starting->getCurrentBufferSizeSamples();
 			inInterleaved.assign((size_t)frames * inChannels, 0.0f);
 			outInterleaved.assign((size_t)frames * outChannels, 0.0f);
@@ -151,7 +156,7 @@ class JuceAudioStream : public AudioStream, private juce::AudioIODeviceCallback
 				}
 				callback->onAudioIn(inInterleaved.data(), numFrames, inChannels);
 			}
-			if (fits && outChannels > 0) callback->onAudioOut(outInterleaved.data(), numFrames, outChannels, sampleRate);
+			if (fits && outChannels > 0) callback->onAudioOut(outInterleaved.data(), numFrames, outChannels, runningRate);
 			for (int c = 0; c < numOut; c++) {
 				if (out[c] == nullptr) continue;
 				for (int f = 0; f < numFrames; f++) out[c][f] = (fits && c < outChannels ? outInterleaved[(size_t)f * outChannels + c] : 0.0f);

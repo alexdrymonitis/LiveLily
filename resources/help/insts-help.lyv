@@ -162,6 +162,12 @@ The mix goes through a limiter before the speakers, which
 turns it down only when it gets close to the full scale
 (above -3 dB), so that many stacks playing together don't
 distort. Quieter sounds pass through untouched.
+The overall volume, after the limiter, is set with
+\score.volume, from 0 to 1, which also sets the volume of
+the objects of the Python panes, the SoundFonts, and the
+click track:
+
+\score.volume 0.8
 
 Tone generators, and their attributes:
 

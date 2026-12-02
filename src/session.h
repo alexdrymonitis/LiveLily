@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 #include "color.h"
+#include <atomic>
 #include <filesystem>
 #include "midi.h"
 #include "osc.h"
@@ -204,6 +205,7 @@ class Session
 		bool isPyoStageName(const std::string& name);
 		// whether the Python code of the stacks, and of each class, has been run in the interpreter
 		bool pyoStackReady = false;
+
 		std::set<std::string> pyoClassesDefined;
 		std::shared_ptr<OscReceiver> partReplies;
 		void sendLoopToParts();
@@ -598,6 +600,9 @@ class Session
 		// with the callback of its samples, which the front end sets (it copies the output for the oscilloscope)
 		AudioCallback* audioCallback = nullptr;
 		std::unique_ptr<AudioStream> audioStream = makeAudioStream();
+		// the overall volume of LiveLily, from 0 to 1 (see \score.volume), which the audio output applies to all it plays (see App::onAudioOut()):
+		// pyo (the stacks of the instruments after their limiter, and the objects of the Python panes), the SoundFonts, and the click track
+		std::atomic<float> volume{1.0f};
 		bool soundStreamSet = false;
 		// \samplerate, \buffersize, \inchannels, \outchannels, and the devices of \setaudiodev, \setinaudiodev and \setoutaudiodev
 		int sampleRate{};

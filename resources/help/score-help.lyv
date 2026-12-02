@@ -116,4 +116,14 @@ octave (all).
 
 \score.correct all
 
+\score.volume sets the overall volume of everything
+LiveLily plays, from 0 (silent) to 1 (full, the default):
+the instruments that play with Pyo (see \instname.stack in
+\help \insts), after their limiter, the objects of the
+Python panes, the SoundFonts, and the click track:
+
+\score.volume 0.5
+
+It can be set at any time, also before anything plays.
+
 An unknown method results in an error.

@@ -453,6 +453,7 @@ def _livelily_the_mixer_():
 		for channel in channels[1:]:
 			peak = Max(peak, Abs(channel))
 		gain = Compress(peak, thresh=-3, ratio=100, risetime=0.001, falltime=0.1, lookahead=5, knee=0, outputAmp=True)
+		# (the overall volume, after it, is set by LiveLily's audio output, see \score.volume)
 		outputs = [(SDelay(channel, delay=0.005, maxdelay=0.01) * gain).out(chnl=i) for i, channel in enumerate(channels)]
 		_livelily_limiter_ = (channels, peak, gain, outputs)
 	return _livelily_mixer_
