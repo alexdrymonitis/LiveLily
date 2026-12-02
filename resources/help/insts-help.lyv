@@ -187,6 +187,13 @@ supersaw    freq, detune, bal (detuned saws)
 
 The noises, input, samp, and the chaotic attractors don't
 follow the frequency of the notes, only their dynamics.
+The pitch of a chaotic attractor is the speed of its
+variations, from 0 to 1. To set it from the notes, give it
+an expression that turns the frequency of a note into a
+value from 0 to 1, e.g. up to the highest C of the piano:
+
+\inst1.chenlee pitch {note / 4186}
+
 samp plays a sound file from its start with every note.
 Its file is given right after it, when it is stacked:
 

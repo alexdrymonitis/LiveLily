@@ -4,7 +4,7 @@
 // Python classes for the signal generators of Pyo (https://belangeo.github.io/pyo/api/classes/generators.html)
 // made with the @pyoObj decorator (see pyoobj.py), by the lowercase name of the Pyo class
 // every class plays its generator through an Adsr envelope, and has the same interface:
-// setFreq() sets the frequency (the carrier of FM and CrossFM, the pitch of the chaotic attractors, and nothing for noise and audio input)
+// setFreq() sets the frequency (the carrier of FM and CrossFM, and nothing for noise, audio input, sound files, and the chaotic attractors)
 // setAmp() starts the envelope at an amplitude, and releases it with an amplitude of 0
 // the decorator also makes a setter for every other parameter of build() (e.g. setRatio() for FM)
 // the classes are named after the Pyo classes with "Synth" at the end, as a class with the same name (e.g. Sine)
@@ -46,8 +46,10 @@ class ChenLeeSynth:
 		self.chenlee = ChenLee(pitch=pitch, chaos=chaos, stereo=stereo, mul=self.adsr)
 		return self.chenlee
 	def setFreq(self, freq):
-		# chaotic attractors have no frequency, their pitch (0 to 1) is the speed of their variations
-		self.chenlee.setPitch(freq)
+		# chaotic attractors have no frequency, and their pitch (0 to 1) is the speed of their variations, which a frequency
+		# would set to its highest, and which would replace the pitch set by hand (e.g. \instname.chenlee pitch 0.2) at every note
+		# so the notes give only the rhythm and the dynamics, and an expression of the note sets the pitch from them (e.g. pitch {note / 4186})
+		pass
 	def setAmp(self, amp):
 		if amp > 0:
 			self.adsr.mul = amp
@@ -136,8 +138,10 @@ class LorenzSynth:
 		self.lorenz = Lorenz(pitch=pitch, chaos=chaos, stereo=stereo, mul=self.adsr)
 		return self.lorenz
 	def setFreq(self, freq):
-		# chaotic attractors have no frequency, their pitch (0 to 1) is the speed of their variations
-		self.lorenz.setPitch(freq)
+		# chaotic attractors have no frequency, and their pitch (0 to 1) is the speed of their variations, which a frequency
+		# would set to its highest, and which would replace the pitch set by hand (e.g. \instname.chenlee pitch 0.2) at every note
+		# so the notes give only the rhythm and the dynamics, and an expression of the note sets the pitch from them (e.g. pitch {note / 4186})
+		pass
 	def setAmp(self, amp):
 		if amp > 0:
 			self.adsr.mul = amp
@@ -211,8 +215,10 @@ class RosslerSynth:
 		self.rossler = Rossler(pitch=pitch, chaos=chaos, stereo=stereo, mul=self.adsr)
 		return self.rossler
 	def setFreq(self, freq):
-		# chaotic attractors have no frequency, their pitch (0 to 1) is the speed of their variations
-		self.rossler.setPitch(freq)
+		# chaotic attractors have no frequency, and their pitch (0 to 1) is the speed of their variations, which a frequency
+		# would set to its highest, and which would replace the pitch set by hand (e.g. \instname.chenlee pitch 0.2) at every note
+		# so the notes give only the rhythm and the dynamics, and an expression of the note sets the pitch from them (e.g. pitch {note / 4186})
+		pass
 	def setAmp(self, amp):
 		if amp > 0:
 			self.adsr.mul = amp
