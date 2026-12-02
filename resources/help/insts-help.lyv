@@ -56,28 +56,27 @@ as MIDI notes, call:
 
 Some instruments sound late, like robotic acoustic
 instruments. For example, a Yamaha Disklavier needs about
-500ms to sound its notes. To set this delay, in
-milliseconds, call:
+500ms to sound its notes. To play such an instrument this
+much time ahead of the score, in milliseconds, call:
 
-\inst1.delay 500
+\inst1.ahead 500
 
 The sequencer sends the notes of such an instrument this
 much time earlier, so that they sound in time with the
-score and the instruments without a delay. When the
-sequencer starts, the instrument with the longest delay
-starts first, then the one with the second longest delay,
-and so on, and the score and the instruments without a
-delay start after the longest delay. The notes of an
-instrument with a delay are highlighted in the score and
-in the editor when they sound, and so are the functions
-bound to it called.
-A delay of 0 removes it, and the delay can't be negative.
-While the sequencer plays, a new delay applies from the
-start of the next bar. A loop called during the last
-moments of a bar reaches an instrument with a delay in the
-middle of its next bar, as its notes have been sent
-already, so the instrument starts from the point it should
-be at.
+score and the instruments that don't play ahead. When the
+sequencer starts, the instrument that plays furthest ahead
+starts first, then the next one, and so on, and the score
+and the instruments that don't play ahead start last. The
+notes of an instrument that plays ahead are highlighted in
+the score and in the editor when they sound, and so are
+the functions bound to it called.
+A time of 0 plays it with the score again, and the time
+can't be negative. While the sequencer plays, a new time
+applies from the start of the next bar. A loop called
+during the last moments of a bar reaches an instrument
+that plays ahead in the middle of its next bar, as its
+notes have been sent already, so the instrument starts
+from the point it should be at.
 
 To turn the LiveLily-part program of an instrument
 fullscreen (not in the computer that runs this LiveLily
@@ -158,7 +157,17 @@ speaker only, call:
 \inst1.pan left
 
 with left, right, or center (both speakers, the default).
-The mix goes through a limiter before the speakers, which
+With an audio interface of more channels, an instrument
+can play from any of them, by its number, from 1 for the
+main left speaker (so left is 1, and right is 2):
+
+\inst1.pan 3
+
+The number of channels of the output is set with
+\outchannels, before the audio starts (see its help).
+pan also sets where an instrument that plays a SoundFont
+plays, and the click track has its own pan (see
+\help \clicktrack). The mix goes through a limiter before the speakers, which
 turns it down only when it gets close to the full scale
 (above -3 dB), so that many stacks playing together don't
 distort. Quieter sounds pass through untouched.
@@ -223,7 +232,7 @@ Effects, and their attributes:
 allpasswg   freq, feed, detune (allpass waveguide)
 chorus      depth, feedback, bal
 convolve    (convolution with a sound file)
-del         delay, feedback (delay, up to 5 seconds)
+delay       delay, feedback (delay, up to 5 seconds)
 disto       drive, slope (distortion)
 freeverb    size, damp, bal (reverb)
 freqshift   shift (frequency shifter)
@@ -233,9 +242,8 @@ smoothdel   delay, feedback, crossfade (delay, up to 5
 waveguide   freq, dur (resonating waveguide)
 wgverb      feedback, cutoff, bal (waveguide reverb)
 
-The delay is called del, as delay is a method of the
-instruments (see above). bal is the balance of the dry and
-the processed sound, from 0 (dry) to 1. The resonators
+bal is the balance of the dry and the processed sound,
+from 0 (dry) to 1. The resonators
 (waveguide, allpasswg) can be tuned to the notes:
 
 \inst1.waveguide freq {note}
@@ -255,11 +263,11 @@ A complete example, three-note chords through a filter
 that follows the notes, a delay, and a reverb:
 
 \insts.init synth
-\synth.stack {supersaw moog del freeverb 3}
+\synth.stack {supersaw moog delay freeverb 3}
 \synth.moog freq {note * 4}
 \synth.moog res {0.4}
-\synth.del delay {0.375}
-\synth.del feedback {0.4}
+\synth.delay delay {0.375}
+\synth.delay feedback {0.4}
 \synth.freeverb bal {0.3}
 \bar 1 {
 	\time 4/4

@@ -3487,6 +3487,16 @@ CmdOutput Session::cmdClicktrack(CmdInput& cmdInput, int lineNum, int numLines)
 			sharedData.clickTrack.setVolume(vol);
 			return cmdOutput;
 		}
+		if (method.compare("pan") == 0) {
+			// where the clicks play, as \instname.pan sets where an instrument plays (see Session::outputDestination())
+			if (cmdInput.inputVec.size() != 2) {
+				return genError("\\clicktrack.pan takes one argument, left, right, center, or the number of a channel of the output, from 1");
+			}
+			std::pair<int, std::string> destination = outputDestination(cmdInput.inputVec[1]);
+			if (!destination.second.empty()) return genError("\\clicktrack.pan: " + destination.second);
+			sharedData.clickTrack.setDestination(destination.first);
+			return cmdOutput;
+		}
 		if (method.compare("tune") != 0) {
 			return genError(method + ": unknown method of \\clicktrack");
 		}
@@ -6050,6 +6060,11 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					if (!error.empty()) {
 						return std::make_pair(instrumentExists, genError(error));
 					}
+					// where it plays, if it was set before it loaded a SoundFont (see \instname.pan)
+					if (sharedData.instruments[lastInstrumentIndex].pan != 0) {
+						error = sharedData.soundFonts.setDestination(channel, sharedData.instruments[lastInstrumentIndex].pan);
+						if (!error.empty()) return std::make_pair(instrumentExists, genError(error));
+					}
 					sharedData.instruments[lastInstrumentIndex].setSoundFontChannel(channel);
 					// the instrument sends MIDI, which the sequencer sends to its SoundFont instead of a MIDI port
 					sharedData.instruments[lastInstrumentIndex].setMidi(true);
@@ -6183,14 +6198,14 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					}
 				}
 				else if (commands[1].compare("pan") == 0) {
-					// the speakers the stack of the instrument plays from (see Session::panPyo())
+					// where the instrument plays (its stack of Pyo and its SoundFont), see Session::setPan()
 					if (!hasDot) {
 						return std::make_pair(instrumentExists, genError("\"pan\" is a method, must be concatenated to instrument name with a dot"));
 					}
 					if (commands.size() != 3) {
-						return std::make_pair(instrumentExists, genError("\"pan\" takes one argument, left, right, or center"));
+						return std::make_pair(instrumentExists, genError("\"pan\" takes one argument, left, right, center, or the number of a channel of the output, from 1"));
 					}
-					return std::make_pair(instrumentExists, panPyo(lastInstrumentIndex, commands[2]));
+					return std::make_pair(instrumentExists, setPan(lastInstrumentIndex, commands[2]));
 				}
 				else if (commands[1].compare("stack") == 0) {
 					// classes of Pyo (pyo_classes.cpp) in the stack of the instrument, which the sequencer sends its notes to (see Session::stackPyo())
@@ -6396,19 +6411,20 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					sendAccOffsetToPart(lastInstrumentIndex, std::stof(commands[2]));
 
 				}
-				else if (commands[1].compare("delay") == 0) {
+				else if (commands[1].compare("ahead") == 0) {
+					// how long ahead of the score an instrument plays, as it needs this time to sound its notes (e.g. a Yamaha Disklavier)
 					if (!hasDot) {
-						return std::make_pair(instrumentExists, genError("\"delay\" is a method, must be concatenated to instrument name with a dot"));
+						return std::make_pair(instrumentExists, genError("\"ahead\" is a method, must be concatenated to instrument name with a dot"));
 					}
 					if (commands.size() != 3) {
-						return std::make_pair(instrumentExists, genError("\"delay\" takes one argument, the time in milliseconds the instrument needs to sound its notes"));
+						return std::make_pair(instrumentExists, genError("\"ahead\" takes one argument, the time in milliseconds the instrument needs to sound its notes"));
 					}
 					if (!isNumber(commands[2]) && !isFloat(commands[2])) {
 						return std::make_pair(instrumentExists, genError(commands[2] + " is not a number"));
 					}
 					double delayMs = std::stod(commands[2]);
 					if (delayMs < 0) {
-						return std::make_pair(instrumentExists, genError("the delay can't be negative"));
+						return std::make_pair(instrumentExists, genError("the time ahead can't be negative"));
 					}
 					// the sequencer plays this instrument ahead of the score by its delay (see Sequencer::playDelayedInstrument())
 					// so its delay is changed while the sequencer doesn't go through the instruments
@@ -6432,8 +6448,10 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 				}
 				else if (hasDot && isPyoStageName(commands[1])) {
 					// the name of a stage, which the instrument's stack doesn't have
-					return std::make_pair(instrumentExists, genError(sharedData.instruments[lastInstrumentIndex].getName() + " has no " + commands[1] +
-								" in its stack, see \\" + sharedData.instruments[lastInstrumentIndex].getName() + ".stack"));
+					// (delay was the method that plays an instrument ahead of the score, which is now ahead)
+					std::string name = sharedData.instruments[lastInstrumentIndex].getName();
+					std::string hint = (commands[1] == "delay" ? ", or to play it ahead of the score, see \\" + name + ".ahead" : "");
+					return std::make_pair(instrumentExists, genError(name + " has no " + commands[1] + " in its stack, see \\" + name + ".stack" + hint));
 				}
 				else {
 					if (parsingBars && barsIterCounter == 1 && !firstInstForBarsSet) {

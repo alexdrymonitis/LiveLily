@@ -30,10 +30,25 @@ with a value from 0 to 1. The default is 0.5:
 \score.volume, the overall volume of LiveLily, applies to
 the clicks too, after their own volume.
 
+The clicks play from both main speakers (the first two
+channels of the output). To play them from one of them,
+or from another channel of an audio interface, by its
+number from 1 for the main left speaker, call its pan
+method, as with the instruments (see \help \insts):
+
+\clicktrack.pan right
+
+\clicktrack.pan 3
+
+with left, right, center (the default), or the number of
+a channel, up to the number of channels of the output
+(see \outchannels).
+
 The click track plays through the audio output of LiveLily,
 together with Python (pyo) and the SoundFonts, if they
 play. The audio settings (e.g. \samplerate and \buffersize)
 apply to it too, if they are set before the click track,
 Python, or a SoundFont starts.
-It is in time with the score and the instruments without a
-delay (see the delay method in the help of \insts).
+It is in time with the score and the instruments that don't
+play ahead of it (see the ahead method in the help of
+\insts).

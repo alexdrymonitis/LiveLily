@@ -388,7 +388,7 @@ std::vector<std::string> Workspace::getMethodCompletions(const std::string& name
 		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},
 		{"\\python", {"send"}},
-		{"\\clicktrack", {"tune", "volume"}},
+		{"\\clicktrack", {"pan", "tune", "volume"}},
 		{"\\maestro", {"levareaddr", "mainaddr", "toggleaddr", "valndx", "valthresh"}}
 	};
 	static const std::vector<std::string> functionMethods = {"bind", "onrelease", "setargs", "unbind"};

@@ -200,7 +200,10 @@ class Session
 		// of the note (e.g. \instname.lowpass freq note/2), with numbers, note, + - * /, and brackets
 		CmdOutput setPyoStage(int instNdx, const std::string& stageName, std::vector<std::string> args);
 		// \instname.pan left|right|center: the speakers the stack of the instrument plays from, in the Mixer of the stacks
-		CmdOutput panPyo(int instNdx, const std::string& pan);
+		// where an instrument plays, its stack of Pyo and its SoundFont: left, right, center, or a channel of the output from 1 (see Instrument::pan)
+		CmdOutput setPan(int instNdx, const std::string& where);
+		// a destination of the output (see Instrument::pan) from left, right, center, or a channel number from 1, or an error
+		std::pair<int, std::string> outputDestination(const std::string& where);
 		// whether a name is the name of a stage of a stack: the name of a class of pyo_classes.cpp, numbered or not (e.g. lowpass2)
 		bool isPyoStageName(const std::string& name);
 		// whether the Python code of the stacks, and of each class, has been run in the interpreter

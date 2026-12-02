@@ -64,8 +64,9 @@ class Instrument
 		std::vector<PyoStage> pyoStack;
 		// the most notes the stack plays at once (see \instname.stack), set when it is made
 		int pyoVoices = 1;
-		// where the stack plays: center (both speakers), left, or right (see \instname.pan)
-		std::string pyoPan = "center";
+		// where the instrument plays (its stack of Pyo and its SoundFont): 0 for center (the first two channels of the output, the main left
+		// and right speakers), or a channel of the output, from 1 (left is 1, and right is 2), see \instname.pan
+		int pan = 0;
 		void setDelay(int64_t dur);
 		bool hasDelay();
 		int64_t getDelayTime();
@@ -197,7 +198,7 @@ class Instrument
 		// false until the sequencer sets the time of the instrument (see Sequencer::threadedFunction())
 		// an instrument added while the sequencer plays (with \insts.add) starts playing at the start of the next bar
 		bool timeSynced = false;
-		// an instrument with a delay (\inst.delay) plays ahead of the score by its delay, for instruments that sound late
+		// an instrument with a delay (\inst.ahead) plays ahead of the score by its delay, for instruments that sound late
 		// (e.g. a Disklavier), so the sequencer plays it on its own (see Sequencer::playDelayedInstrument())
 		// with the position in its loop, its bar, the time it started that bar, and the bar before it, which is -1 when it starts
 		bool soundSynced = false;

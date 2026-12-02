@@ -48,6 +48,18 @@ class ClickTrack
 			return tune;
 		}
 
+		// where the clicks play: 0 for center (the first two channels of the output, or its only one), or a channel of the output from 1
+		// (see \clicktrack.pan), a channel the output doesn't have playing from center
+		void setDestination(int destination)
+		{
+			this->destination = destination;
+		}
+
+		int getDestination()
+		{
+			return destination;
+		}
+
 		// the peak amplitude of the clicks, from 0 to 1
 		void setVolume(float vol)
 		{
@@ -107,6 +119,9 @@ class ClickTrack
 			int attackSamples = std::max(1, (int)(sampleRate * ATTACK_SECS));
 			int clickSamples = std::max(attackSamples + 1, (int)(sampleRate * CLICK_SECS));
 			size_t nextClick = 0;
+			// the channel it plays to, or -1 for center
+			int where = destination.load();
+			int toChannel = (where >= 1 && where <= numChannels ? where - 1 : -1);
 			for (int frame = 0; frame < numFrames; frame++) {
 				int64_t absoluteFrame = framesDone + frame;
 				currentVolume += (targetVolume - currentVolume) * volumeCoef;
@@ -133,8 +148,13 @@ class ClickTrack
 				if (samplePos < attackSamples) env = (float)samplePos / (float)attackSamples;
 				else env = std::exp(-6.0f * (float)(samplePos - attackSamples) / (float)(clickSamples - attackSamples));
 				float sample = triangle * env * currentVolume;
-				for (int chan = 0; chan < numChannels; chan++) {
-					buffer[frame * numChannels + chan] += sample;
+				float* out = buffer + (size_t)frame * numChannels;
+				if (toChannel >= 0) {
+					out[toChannel] += sample;
+				}
+				else {
+					out[0] += sample;
+					if (numChannels >= 2) out[1] += sample;
 				}
 				samplePos++;
 			}
@@ -165,6 +185,7 @@ class ClickTrack
 		std::atomic<bool> on{false};
 		std::atomic<float> tune{440.0f};
 		std::atomic<float> volume{0.5f};
+		std::atomic<int> destination{0};
 		std::atomic<bool> clearScheduled{false};
 		std::mutex pendingMutex;
 		std::vector<PendingClick> pending;

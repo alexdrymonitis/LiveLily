@@ -8,73 +8,104 @@
 #include <vector>
 
 // plays SoundFonts (.sf2) with FluidSynth, for instruments that load one with \instname.sndfont /path/to/soundfont
-// there is one synthesizer for all instruments, and every instrument gets its own channel on it, with the preset it chose
+// there is one synthesizer for all instruments, and every instrument plays on its own channel of it, with the preset it chose
 // from its SoundFont, so instruments can use different SoundFonts and presets
-// the synthesizer plays through the audio output of LiveLily, together with pyo and the click track (see render() and App::onAudioOut())
-// so that it plays through the device of LiveLily, and \score.volume sets its volume too
 // a SoundFont that more than one instrument uses is loaded once
 // the sequencer sends the notes of these instruments here, instead of to a MIDI port (see Sequencer::midiNoteOn())
+// the synthesizer plays through the audio output of LiveLily, together with pyo and the click track (see render() and App::onAudioOut())
+// so that it plays through the device of LiveLily, and \score.volume sets its volume too
+//
+// every instrument plays to a destination of the output (see \instname.pan): the first two channels (center, 0), or one channel
+// (from 1, so left is 1 and right is 2), and the synthesizer renders every destination separately, as a group of its own
+// (FluidSynth's audio groups, each with its own reverb and chorus), whose channels are those whose number divided by the number
+// of groups leaves the destination (e.g. with 3 groups, channels 0, 3, 6... play to center, and 1, 4, 7... to the first channel)
+// so the instruments and the sequencer know an instrument by a handle, which stays the same, and its channel of the synthesizer
+// changes when its destination does
 class SoundFontPlayer
 {
 	public:
 		~SoundFontPlayer();
-		// loads a SoundFont (unless it is already loaded) and selects a preset of it on a channel of the synthesizer
-		// channel is the channel of the instrument, -1 for an instrument that doesn't have one yet, in which case it gets one
+		// loads a SoundFont (unless it is already loaded) and selects a preset of it for an instrument
+		// handle is the handle of the instrument, -1 for an instrument that doesn't have one yet, in which case it gets one
 		// sampleRate is the sample rate of the audio output, which the synthesizer is made with, the first time
 		// returns an error, or an empty string
-		std::string assign(const std::string& path, int bank, int preset, int& channel, int sampleRate);
-		// adds the sound of the synthesizer to an interleaved output (to its first two channels, or to its only one), from the audio thread
-		void render(float* out, int numFrames, int numChannels);
-		// the sample rate of the audio output, from the main thread, whenever it opens: the synthesizer renders at it
-		// and is made again if it changes (with its SoundFonts and the presets of its channels), as FluidSynth can't change it otherwise
-		void setSampleRate(int sampleRate);
-		// MIDI messages, with channels of the synthesizer (from 0), keys and velocities from 0 to 127
-		void noteOn(int channel, int key, int velocity);
-		void noteOff(int channel, int key);
+		std::string assign(const std::string& path, int bank, int preset, int& handle, int sampleRate);
+		// the destination of an instrument (0 for center, or a channel of the output from 1), returns an error, or an empty string
+		std::string setDestination(int handle, int destination);
+		// MIDI messages, with handles of instruments (or their voices), keys and velocities from 0 to 127
+		void noteOn(int handle, int key, int velocity);
+		void noteOff(int handle, int key);
 		// pitch bend from -8192 to 8191, with 0 for no bend, and a range of 12 semitones up and down
-		void pitchBend(int channel, int value);
-		void allSoundOff(int channel);
-		void controlChange(int channel, int controller, int value);
-		// the channel of a voice of an instrument, for the notes of chords with glissandi, which bend separately (see Sequencer::startGlissando())
-		// voice 0 is the channel of the instrument, and every other voice gets a channel of its own (the first time it is used)
-		// with the same SoundFont and preset as the instrument
-		int voiceChannel(int channel, int voice);
+		void pitchBend(int handle, int value);
+		void allSoundOff(int handle);
+		void controlChange(int handle, int controller, int value);
+		// the handle of a voice of an instrument, for the notes of chords with glissandi, which bend separately (see Sequencer::startGlissando())
+		// voice 0 is the instrument, and every other voice gets a channel of its own (the first time it is used)
+		// with the same SoundFont, preset, and destination as the instrument
+		int voiceChannel(int handle, int voice);
+		// adds the sound of the synthesizer to an interleaved output, every destination to its channels, from the audio thread
+		void render(float* out, int numFrames, int numChannels);
+		// the sample rate and the number of channels of the audio output, from the main thread, whenever it opens
+		// the synthesizer renders at that rate, with a group for every destination, and is made again if they change
+		// (with its SoundFonts and the presets of the instruments), as FluidSynth can't change them otherwise
+		void setOutputs(int sampleRate, int numChannels);
 	private:
 		// starts the synthesizer, the first time a SoundFont is loaded
 		std::string start(int sampleRate);
+		// makes the synthesizer with the settings, at the sample rate and with the groups of the outputs, with synthMutex locked
+		bool makeSynth();
 		// FluidSynth objects (fluid_settings_t and fluid_synth_t)
 		// stored as void pointers so that this header doesn't need fluidsynth.h
 		void* settings = nullptr;
 		void* synth = nullptr;
 		// whether the synthesizer is made, which the audio thread checks before it renders it (see render())
 		std::atomic<bool> ready{false};
-		// the sample rate the synthesizer renders at, and the one of the audio output, if it is known before the synthesizer is made
+		// the sample rate the synthesizer renders at, and its groups (the destinations: center, and the channels of the output)
+		// and the sample rate and the channels of the audio output, if they are known before the synthesizer is made
 		int synthRate = 0;
+		int groups = 0;
 		int outputRate = 0;
+		int outputChannels = 2;
 		// the synthesizer is used from the main thread (loading SoundFonts), the sequencer thread (notes), and the audio thread (render())
-		// and is made again with another sample rate on the main thread (see setSampleRate()), during which the audio thread plays silence
+		// and is made again on the main thread (see setOutputs()), during which the audio thread plays silence
 		std::mutex synthMutex;
-		// the left and right channels the synthesizer renders to, made with the synthesizer, so that the audio thread doesn't allocate
-		// (a longer buffer is rendered in parts)
-		static constexpr int maxFrames = 4096;
-		std::vector<float> left, right;
+		// the dry outputs of the groups (left and right of each), which their reverb and chorus are added to, made with the synthesizer
+		// so that the audio thread doesn't allocate (a longer buffer is rendered in parts)
+		static constexpr int maxFrames = 1024;
+		std::vector<std::vector<float>> groupBuffers;
+		std::vector<float*> dryPointers, effectPointers;
 		// the id of every loaded SoundFont, by its path
 		std::map<std::string, int> soundFontIds;
-		// the SoundFont, bank, and preset of every channel of an instrument, so that its voices can select them too
 		struct ChannelProgram {
 			int soundFontId;
 			int bank;
 			int preset;
 		};
-		std::map<int, ChannelProgram> channelPrograms;
-		// the channels of the voices of every channel of an instrument (from voice 1)
-		std::map<int, std::vector<int>> voiceChannels;
-		// channels are given out from the main thread (assign()) and the sequencer thread (voiceChannel())
+		// the SoundFont, bank, and preset of every instrument, by its handle
+		std::map<int, ChannelProgram> programs;
+		// the destination of every instrument, by its handle (center if it has none)
+		std::map<int, int> destinations;
+		// the handles of the voices of every instrument (from voice 1), and the instrument of every voice
+		std::map<int, std::vector<int>> voiceHandles;
+		std::map<int, int> voiceOwners;
+		// the channel of the synthesizer of every handle, -1 for none, and which channels are taken
+		static const int numChannels = 256;
+		std::vector<int> channelOf = std::vector<int>(numChannels, -1);
+		std::vector<bool> channelTaken = std::vector<bool>(numChannels, false);
+		int nextHandle = 0;
+		// handles and channels are given out from the main thread (assign(), setDestination()) and the sequencer thread (voiceChannel())
+		// channelMutex is always locked before synthMutex, so that they never wait for each other
 		std::mutex channelMutex;
+		// a free channel of the group of a destination, or -1, and the channel of a handle (-1 for none), with synthMutex locked
+		int takeChannel(int destination);
+		int channel(int handle);
+		// the group of a destination, center for a destination that the output doesn't have
+		int groupOf(int destination);
 		// selects a program on a channel, with the pitch bend range of LiveLily, with synthMutex locked
 		bool selectProgram(int channel, const ChannelProgram& program);
-		int nextChannel = 0;
-		static const int numChannels = 256;
+		// gives the handles of an instrument and its voices channels of the group of its destination, with both mutexes locked
+		// returns false if the group has no free channels
+		bool placeInstrument(int handle);
 };
 
 #endif

@@ -252,7 +252,7 @@ void Session::sendToParts(OscMessage m, bool delay)
 //--------------------------------------------------------------
 const std::vector<std::string>& Session::instrumentMethodNames()
 {
-	static const std::vector<std::string> names = {"accoffset", "beatcolor", "brightness", "buffersize", "clicktrack", "cursor", "delay",
+	static const std::vector<std::string> names = {"accoffset", "ahead", "beatcolor", "brightness", "buffersize", "clicktrack", "cursor",
 		"fullscreen", "listaudiodev", "midichan", "midiport", "numbars", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
 		"setoutaudiodev", "size", "sndfont", "stack", "transpose", "update", "volume", "pan"};
 	return names;
@@ -372,7 +372,7 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 		summary += (summary.empty() ? "" : "\n") + stageName + ": " + list;
 	}
 	// where it plays, if it was set before the stack was made (see \instname.pan)
-	if (inst.pyoPan != "center") sharedData.pyo.eval("_livelily_stack_pan_('" + instName + "', '" + inst.pyoPan + "')");
+	if (inst.pan != 0) sharedData.pyo.eval("_livelily_stack_pan_('" + instName + "', " + std::to_string(inst.pan) + ")");
 	// the sequencer sends the notes of the instrument to its stack, as with \instname.sendto python
 	inst.setSendToPython(true);
 	return genNote(summary);
@@ -380,20 +380,37 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 }
 
 //--------------------------------------------------------------
-CmdOutput Session::panPyo(int instNdx, const std::string& pan)
+std::pair<int, std::string> Session::outputDestination(const std::string& where)
+{
+	// with one channel, left, right and center are the same, the only channel
+	if (where == "center") return {0, ""};
+	if (where == "left") return {(outChannels < 2 ? 0 : 1), ""};
+	if (where == "right") return {(outChannels < 2 ? 0 : 2), ""};
+	if (!isNumber(where)) return {0, where + " is not left, right, center, or the number of a channel of the output, from 1"};
+	int channel = std::stoi(where);
+	if (channel < 1 || channel > outChannels) {
+		return {0, "the audio output has " + std::to_string(outChannels) + " channel" + (outChannels == 1 ? "" : "s") +
+			", from 1 to " + std::to_string(outChannels) + " (see \\outchannels)"};
+	}
+	return {channel, ""};
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::setPan(int instNdx, const std::string& where)
 {
 	Instrument& inst = sharedData.instruments[instNdx];
-	if (pan != "left" && pan != "right" && pan != "center") {
-		return genError(pan + ": \"pan\" takes left, right, or center");
+	std::pair<int, std::string> destination = outputDestination(where);
+	if (!destination.second.empty()) return genError("pan: " + destination.second);
+	inst.pan = destination.first;
+	// its SoundFont, if it has one, or when it loads one (see \instname.sndfont)
+	if (inst.getSoundFontChannel() >= 0) {
+		std::string error = sharedData.soundFonts.setDestination(inst.getSoundFontChannel(), inst.pan);
+		if (!error.empty()) return genError("pan: " + error);
 	}
-	if (pan == "right" && outChannels < 2) {
-		return genError("the audio has one output channel only, so there is no right speaker");
-	}
-	inst.pyoPan = pan;
 #ifdef USEPYO
-	// applied at once if the instrument has a stack, or when it is made (see stackPyo())
+	// its stack, at once if it has one, or when it is made (see stackPyo())
 	if (!inst.pyoStack.empty()) {
-		std::string answer = sharedData.pyo.eval("_livelily_stack_pan_('" + inst.getName() + "', '" + pan + "')");
+		std::string answer = sharedData.pyo.eval("_livelily_stack_pan_('" + inst.getName() + "', " + std::to_string(inst.pan) + ")");
 		if (startsWith(answer, "error: ")) return genError("pan: " + answer.substr(7));
 	}
 #endif
@@ -1335,8 +1352,8 @@ void Session::initPyo()
 	if (soundStreamSet) audioStream->close();
 	audioStream->setup(settings, audioCallback);
 	soundStreamSet = true;
-	// the SoundFonts render at the sample rate of the new stream (see SoundFontPlayer::setSampleRate())
-	sharedData.soundFonts.setSampleRate(audioStream->sampleRate());
+	// the SoundFonts render at the sample rate of the new stream, to its channels (see SoundFontPlayer::setOutputs())
+	sharedData.soundFonts.setOutputs(audioStream->sampleRate(), outChannels);
 #endif
 	pyoSet = true;
 }
@@ -2284,8 +2301,8 @@ void Session::startSoundStream()
 	// which pyo replaces when it starts (see initPyo())
 	if (soundStreamSet) return;
 	soundStreamSet = audioStream->setup(audioSettings(), audioCallback);
-	// the SoundFonts render at the sample rate the stream runs at (see SoundFontPlayer::setSampleRate())
-	sharedData.soundFonts.setSampleRate(audioStream->sampleRate());
+	// the SoundFonts render at the sample rate the stream runs at, to its channels (see SoundFontPlayer::setOutputs())
+	sharedData.soundFonts.setOutputs(audioStream->sampleRate(), outChannels);
 }
 
 //--------------------------------------------------------------

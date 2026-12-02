@@ -363,10 +363,10 @@ class ConvolveEffect:
 		self.impulse = SndTable(path, chnl=0)
 		self.convolve = Convolve(input, self.impulse, size=self.impulse.getSize())
 		return self.convolve)PY"},
-	{"del", R"PY(@pyoObj
+	{"delay", R"PY(@pyoObj
 class DelayEffect:
 	def build(self, input, delay=0.25, feedback=0):
-		# called del, as delay is a method of instruments (see \instname.delay); its longest delay (maxdelay) is set when it is made
+		# its longest delay (maxdelay) is set when it is made
 		self.delayline = Delay(input, delay=delay, feedback=feedback, maxdelay=5)
 		return self.delayline)PY"},
 	{"disto", R"PY(@pyoObj
@@ -393,7 +393,7 @@ class HarmonizerEffect:
 	{"smoothdel", R"PY(@pyoObj
 class SmoothDelayEffect:
 	def build(self, input, delay=0.25, feedback=0):
-		# called smoothdel, as del is Delay; its crossfade takes a number only, and its longest delay (maxdelay) is set when it is made
+		# its crossfade takes a number only, and its longest delay (maxdelay) is set when it is made
 		self.smoothdelay = SmoothDelay(input, delay=delay, feedback=feedback, maxdelay=5)
 		return self.smoothdelay)PY"},
 	{"waveguide", R"PY(@pyoObj
@@ -478,20 +478,27 @@ class _LiveLilyStack:
 		self.mix = None
 		self.output = None
 		self.mono = None
-		self.pan = "center"
+		self.pan = 0
 
 	def setPan(self, pan):
 		self.pan = pan
 		self.applyPan()
 
 	def applyPan(self):
-		# both speakers (the first two outputs) at equal power, or one of them, as the levels of this input of the Mixer
+		# where it plays, as the levels of this input of the Mixer: 0 for center, the first two outputs at equal power
+		# (the only one of a mono output), or an output, from 1, which plays from center if the Mixer doesn't have it
 		if self.mono is None:
 			return
 		mixer = _livelily_the_mixer_()
-		levels = {"center": (0.707, 0.707), "left": (1, 0), "right": (0, 1)}[self.pan]
-		for out in range(max(1, _livelily_outs_)):
-			mixer.setAmp(self.name, out, levels[out] if out < 2 else 0)
+		outs = max(1, _livelily_outs_)
+		for out in range(outs):
+			if 1 <= self.pan <= outs:
+				level = 1 if out == self.pan - 1 else 0
+			elif outs == 1:
+				level = 1
+			else:
+				level = 0.707 if out < 2 else 0
+			mixer.setAmp(self.name, out, level)
 
 	def stage(self, name):
 		for stage in self.stages:

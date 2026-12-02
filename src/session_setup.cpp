@@ -172,7 +172,7 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['c']["colors"] = Colors::violet;
 	commandsMap[livelily]['c']["correct"] = Colors::violet;
 	commandsMap[livelily]['c']["cursor"] = Colors::violet;
-	commandsMap[livelily]['d']["delay"] = Colors::violet;
+	commandsMap[livelily]['a']["ahead"] = Colors::violet;
 	commandsMap[livelily]['f']["finish"] = Colors::violet;
 	commandsMap[livelily]['f']["fullscreen"] = Colors::violet;
 	commandsMap[livelily]['g']["goto"] = Colors::violet;
