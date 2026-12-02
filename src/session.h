@@ -452,6 +452,9 @@ class Session
 		// the names of the code (commands, and the names defined in a session) with their colors in the editor
 		// by language and first character, and the colors that can be set by name
 		std::map<int, std::map<char, std::map<std::string, Color>>> commandsMap;
+		// the colors of words that are methods only right after a dot, in LiveLily (e.g. the stages of a stack of Pyo, \violin.lowpass)
+		// which elsewhere keep their color in commandsMap (e.g. lowpass, the name of a class, in \violin.stack sineloop lowpass)
+		std::map<std::string, Color> methodsMap;
 		std::map<std::string, Color> colorNameMap;
 		// which words the editor splits at digits when it colors them (e.g. the duration of c''4), see Editor::drawText()
 		std::vector<std::string> commandsToNotTokenize;

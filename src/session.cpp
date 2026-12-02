@@ -359,8 +359,9 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 		std::vector<std::string> attributes = tokenizeString(answer, "\n");
 		inst.pyoStack.push_back({stageName, name, attributes});
 		inst.pyoVoices = voices;
-		// the stage is a method of the instrument, and its attributes are its arguments, which the editor colours and completes
-		commandsMap[livelily][stageName[0]][stageName] = Colors::violet;
+		// the stage is a method of the instrument, colored as a method only after a dot (see methodsMap), so that the name of its class
+		// keeps the color of an argument of \instname.stack, and its attributes are its arguments, which the editor colours and completes
+		methodsMap[stageName] = Colors::violet;
 		for (const std::string& attribute : attributes) {
 			if (!attribute.empty() && commandsMap[livelily][attribute[0]].find(attribute) == commandsMap[livelily][attribute[0]].end()) {
 				commandsMap[livelily][attribute[0]][attribute] = Colors::skyBlue;

@@ -863,6 +863,21 @@ void Editor::drawText()
 				// if a line starts with one of these commands, then we won't tokenize the token further
 				tokenizeDigits1 = find(host->editorSession().commandsToNotTokenize.begin(), host->editorSession().commandsToNotTokenize.end(), tokens[0]) == host->editorSession().commandsToNotTokenize.end();
 			}
+			// in LiveLily, a line that doesn't start with a command (its first character that is not a white space isn't a backslash)
+			// is not code, e.g. the text of a help file, and is not colored, apart from a comment, which is gray
+			// and the definition of a variable, which starts with its name and = (e.g. x = 3, see Session::defineVariable())
+			bool plainLine = false;
+			if (thisLang == 0) {
+				const std::string& lineStr = allLines[i].str;
+				size_t first = lineStr.find_first_not_of(" \t");
+				plainLine = (first != std::string::npos && lineStr[first] != '\\' && lineStr[first] != '%');
+				if (plainLine && (isalpha((unsigned char)lineStr[first]) || lineStr[first] == '_')) {
+					size_t nameEnd = first;
+					while (nameEnd < lineStr.size() && (isalnum((unsigned char)lineStr[nameEnd]) || lineStr[nameEnd] == '_')) nameEnd++;
+					size_t equals = lineStr.find_first_not_of(" \t", nameEnd);
+					if (equals != std::string::npos && lineStr[equals] == '=') plainLine = false;
+				}
+			}
 			for (auto it = tokens.begin(); it != tokens.end(); ++it) {
 				// tokenizing has already been done, but to separate digits properly
 				// we need to tokenize these further, as a string like "c''4" won't be tokenized properly
@@ -897,6 +912,9 @@ void Editor::drawText()
 					subtokensSizeAccum += (*subit).size();
 					if (allLines[i].tracebackStr.size() > 0 && allLines[i].tracebackColor > 0) {
 						currentColor = background;
+					}
+					else if (plainLine) {
+						currentColor = foreground;
 					}
 					else if ((thisLang == 0 && startsWith(*subit, "%")) || (thisLang == 1 && startsWith(*subit, "#"))) {
 						currentColor = Colors::gray;
@@ -941,7 +959,18 @@ void Editor::drawText()
 							int firstCharNdx = 0;
 							Color color;
 							if (startsWith(*subit, "\\") && (*subit).size() > 1) firstCharNdx = 1;
-							if (host->editorSession().commandsMap[thisLang][(*subit)[firstCharNdx]].find(*subit) != host->editorSession().commandsMap[thisLang][(*subit)[firstCharNdx]].end()) {
+							// a word right after a dot is a method, which can have a color of its own (see Session::methodsMap)
+							bool afterDot = (thisLang == 0 && it != tokens.begin() && *(it-1) == "." && subit == subtokens.begin());
+							auto method = (afterDot ? host->editorSession().methodsMap.find(*subit) : host->editorSession().methodsMap.end());
+							if (method != host->editorSession().methodsMap.end()) {
+								color = method->second;
+								if (isCursorInsideKeyword && !cursorDrawn) {
+									cursorColor = color;
+									cursorInRow(cursorColor);
+									cursorDrawn = true;
+								}
+							}
+							else if (host->editorSession().commandsMap[thisLang][(*subit)[firstCharNdx]].find(*subit) != host->editorSession().commandsMap[thisLang][(*subit)[firstCharNdx]].end()) {
 								color = host->editorSession().commandsMap[thisLang][(*subit)[firstCharNdx]][*subit];
 								if (isCursorInsideKeyword && !cursorDrawn) {
 									cursorColor = color;
@@ -4486,7 +4515,9 @@ void Editor::updateCompletions()
 			if (lineStart == std::string::npos || str[lineStart] != '\\') return;
 			size_t firstEnd = str.find_first_of(" \t.", lineStart);
 			std::string firstWord = str.substr(lineStart, (firstEnd == std::string::npos ? std::string::npos : firstEnd - lineStart));
-			if (host->startsMelodicLine(firstWord)) return;
+			// a line whose first word has a method (e.g. \violin.stack) is not a melodic line, and its arguments are suggested
+			bool hasMethod = (firstEnd != std::string::npos && str[firstEnd] == '.');
+			if (!hasMethod && host->startsMelodicLine(firstWord)) return;
 			typed = word;
 			candidates = host->getArgumentCompletions();
 		}
