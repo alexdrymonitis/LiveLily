@@ -64,8 +64,10 @@ std::vector<EditorNoteSpan> Workspace::getActiveEditorNoteSpans(int paneNdx)
 					hasRestToken = true;
 				}
 				else if (span.text != "\\transpose") {
-					// a copied bar, e.g. \1 or \1.\inst
-					std::string barName = span.text.substr(0, span.text.find('.'));
+					// a copied bar, e.g. \1 or \1.\inst, or the arguments of \transpose with a bar, e.g. {\1.\inst 12} or \1 2
+					size_t nameStart = span.text.find_first_not_of("{ \t");
+					std::string name = (nameStart == std::string::npos ? "" : span.text.substr(nameStart));
+					std::string barName = name.substr(0, name.find_first_of(". \t}"));
 					if (session.sharedData.barsIndexes.find(barName) == session.sharedData.barsIndexes.end()) written = false;
 				}
 			}
@@ -203,6 +205,38 @@ void Workspace::storeEditorNoteSpans(int lineNum, int instNdx, int barNdx, int n
 	// every token gives the notes it plays, each with its tokens
 	// a command that is not known here (e.g. a variable or a function) gives the notes that are left, if it is the only one
 	std::vector<std::vector<EditorNoteSpan>> result;
+	// a bar that is copied (e.g. \1 or \1.\inst): its index, and the instrument it is copied from, or -1 if the token is not one
+	// (an instrument that doesn't exist after the dot gives -2)
+	auto copiedBar = [&](const std::string& token) {
+		size_t dot = token.find('.');
+		auto barIt = session.sharedData.barsIndexes.find(token.substr(0, dot));
+		if (barIt == session.sharedData.barsIndexes.end()) return std::make_pair(-1, -1);
+		int sourceInst = instNdx;
+		if (dot != std::string::npos) {
+			std::string sourceName = token.substr(dot + 1);
+			if (!startsWith(sourceName, "\\")) sourceName = "\\" + sourceName;
+			auto instIt = session.sharedData.instrumentIndexes.find(sourceName);
+			if (instIt == session.sharedData.instrumentIndexes.end()) return std::make_pair(-2, -1);
+			sourceInst = instIt->second;
+		}
+		return std::make_pair(barIt->second, sourceInst);
+	};
+	// the notes of a copied bar, each with the tokens that copy it (e.g. \1, or \transpose with its arguments) and its own tokens
+	// in the copied bar, or false if the bar can't be found
+	auto appendCopiedBar = [&](const std::string& token, const std::vector<EditorNoteSpan>& copying) {
+		std::pair<int, int> bar = copiedBar(token);
+		if (bar.first < 0) return false;
+		auto sourceIt = editorNoteSpans.find(std::make_pair(bar.second, bar.first));
+		int numSourceNotes = (int)session.sharedData.instruments[bar.second].notes[bar.first].size();
+		for (int n = 0; n < numSourceNotes; n++) {
+			std::vector<EditorNoteSpan> noteSpans = copying;
+			if (sourceIt != editorNoteSpans.end() && n < (int)sourceIt->second.size()) {
+				noteSpans.insert(noteSpans.end(), sourceIt->second[n].begin(), sourceIt->second[n].end());
+			}
+			result.push_back(noteSpans);
+		}
+		return true;
+	};
 	int unknownPosition = -1; // where in result the notes of the unknown command go
 	int unknownToken = -1;
 	for (size_t k = 0; k < order.size(); k++) {
@@ -229,28 +263,37 @@ void Workspace::storeEditorNoteSpans(int lineNum, int instNdx, int barNdx, int n
 			}
 			continue;
 		}
-		// a bar that is copied, with the instrument of this line or another one, e.g. \1 or \1.\inst
-		size_t dot = t.find('.');
-		std::string barName = t.substr(0, dot);
-		auto barIt = session.sharedData.barsIndexes.find(barName);
-		if (barIt != session.sharedData.barsIndexes.end()) {
-			int sourceInst = instNdx;
-			if (dot != std::string::npos) {
-				std::string sourceName = t.substr(dot + 1);
-				if (!startsWith(sourceName, "\\")) sourceName = "\\" + sourceName;
-				auto instIt = session.sharedData.instrumentIndexes.find(sourceName);
-				if (instIt == session.sharedData.instrumentIndexes.end()) return;
-				sourceInst = instIt->second;
-			}
-			auto sourceIt = editorNoteSpans.find(std::make_pair(sourceInst, barIt->second));
-			int numSourceNotes = (int)session.sharedData.instruments[sourceInst].notes[barIt->second].size();
-			for (int n = 0; n < numSourceNotes; n++) {
-				std::vector<EditorNoteSpan> noteSpans = spansOf(order[k]);
-				if (sourceIt != editorNoteSpans.end() && n < (int)sourceIt->second.size()) {
-					noteSpans.insert(noteSpans.end(), sourceIt->second[n].begin(), sourceIt->second[n].end());
+		// \transpose with bars only (and its number of semitones), e.g. \transpose {\1.\inst 12} or \transpose \1 2
+		// highlights itself and the notes of the bars it transposes, as a copied bar does (see below)
+		// with anything else in it, it is highlighted as a whole, as any other command
+		if (t == "\\transpose" && groupEnd[order[k]] >= 0) {
+			std::vector<std::string> bars;
+			bool barsOnly = true;
+			int amountNdx = -1;
+			for (int j = groupEnd[order[k]]; j > (int)order[k]; j--) {
+				if (melodic[j].text != "{" && melodic[j].text != "}") {
+					if (session.isFloat(melodic[j].text)) amountNdx = j;
+					break;
 				}
-				result.push_back(noteSpans);
 			}
+			for (int j = (int)order[k] + 1; j <= groupEnd[order[k]]; j++) {
+				const std::string& inner = melodic[j].text;
+				if (inner == "{" || inner == "}" || j == amountNdx) continue;
+				if (copiedBar(inner).first < 0) barsOnly = false;
+				else bars.push_back(inner);
+			}
+			if (barsOnly && !bars.empty()) {
+				for (const std::string& bar : bars) {
+					if (!appendCopiedBar(bar, spansOf(order[k]))) return;
+				}
+				continue;
+			}
+		}
+		// a bar that is copied, with the instrument of this line or another one, e.g. \1 or \1.\inst
+		// (with an instrument that doesn't exist, the notes can't be matched)
+		if (copiedBar(t).first == -2) return;
+		if (copiedBar(t).first >= 0) {
+			if (!appendCopiedBar(t, spansOf(order[k]))) return;
 			continue;
 		}
 		// any other command
