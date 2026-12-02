@@ -71,8 +71,8 @@ notes of an instrument that plays ahead are highlighted in
 the score and in the editor when they sound, and so are
 the functions bound to it called.
 A time of 0 plays it with the score again, and the time
-can't be negative. While the sequencer plays, a new time
-applies from the start of the next bar. A loop called
+can't be negative. The time can't change while the
+sequencer plays, only when it is stopped. A loop called
 during the last moments of a bar reaches an instrument
 that plays ahead in the middle of its next bar, as its
 notes have been sent already, so the instrument starts

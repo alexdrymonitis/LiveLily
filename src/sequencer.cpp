@@ -221,6 +221,10 @@ void Sequencer::silenceInstrument(Instrument& inst)
 		}
 		midiAllSoundOff(inst);
 	}
+	// an instrument that plays with Python (a stack of Pyo, or \instname.sendto python) is silenced as its notes end, with setAmp(0)
+	else if (inst.sendToPython()) {
+		execPyo(inst.getName() + ".setAmp(0)");
+	}
 	else {
 		OscMessage m;
 		m.setAddress("/" + inst.getName() + "/dynamics");
@@ -255,6 +259,10 @@ void Sequencer::sendAllNotesOff()
 			}
 			// safety message for all notes off
 			midiAllSoundOff(it->second);
+		}
+		// an instrument that plays with Python is silenced as its notes end (e.g. a note that sounds when the sequencer stops at once)
+		else if (it->second.sendToPython()) {
+			execPyo(it->second.getName() + ".setAmp(0)");
 		}
 		else {
 			OscMessage m;
@@ -1803,6 +1811,9 @@ void Sequencer::execPyo(const std::string& code)
 {
 	if (logged("pyo " + code)) return;
 #ifdef USEPYO
+	// only once pyo runs (e.g. an instrument that sends to Python before \python, or a stack, has started it is silenced when the
+	// sequencer stops, see silenceInstrument()), as Python can't run code before it is set up
+	if (session == nullptr || !session->pyoSet) return;
 	sharedData->pyo.exec(code.c_str());
 #endif
 }

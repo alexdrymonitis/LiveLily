@@ -6426,19 +6426,18 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					if (delayMs < 0) {
 						return std::make_pair(instrumentExists, genError("the time ahead can't be negative"));
 					}
-					// the sequencer plays this instrument ahead of the score by its delay (see Sequencer::playDelayedInstrument())
-					// so its delay is changed while the sequencer doesn't go through the instruments
+					// the sequencer plays this instrument ahead of the score (see Sequencer::playDelayedInstrument()), from its own position
+					// and timing, which a change while it plays would put out of place (e.g. back to 0, its notes would wait for the times it
+					// had ahead, and miss a bar), so it is changed while the sequencer is stopped only
+					if (sequencer.isThreadRunning()) {
+						return std::make_pair(instrumentExists, genError("\"ahead\" can't change while the sequencer plays, stop it first (\\score.stop)"));
+					}
 					std::lock_guard<std::recursive_mutex> lock(sharedData.instrumentsMutex);
 					Instrument& inst = sharedData.instruments[lastInstrumentIndex];
 					int64_t newDelay = (int64_t)std::llround(delayMs * 1000.0); // in microseconds
-					int64_t oldDelay = inst.getDelayTime();
-					if (newDelay == oldDelay) return std::make_pair(instrumentExists, cmdOutput);
-					if (sequencer.isThreadRunning()) {
-						// while the sequencer plays, the instrument stops its notes, and starts again at the start of the next bar
-						sequencer.silenceInstrument(inst);
-						// without a delay it plays with the score again (see Sequencer::threadedFunction())
-						if (newDelay == 0) inst.timeSynced = false;
-					}
+					if (newDelay == inst.getDelayTime()) return std::make_pair(instrumentExists, cmdOutput);
+					// back with the score, it takes the timing of the score again when the sequencer starts (see Sequencer::threadedFunction())
+					if (newDelay == 0) inst.timeSynced = false;
 					inst.setDelay(newDelay);
 				}
 				else if (hasDot && std::any_of(sharedData.instruments[lastInstrumentIndex].pyoStack.begin(), sharedData.instruments[lastInstrumentIndex].pyoStack.end(),
