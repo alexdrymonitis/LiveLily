@@ -19,11 +19,12 @@ the comments of the code refer to them, but they describe the work as it was don
 7. [Audio](#audio)
 8. [The editor and the workspace](#the-editor-and-the-workspace)
 9. [The views](#the-views)
-10. [Input and output: MIDI, OSC, serial, LiveLily-part](#input-and-output-midi-osc-serial-livelily-part)
-11. [Python and pyo](#python-and-pyo)
-12. [Tests](#tests)
-13. [Conventions](#conventions)
-14. [File reference](#file-reference)
+10. [Drawing the window](#drawing-the-window)
+11. [Input and output: MIDI, OSC, serial, LiveLily-part](#input-and-output-midi-osc-serial-livelily-part)
+12. [Python and pyo](#python-and-pyo)
+13. [Tests](#tests)
+14. [Conventions](#conventions)
+15. [File reference](#file-reference)
 
 ## Overview
 
@@ -261,6 +262,86 @@ It has a `Staff` and `Notes` (`score.*`), which lay out and draw the staff, the 
 their beams, accidentals, articulations, dynamics, ties, slurs, tuplets and glissandi, with the glyphs of the Bravura
 font (`smufl.h`).
 
+## Drawing the window
+
+Drawing is most of what LiveLily costs when it doesn't play sound, so the window is drawn only where it changes. In
+every frame, LiveLily works out what the frame would look like, compares it with the last frame, and asks the system to
+paint only the parts that differ. A frame where nothing changed costs a small fraction of one that is painted.
+
+### A frame
+
+The desktop app's timer (`MainComponent::timerCallback()`, 60 times a second by default, see `\framerate`) does:
+
+1. `App::update()`: the OSC messages, the messages of lines from other threads, timed messages, typing from Python.
+2. `App::changedRegions()`: builds the frame without painting it, and returns the rectangles that changed: none, some,
+   or the whole window.
+3. `repaint()` of each of these rectangles. JUCE then calls `MainComponent::paint()`, with the graphics clipped to
+   them, which calls `App::draw()`.
+
+The system can also ask for a paint by itself (e.g. when the window is uncovered), which `App::draw()` paints as the
+frame is.
+
+### Regions and fingerprints
+
+`changedRegions()` divides the frame into regions, each with a fingerprint of what it shows and the rectangle it covers:
+
+| Region | What it is | Its fingerprint |
+| --- | --- | --- |
+| `pane n` | a pane: its text, line numbers and status line | the grids the editor fills (`Editor::drawText()`, `drawPaneSeparator()`) and where they are painted |
+| `below` | the area below the panes: the messages of the lines, or the shell | its grid (`Workspace::fillBelowArea()`) |
+| `completion` | the pop-up of completion | its grid (`Editor::drawCompletions()`) |
+| `views` | the score, the piano roll, the sequencer, or the oscilloscope, if shown | what the views draw, recorded by the canvas (see below) |
+
+A fingerprint is a 64-bit hash (`gridFingerprint()`, `paintFingerprint()` in `cellgrid.*`), made from what a grid
+holds: every cell's character and color, its backgrounds, selections, outlines, marks and cursor, and the geometry it is
+painted with. A region whose fingerprint differs from the last frame's is painted again, over the rectangle it covered
+and the one it covers now, so that nothing is left behind where it was.
+
+What `App::draw()` paints outside the regions (the background, the lines between the panes, the line above the area
+below them) comes from the layout: the size of the window, the brightness, the colors, and where the panes are. The
+layout has a fingerprint of its own, and when it changes, or a region comes or goes (a pane is opened or closed, the
+score is shown or hidden), the whole window is painted.
+
+While painting, `App::draw()` paints only the grids and the views that are in the rectangles being painted
+(`AppWindow::regionVisible()`, which asks the graphics for its clip), so a pane that changed doesn't draw the others.
+
+### The views: a recording of the canvas
+
+The views draw straight with the canvas, and drawing the score changes its state (e.g. the change of the score at the
+last bar of a loop), so they can't be drawn once to compare and again to paint. Instead, `changedRegions()` draws them
+once, into a recording: `Canvas::startRecording()` makes the canvas record every call (colors, lines, rectangles,
+shapes, transformations, and the text of its fonts) instead of drawing it, `stopRecording()` returns the fingerprint of
+the calls, and `recordedBounds()` the rectangle they cover, through their transformations. `App::draw()` then replays
+the recording (`Canvas::replay()`) where the views are drawn. The fonts are kept by the recording, so a recording stays
+valid if the views load other fonts before it is replayed.
+
+A canvas that can't record (the `Canvas` interface records nothing by default) has the views drawn in `App::draw()`, and
+the whole window painted in every frame.
+
+### Text
+
+The editor's grids are painted in runs of text of the same color (`grid_painter.cpp`). With JUCE, every run is shaped
+(its glyphs laid out with HarfBuzz) once, and kept: `JuceFont` (`juce_canvas.cpp`) shapes a text at the origin, rounds
+the advances of its glyphs to whole pixels as openFrameworks did (so the editor's text stays in its cells), and draws
+it where it goes with a translation, which gives the same pixels as shaping it there.
+
+### On every system
+
+JUCE paints with the renderer of each system: Direct2D (with the graphics card) on Windows, Core Graphics on macOS,
+and its own software renderer on Linux, which draws every pixel with the processor. The costs above were measured on
+Linux, where they are the highest.
+
+### Keeping it correct
+
+- **Anything new that is drawn** must be in a region's fingerprint: in a grid of the editor or of the workspace, or
+  drawn by the views (which the recording sees). Something that `App::draw()` paints by itself must be part of the
+  layout's fingerprint in `changedRegions()`. Otherwise it is painted only when something else changes around it.
+- **Something that changes with time** (e.g. the flash of a line that runs, as it fades) changes its region's
+  fingerprint in every frame it changes, and is painted in every such frame, with no more to do.
+- **Test mode** (`MainComponent::testFrameCallback()`) paints every frame whole, and draws the views directly, so the
+  screenshots and the dumps of the tests don't depend on regions; a change to drawing should also be checked by
+  comparing screenshots (`tests/screenshots.sh`).
+
 ## Input and output: MIDI, OSC, serial, LiveLily-part
 
 - **MIDI** (`midi.h`): the sequencer sends notes, control changes and pitch bends to ports (`\openmidiport`,
@@ -383,8 +464,8 @@ explained before a snapshot is saved again.
 
 | File | Contents |
 | --- | --- |
-| `app.h`, `app.cpp` | `App`: holds the session, the workspace and the views, implements their hosts, runs every frame (`update()`, `draw()`), the keys, and the audio callback (`onAudioOut()`) |
-| `app_window.h` | `AppWindow`: what the app asks of the window of its front end (fonts, painting grids, clipboard, dialogs, frame rate, full screen) |
+| `app.h`, `app.cpp` | `App`: holds the session, the workspace and the views, implements their hosts, runs every frame (`update()`, `changedRegions()`, `draw()`), the keys, and the audio callback (`onAudioOut()`) |
+| `app_window.h` | `AppWindow`: what the app asks of the window of its front end (fonts, painting grids, the region being painted, clipboard, dialogs, frame rate, full screen) |
 | `frontend.h` | `FrontendHost`: what the engine asks of the user interface |
 | `editor_host.h` | `EditorHost`: what an editor asks of the workspace |
 | `workspace.h` | `Workspace`: the panes, their layout, and the area below them; `WorkspaceHost`; `PendingTraceback` |
@@ -394,7 +475,7 @@ explained before a snapshot is saved again.
 | `workspace_shell.cpp` | the area below the panes: the messages of the lines, and the shell (`:` commands and their output, timed messages) |
 | `workspace_alignment.cpp` | aligning the melodic lines of bars (`\editor.alignment`) |
 | `editor.h`, `editor.cpp` | `Editor`: a pane: its lines, cursor, modes, selections, undo, completion, colors, files, and drawing into cell grids |
-| `cellgrid.h`, `cellgrid.cpp` | `CellGrid`: what the editor shows, as a grid of character cells with colors, rectangles and cursors |
+| `cellgrid.h`, `cellgrid.cpp` | `CellGrid`: what the editor shows, as a grid of character cells with colors, rectangles and cursors; its dump for the tests, and its fingerprint for drawing only what changed |
 | `grid_painter.h`, `grid_painter.cpp` | `CanvasGrid`: painting cell grids with a canvas |
 | `test_run.h`, `test_run.cpp` | `TestRun`: test mode: running a file chunk by chunk, typing keys, writing the dump |
 | `view_state.h` | `ViewState`: the state of the view that the app keeps (window size, staff positions, the area below the panes, typing from Python) |
@@ -408,15 +489,15 @@ explained before a snapshot is saved again.
 | `score_view.h`, `score_view.cpp` | `ScoreView`: what is drawn of an instrument in the score, attached to it as its display |
 | `score.h`, `score.cpp` | `Staff` and `Notes`: laying out and drawing staves and notes |
 | `smufl.h` | the glyphs of the Bravura font, by their SMuFL names |
-| `canvas.h`, `canvas.cpp` | `Canvas`, `Font`, `Rect`: what the views draw with; `NullCanvas` and the canvas the front end sets |
+| `canvas.h`, `canvas.cpp` | `Canvas`, `Font`, `Rect`: what the views draw with, and recording it; `NullCanvas` and the canvas the front end sets |
 
 ### desktop/: the JUCE app
 
 | File | Contents |
 | --- | --- |
 | `main.cpp` | the JUCE application and its window; the command line of test mode (`--test`, `--out`, `--screenshot`) |
-| `main_component.h`, `main_component.cpp` | `MainComponent`: the window's component, which runs the app every frame, passes on keys, the mouse and the size, paints the grids, and implements `AppWindow` |
-| `juce_canvas.h`, `juce_canvas.cpp` | `JuceCanvas`, `JuceFont`: the canvas of the views with JUCE's graphics, measuring fonts as openFrameworks did |
+| `main_component.h`, `main_component.cpp` | `MainComponent`: the window's component, which runs the app every frame, repaints the regions that changed, passes on keys, the mouse and the size, paints the grids, and implements `AppWindow` |
+| `juce_canvas.h`, `juce_canvas.cpp` | `JuceCanvas`, `JuceFont`: the canvas of the views with JUCE's graphics, measuring fonts as openFrameworks did, keeping shaped text, and recording and replaying what is drawn |
 | `x11_keys.h`, `x11_keys.cpp` | reading Alt from X11, as JUCE on Linux can leave it held after Alt+Tab |
 
 ### platform/: the system, with JUCE
