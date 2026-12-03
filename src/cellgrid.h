@@ -6,6 +6,7 @@
 // gives the same picture as drawing directly, while a terminal can paint the same grid in its own cells
 
 #include "color.h"
+#include <cstdint>
 #include <iosfwd>
 #include <string>
 #include <vector>
@@ -149,5 +150,14 @@ struct GridPaint
 // writes a grid as text, for the test dumps (see test_run.h): its text and the colors of its text as letters, row by row
 // (with a legend of the colors), then its layers (backgrounds, selections, outlines, marks, and the cursor)
 void dumpGrid(std::ostream& out, const std::string& title, const CellGrid& grid);
+
+// a fingerprint of what a grid shows (all that dumpGrid() writes), and of where it is painted, for telling whether a frame differs
+// from the last one without comparing the grids (see App::frameChanged()): a 64-bit FNV-1a hash, continued from another one
+uint64_t gridFingerprint(const CellGrid& grid, uint64_t hash);
+uint64_t paintFingerprint(const GridPaint& paint, uint64_t hash);
+// the start of a fingerprint, and adding a number to one
+constexpr uint64_t fingerprintStart = 14695981039346656037ULL;
+uint64_t fingerprintAdd(uint64_t hash, double value);
+uint64_t fingerprintAddWord(uint64_t hash, uint64_t word);
 
 #endif

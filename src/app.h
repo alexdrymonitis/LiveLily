@@ -53,6 +53,14 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		void update();
 		// draws the panes, the views, and the area below the panes, with the window and the canvas
 		void draw();
+		// the regions of the window that differ from the last frame, which a front end asks before it paints, and paints only these
+		// (painting is most of what LiveLily costs): none if nothing changed, or the whole window if the layout did
+		// the frame is in regions, each with a fingerprint (see gridFingerprint()) and the rectangle it covers: every pane (its text
+		// its line numbers and its status line), the area below the panes, the pop-up of completion, and the views, which they draw
+		// into a recording of the canvas (see Canvas::startRecording()), and a region whose fingerprint changed is painted again
+		// over the rectangle it covered and the one it covers now; the layout (the window, the brightness, the colors, the panes)
+		// is a fingerprint of its own, and when it changes, or a region comes or goes, the whole window is painted
+		std::vector<Rect> changedRegions();
 		// the events of the playback (beats, bars, notes), for the headless runner, which writes them with their times
 		std::function<void(const std::string&)> onPlayback;
 		// the panes, their layout and the area below them (see workspace.h), declared after the session, which it holds
@@ -288,6 +296,23 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 
 		// paints the area below the panes (Workspace::belowGrid), whose rows start at its top, with the text at the bottom of every row
 		void paintBelowGrid();
+		// the regions of the frame as changedRegions() saw them last, by name (e.g. pane 2), and the fingerprint of the layout
+		struct Region {
+			uint64_t print = 0;
+			Rect bounds;
+		};
+		std::map<std::string, Region> lastRegions;
+		uint64_t lastLayout = 0;
+		// the rectangle a grid is painted in, from where it is painted (see GridGeometry)
+		static Rect paintBounds(const GridPaint& paint);
+		// paints the grids that are in the region being painted (see AppWindow::regionVisible())
+		void paintVisible(const std::vector<GridPaint>& paints);
+		// the rectangle the views covered in the frame recorded (see changedRegions())
+		Rect viewsBounds;
+		// the views shown (the score, the piano roll, the oscilloscope, or the sequencer)
+		void drawViews();
+		// whether changedRegions() recorded the views of this frame, which draw() replays instead of drawing them
+		bool viewsRecorded = false;
 
 
 

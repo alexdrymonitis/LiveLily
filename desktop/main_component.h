@@ -46,6 +46,7 @@ class MainComponent : public juce::Component, public AppWindow, private juce::Ti
 		// the window (see app_window.h)
 		FontMetrics loadEditorFont(int size) override;
 		void paintGrids(const std::vector<GridPaint>& paints, float brightness) override;
+		bool regionVisible(const Rect& region) override;
 		void paintGrid(const CellGrid& grid, const GridGeometry& geometry, float brightness) override;
 		std::string clipboard() override;
 		void setClipboard(const std::string& text) override;

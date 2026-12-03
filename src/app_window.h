@@ -1,6 +1,7 @@
 #ifndef APP_WINDOW_H
 #define APP_WINDOW_H
 
+#include "canvas.h"
 #include "cellgrid.h"
 #include <string>
 #include <utility>
@@ -39,6 +40,9 @@ class AppWindow
 		virtual void toggleFullscreen() = 0;
 		// closes the window, once LiveLily has stopped (see App::exit())
 		virtual void quit() = 0;
+		// whether a rectangle of the window is painted in the paint going on, which paints only the regions that changed
+		// (see App::changedRegions()), so that what lies outside them isn't drawn
+		virtual bool regionVisible(const Rect&) { return true; }
 };
 
 #endif

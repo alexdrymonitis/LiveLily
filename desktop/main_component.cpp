@@ -42,7 +42,11 @@ void MainComponent::timerCallback()
 	if (resyncKeys) syncKeys(false);
 	releaseKeys();
 	app.update();
-	repaint();
+	// only the regions that differ from the last frame are painted (see App::changedRegions()); the system still asks for a paint
+	// when it needs one (e.g. when the window is uncovered), which paints what it asks for as it is
+	for (const Rect& region : app.changedRegions()) {
+		repaint(juce::Rectangle<float>(region.x, region.y, region.width, region.height).getSmallestIntegerContainer());
+	}
 }
 
 //--------------------------------------------------------------
@@ -263,6 +267,15 @@ AppWindow::FontMetrics MainComponent::loadEditorFont(int size)
 	metrics.cellHeight = editorFont->height("q") + (editorFont->height("l") - editorFont->height("o"));
 	metrics.characterOffset = (editorFont->height("j") - editorFont->height("l")) / 2;
 	return metrics;
+}
+
+//--------------------------------------------------------------
+bool MainComponent::regionVisible(const Rect& region)
+{
+	// in the region the paint going on paints (the regions repainted, see App::changedRegions(), or all of the window)
+	juce::Graphics* g = canvas.graphics();
+	if (g == nullptr) return true;
+	return g->clipRegionIntersects(juce::Rectangle<float>(region.x, region.y, region.width, region.height).getSmallestIntegerContainer());
 }
 
 //--------------------------------------------------------------

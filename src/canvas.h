@@ -3,6 +3,7 @@
 
 #include "color.h"
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -79,6 +80,15 @@ class Canvas
 		virtual void translate(float x, float y) = 0;
 		virtual void scale(float x, float y) = 0;
 
+		// recording what is drawn, instead of drawing it, so that a frame of the views is drawn once, and painted only if it differs
+		// from the last one (see App::frameChanged()): startRecording() returns false for a canvas that can't record
+		// stopRecording() returns a fingerprint of what was drawn, and replay() draws it
+		virtual bool startRecording() { return false; }
+		virtual uint64_t stopRecording() { return 0; }
+		virtual void replay() {}
+		// the rectangle of the window that what was recorded covers, after its transformations (empty if nothing was drawn)
+		// so that only the part of the window the views draw in is painted again when they change (see App::changedRegions())
+		virtual Rect recordedBounds() { return {}; }
 		// what the front end sets for the views: the brightness the colors are drawn at, from 0 to 1, and the width of the lines of the panes
 		float brightness = 1;
 		float lineWidth = 2;

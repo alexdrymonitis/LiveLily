@@ -529,20 +529,145 @@ void App::update()
 
 /********************* drawing functions ***********************/
 //--------------------------------------------------------------
+Rect App::paintBounds(const GridPaint& paint)
+{
+	if (!paint.grid) return {};
+	const GridGeometry& g = paint.geometry;
+	// from the top of its first row to the bottom of its last, and to the end of its region (a selection can reach past the last column)
+	float top = (g.rowOffset * g.cellHeight) + g.y;
+	float width = std::max((paint.grid->cols + 1) * (float)g.cellWidth + g.textInset, g.toEndWidth);
+	// a pixel or two around it, for antialiasing and the cursor
+	return {g.x - 2, top - 2, width + 4, (paint.grid->rows * g.cellHeight) + std::abs(g.cursorShift) + 4};
+}
+
+namespace {
+Rect unite(const Rect& a, const Rect& b)
+{
+	if (a.width <= 0 || a.height <= 0) return b;
+	if (b.width <= 0 || b.height <= 0) return a;
+	float x = std::min(a.x, b.x), y = std::min(a.y, b.y);
+	return {x, y, std::max(a.x + a.width, b.x + b.width) - x, std::max(a.y + a.height, b.y + b.height) - y};
+}
+}
+
+void App::paintVisible(const std::vector<GridPaint>& paints)
+{
+	std::vector<GridPaint> visible;
+	for (const GridPaint& paint : paints) {
+		if (window.regionVisible(paintBounds(paint))) visible.push_back(paint);
+	}
+	if (!visible.empty()) window.paintGrids(visible, brightnessCoeff);
+}
+
+std::vector<Rect> App::changedRegions()
+{
+	// what draw() paints besides the regions: the background, the lines between the panes, and the layout they are drawn from
+	uint64_t layout = fingerprintStart;
+	for (double value : {(double)brightnessCoeff, (double)lineWidth, (double)view.screenWidth, (double)view.screenHeight, (double)paneSplitOrientation,
+			(double)workspace.belowBase, (double)workspace.belowTop, (double)workspace.panesBottom(), (double)foregroundColor.r, (double)foregroundColor.g,
+			(double)foregroundColor.b, (double)backgroundColor.r, (double)backgroundColor.g, (double)backgroundColor.b}) {
+		layout = fingerprintAdd(layout, value);
+	}
+	for (const auto& row : numPanes) layout = fingerprintAdd(fingerprintAdd(layout, row.first), row.second);
+	// the regions, with the grids made as draw() makes them
+	std::map<std::string, Region> regions;
+	auto addPaints = [&](Region& region, const std::vector<GridPaint>& paints) {
+		for (const GridPaint& paint : paints) {
+			region.print = paintFingerprint(paint, region.print);
+			region.bounds = unite(region.bounds, paintBounds(paint));
+		}
+	};
+	for (auto& editor : editors) {
+		Region& region = regions["pane " + std::to_string(editor.first)];
+		region.print = fingerprintStart;
+		editor.second.drawText();
+		addPaints(region, editor.second.takePaints());
+		editor.second.drawPaneSeparator();
+		addPaints(region, editor.second.takePaints());
+	}
+	workspace.fillBelowArea();
+	Region& below = regions["below"];
+	below.print = gridFingerprint(workspace.belowGrid, fingerprintStart);
+	// the area below the panes reaches the bottom of the window, from the line that separates it
+	below.bounds = {0, workspace.belowTop - (float)lineWidth - 2, (float)view.screenWidth, (float)view.screenHeight - workspace.belowTop + (float)lineWidth + 2};
+	Region& completion = regions["completion"];
+	completion.print = fingerprintStart;
+	editors[session.whichPane].drawCompletions();
+	addPaints(completion, editors[session.whichPane].takePaints());
+	// the views are drawn once, into a recording of the canvas, whose fingerprint is that of what they draw, and which draw() paints
+	// (they are drawn once a frame, as before, as drawing them changes their state, e.g. the score's update at the last bar)
+	// with a canvas that can't record, they are drawn by draw(), and the whole window is painted in every frame
+	viewsRecorded = false;
+	if (showScore) {
+		Canvas& canvas = *Canvas::current;
+		canvas.brightness = brightnessCoeff;
+		canvas.setLineWidth(lineWidth);
+		if (!canvas.startRecording()) {
+			lastRegions.clear();
+			return {Rect{0, 0, (float)view.screenWidth, (float)view.screenHeight}};
+		}
+		drawViews();
+		Region& views = regions["views"];
+		views.print = canvas.stopRecording();
+		views.bounds = canvas.recordedBounds();
+		viewsBounds = views.bounds;
+		viewsRecorded = true;
+	}
+	// the whole window when the layout changed, or a region came or went (e.g. a pane, or the views)
+	std::vector<Rect> changed;
+	bool sameRegions = (regions.size() == lastRegions.size());
+	for (auto it = regions.begin(); sameRegions && it != regions.end(); ++it) sameRegions = (lastRegions.count(it->first) > 0);
+	if (layout != lastLayout || !sameRegions) {
+		changed.push_back({0, 0, (float)view.screenWidth, (float)view.screenHeight});
+	}
+	else {
+		for (const auto& region : regions) {
+			const Region& last = lastRegions[region.first];
+			if (region.second.print == last.print) continue;
+			Rect area = unite(region.second.bounds, last.bounds);
+			if (area.width > 0 && area.height > 0) changed.push_back(area);
+		}
+	}
+	lastLayout = layout;
+	lastRegions = std::move(regions);
+	return changed;
+}
+
+//--------------------------------------------------------------
+void App::drawViews()
+{
+	switch (scoreType) {
+		case 0:
+			views.drawScore();
+			break;
+		case 1:
+			views.drawPianoRoll();
+			break;
+		case 2:
+			views.drawScope();
+			break;
+		case 3:
+			views.drawSequencer();
+			break;
+	}
+}
+
+//--------------------------------------------------------------
 void App::draw()
 {
 	// the brightness the views draw at, which the keys change (see WorkspaceHost::changeBrightness())
 	Canvas& canvas = *Canvas::current;
 	canvas.brightness = brightnessCoeff;
 	canvas.setLineWidth(lineWidth);
+	// the grids are painted where the window is painted (see changedRegions()), all of it in a full paint
 	for (std::map<int, Editor>::iterator it = editors.begin(); it != editors.end(); ++it) {
 		it->second.drawText();
-		window.paintGrids(it->second.takePaints(), brightnessCoeff);
+		paintVisible(it->second.takePaints());
 		// draw the pane separator for panes that do not touch the traceback printing area
 		if ((paneSplitOrientation == 0 && numPanes.find(it->second.getPaneRow()+1) != numPanes.end()) || \
 				(paneSplitOrientation == 1 && it->second.getPaneCol() < numPanes[it->second.getPaneRow()])) {
 			it->second.drawPaneSeparator();
-			window.paintGrids(it->second.takePaints(), brightnessCoeff);
+			paintVisible(it->second.takePaints());
 		}
 	}
 	canvas.setColor(atBrightness(foregroundColor, brightnessCoeff));
@@ -582,28 +707,18 @@ void App::draw()
 	//else if (showScope) {
 	//	views.drawScope();
 	//}
+	// the views, as changedRegions() recorded them in this frame, if they are where the window is painted, or drawn now
+	// (e.g. in test mode, which doesn't ask changedRegions())
 	if (showScore) {
-		switch (scoreType) {
-			case 0:
-				views.drawScore();
-				break;
-			case 1:
-				views.drawPianoRoll();
-				break;
-			case 2:
-				views.drawScope();
-				break;
-			case 3:
-				views.drawSequencer();
-				break;
-		}
+		if (!viewsRecorded) drawViews();
+		else if (window.regionVisible(viewsBounds)) canvas.replay();
 	}
 	// draw the pane separator for panes that do touch the traceback printing area
 	for (std::map<int, Editor>::iterator it = editors.begin(); it != editors.end(); ++it) {
 		if ((paneSplitOrientation == 0 && numPanes.find(it->second.getPaneRow()+1) == numPanes.end()) || \
 				(paneSplitOrientation == 1 && it->second.getPaneCol() >= numPanes[it->second.getPaneRow()])) {
 			it->second.drawPaneSeparator();
-			window.paintGrids(it->second.takePaints(), brightnessCoeff);
+			paintVisible(it->second.takePaints());
 		}
 	}
 	// draw a horizontal line to separate the panes and score from the traceback area
@@ -618,7 +733,7 @@ void App::draw()
 	paintBelowGrid();
 	// the pop-up of autocompletion is drawn last, so that it is on top of everything
 	editors[session.whichPane].drawCompletions();
-	window.paintGrids(editors[session.whichPane].takePaints(), brightnessCoeff);
+	paintVisible(editors[session.whichPane].takePaints());
 }
 
 //--------------------------------------------------------------
