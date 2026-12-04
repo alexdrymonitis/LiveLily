@@ -25,8 +25,9 @@ score starts playing, for example:
 \score.beatsin 4
 
 To show the score or one of its views, call \score.show
-with one of the arguments notes, pianoroll, scope, or seq
-(or sequencer). Without an argument it shows the notes.
+with one of the arguments notes, pianoroll, scope, seq
+(or sequencer), or polygon. Without an argument it shows
+the notes.
 
 \score.show pianoroll
 
@@ -64,6 +65,28 @@ as wide as its length, separated by thicker lines, and in
 vertical view, the bar that plays.
 
 \score.show sequencer
+
+The polygon view shows the rhythm of a bar as a circle,
+divided into equal parts, the fewest that every onset of
+the bar falls on, and at least one for every beat (e.g. 8
+for 8ths in 4/4, or 12 with triplets of 8ths), starting
+at the top, clockwise. A small circle marks every part,
+a little larger at the beats. Every instrument draws a
+semi-transparent polygon in its color, whose corners are
+the onsets of its notes (a line with two onsets), and the
+small circle of an onset is filled in the color of the
+instrument, as opaque as its velocity, so softer notes are
+fainter. Where more instruments play at the same part, its
+small circle has a ring for each. While the sequencer
+plays, a red hand turns through the bar that plays. In
+horizontal view, the view shows as many bars as the score
+(see \score.numbars), side by side, and in vertical view,
+the bar that plays. With \score.show beat, the beat pulses
+inside the circle of the bar that plays, or in the sector
+of the beat that plays (see \score.beattype), and the bar
+count and the tempo show as in the sequencer view.
+
+\score.show polygon
 
 \score.show can also take barcount, tempo, or beat, to
 display the bar counter, the tempo, or a pulse on each beat.

@@ -247,6 +247,7 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['p']["pianoroll"] = Colors::skyBlue;
 	commandsMap[livelily]['s']["sequencer"] = Colors::skyBlue;
 	commandsMap[livelily]['s']["seq"] = Colors::skyBlue;
+	commandsMap[livelily]['p']["polygon"] = Colors::skyBlue;
 	commandsMap[livelily]['p']["python"] = Colors::skyBlue;
 	commandsMap[livelily]['r']["reset"] = Colors::skyBlue;
 	commandsMap[livelily]['r']["rhythm"] = Colors::skyBlue;

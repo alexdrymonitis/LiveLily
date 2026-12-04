@@ -44,6 +44,7 @@ class Views
 		void drawPianoRoll();
 		void drawScope();
 		void drawSequencer();
+		void drawPolygon();
 
 		// the area below the panes moved (it has more or fewer lines), so the score moves with it, or it is back at its base
 		void moveScoreWithTraceback(float prevTracebackYCoord);

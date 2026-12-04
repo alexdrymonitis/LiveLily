@@ -929,6 +929,9 @@ void Views::drawScope()
 	}
 }
 
+// the beat visualization of the sequencer and polygon views is this much fainter than that of the score, on their dark background
+static constexpr float SEQBEATVIZCOEFF = 0.35f;
+
 //--------------------------------------------------------------
 void Views::updateBeatVizDegrade()
 {
@@ -946,8 +949,6 @@ void Views::updateBeatVizDegrade()
 //--------------------------------------------------------------
 void Views::drawSequencer()
 {
-	// the beat visualization of the sequencer view is this much fainter than that of the score
-	constexpr float SEQBEATVIZCOEFF = 0.35f;
 	// the step sequencer (\score.show sequencer): a row for every instrument, with a box for every step of \score.seqres in the bars shown
 	// (or as many as the rhythm of an instrument with tuplets needs, see below), every note a circle in the color of its instrument
 	// in the box of its onset, stretched over as many boxes as it lasts, and as opaque as its MIDI velocity (127 is opaque)
@@ -1253,6 +1254,245 @@ void Views::drawSequencer()
 			cv().setLineWidth(std::max(2.0f, (float)lineWidth));
 			cv().line(lineX, gridY, lineX, gridY + gridHeight);
 			cv().setLineWidth(lineWidth);
+		}
+	}
+}
+
+//--------------------------------------------------------------
+void Views::drawPolygon()
+{
+	// the polygon view (\score.show polygon), a polygon notation of rhythm: a circle for every bar shown, divided into equal parts
+	// the fewest that every onset of the bar falls on (e.g. 8 for 8ths in 4/4, 12 for triplets of 8ths, and at least one for every beat)
+	// with a small circle at every part, starting at the top, clockwise, and for every instrument a semi-transparent polygon
+	// in the color of the instrument (as in the piano roll and the sequencer view), whose vertices are the onsets of its notes
+	// the small circle of an onset is filled in the color of the instrument, as opaque as its MIDI velocity (127 is opaque)
+	// and in the color of the active notes while it plays, with \score.animation on (see drawSequencer())
+	// in horizontal view, the bars shown are those the score shows, \score.numbars of the loop that plays (see drawScore())
+	// side by side, and in vertical view, the bar that plays
+	cv().setLineWidth(lineWidth);
+	cv().setFill(true);
+	cv().setColor(atBrightness(Colors::black, brightnessCoeff));
+	cv().rect(scoreXOffset, scoreYOffset, scoreBackgroundWidth, scoreBackgroundHeight);
+	// a line that separates the view from the editor, as with the scope (see drawScope())
+	Color white = atBrightness(Colors::white, brightnessCoeff);
+	cv().setColor(white);
+	if (scoreOrientation == 0) {
+		float x = (scoreXOffset > 0 ? scoreXOffset : scoreBackgroundWidth);
+		cv().line(x, 0, x, scoreBackgroundHeight);
+	}
+	else if (scoreOrientation == 1 && scoreYOffset == 0) {
+		cv().line(0, scoreBackgroundHeight, scoreBackgroundWidth, scoreBackgroundHeight);
+	}
+	if (session.sharedData.instruments.empty()) return;
+	auto loopIt = session.sharedData.loopData.find(session.sharedData.loopIndex);
+	if (loopIt == session.sharedData.loopData.end() || loopIt->second.empty()) return;
+	const std::vector<int>& loop = loopIt->second;
+	int playingIndex = std::min((int)session.sharedData.thisBarIndex, (int)loop.size() - 1);
+	// the bars shown, by their place in the loop, as in the sequencer view
+	int firstShown = playingIndex, numShown = 1;
+	if (scoreOrientation > 0) {
+		int perGroup = std::max(1, std::min(numBarsToDisplay, (int)loop.size()));
+		firstShown = (playingIndex / perGroup) * perGroup;
+		numShown = std::min(perGroup, (int)loop.size() - firstShown);
+	}
+	// the instruments in the order of the score
+	std::vector<int> order;
+	for (const auto& ordered : session.sharedData.instrumentIndexesOrdered) {
+		if (session.sharedData.instruments.count(ordered.second)) order.push_back(ordered.second);
+	}
+	if (order.empty()) return;
+	// the names of the instruments in their colors, in a line at the top, as the legend of the polygons
+	float margin = 10;
+	// in the font of the bar count, which changes size with the score (see changeScoreSize())
+	float legendHeight = (float)barCountFont->height("A") + (margin * 2);
+	float nameX = scoreXOffset + margin;
+	for (int instIndex : order) {
+		Instrument& inst = session.sharedData.instruments[instIndex];
+		cv().setColor(atBrightness(inst.getColor(), brightnessCoeff));
+		barCountFont->draw(inst.getName(), nameX, scoreYOffset + margin + (float)barCountFont->height("A"));
+		nameX += (float)barCountFont->width(inst.getName()) + (margin * 2);
+	}
+	// every bar in a cell of the same width, with its circle as large as the cell allows, and room for the small circles
+	float cellWidth = scoreBackgroundWidth / (float)numShown;
+	// with \score.show tempo, room above the circles for the tempo marks
+	float tempoHeight = (showTempo ? (view.staffLinesDist * 3) + margin : 0);
+	float cellHeight = scoreBackgroundHeight - legendHeight - tempoHeight;
+	float radius = (std::min(cellWidth, cellHeight) / 2.0f) * 0.8f;
+	if (radius <= 0) return;
+	float centerY = scoreYOffset + legendHeight + tempoHeight + (cellHeight / 2.0f);
+	// with \score.show barcount, the bar count at the right end of the line of the legend, as in the score: the place of the bar that plays
+	// in its loop, and the bars played
+	if (showBarCount) {
+		cv().setColor(white);
+		std::string barCountStr = "(" + std::to_string(session.sharedData.thisBarIndex+1) + "/" + std::to_string(loop.size()) + ") " + std::to_string(session.sharedData.barCounter);
+		barCountFont->draw(barCountStr, scoreXOffset + scoreBackgroundWidth - barCountFont->width(barCountStr) - margin, scoreYOffset + margin + (float)barCountFont->height("A"));
+	}
+	std::pair<int, int> prevTempo = std::make_pair(-1, -1);
+	// an onset of a note of an instrument, with its velocity and the indexes of its notes in the bar (more than one if notes are tied to it)
+	struct Onset {
+		int place;
+		int velocity;
+		int firstIndex;
+		int lastIndex;
+	};
+	for (int k = 0; k < numShown; k++) {
+		int bar = loop[firstShown + k];
+		bool playingBar = (firstShown + k == playingIndex);
+		float centerX = scoreXOffset + (cellWidth * ((float)k + 0.5f));
+		int length = (session.sharedData.numBeats.count(bar) ? std::max(1, session.sharedData.numBeats[bar]) : MINDUR);
+		int numerator = (session.sharedData.numerator.count(bar) ? std::max(1, session.sharedData.numerator[bar]) : 4);
+		// the onsets of every instrument, where a note tied from the note before it is part of that note, and none for a muted instrument
+		std::vector<std::vector<Onset>> onsets(order.size());
+		for (size_t row = 0; row < order.size(); row++) {
+			Instrument& inst = session.sharedData.instruments[order[row]];
+			if (inst.isMuted() || !inst.durs.count(bar)) continue;
+			const std::vector<int>& durs = inst.durs[bar];
+			const std::vector<std::vector<float>>& notes = inst.notes[bar];
+			const std::vector<int>& ties = inst.tieIndexes[bar];
+			const std::vector<int>& velocities = inst.midiVels[bar];
+			int place = 0;
+			for (size_t i = 0; i < durs.size(); i++) {
+				bool isRest = (i >= notes.size() || notes[i].empty() || notes[i][0] < 0);
+				bool tiedFromPrev = (i > 0 && i - 1 < ties.size() && ties[i-1] > -1);
+				if (!isRest) {
+					if (tiedFromPrev && !onsets[row].empty()) onsets[row].back().lastIndex = (int)i;
+					else onsets[row].push_back({place, (i < velocities.size() ? velocities[i] : 127), (int)i, (int)i});
+				}
+				place += durs[i];
+			}
+		}
+		// the parts of the circle: the fewest, a multiple of the beats of the meter, that have every onset at one of them
+		// the durations of tuplets are rounded to whole units of the minimum duration (e.g. 21 22 21), so an onset may be one unit off
+		auto fits = [&](int count) {
+			for (const std::vector<Onset>& instOnsets : onsets) {
+				for (const Onset& onset : instOnsets) {
+					float part = (float)onset.place * (float)count / (float)length;
+					if (std::fabs(part - std::round(part)) * (float)length / (float)count > 1.01f) return false;
+				}
+			}
+			return true;
+		};
+		int numParts = numerator;
+		while (numParts < 192 && !fits(numParts)) numParts += numerator;
+		// the place of a part on the circle, from the top, clockwise
+		auto partPoint = [&](float part) {
+			float angle = ((part / (float)numParts) * 2.0f * (float)M_PI) - ((float)M_PI / 2.0f);
+			return std::make_pair(centerX + (radius * std::cos(angle)), centerY + (radius * std::sin(angle)));
+		};
+		auto partOf = [&](int place) { return (int)std::lround((float)place * (float)numParts / (float)length) % numParts; };
+		// the tempo above the circle of the first bar shown and of every bar whose tempo changes, as in the score
+		// with the tempo mark of the first instrument, left of the top of the circle
+		if (showTempo) {
+			std::pair<int, int> tempo = std::make_pair(session.sharedData.tempoBaseForScore[bar], session.sharedData.BPMTempi[bar]);
+			if (tempo != prevTempo) {
+				cv().setColor(white);
+				session.sharedData.instruments.begin()->second.displayAs<ScoreView>().drawTempoMark(bar, centerX - radius, centerY - radius - (radius * 0.1f) - margin);
+			}
+			prevTempo = tempo;
+		}
+		// the beat visualization (\score.show beat), under the polygons: inside the circle of the bar that plays
+		// or the sector of the beat that plays, a numerator's part of the circle, as in the score (see drawScore())
+		if (playingBar && view.beatAnimate && view.beatViz) {
+			cv().setFill(true);
+			cv().setColor(rgba(beatColor.r*brightnessCoeff, beatColor.g*brightnessCoeff, beatColor.b*brightnessCoeff, view.beatVizCosTab[view.beatVizDegrade] * BEATVIZCOEFF * SEQBEATVIZCOEFF));
+			if (view.beatVizType == 1) {
+				cv().circle(centerX, centerY, radius);
+			}
+			else if (view.beatVizType == 2 && session.sharedData.beatCounter >= 0) {
+				float partsPerBeat = (float)numParts / (float)numerator;
+				float startPart = partsPerBeat * (float)session.sharedData.beatCounter;
+				cv().beginShape();
+				cv().vertex(centerX, centerY);
+				// the arc of the sector in steps, so that it is round
+				const int steps = 24;
+				for (int step = 0; step <= steps; step++) {
+					std::pair<float, float> point = partPoint(startPart + (partsPerBeat * (float)step / (float)steps));
+					cv().vertex(point.first, point.second);
+				}
+				cv().endShape(true);
+			}
+			updateBeatVizDegrade();
+		}
+		// the circle of the bar
+		cv().setFill(false);
+		cv().setColor(white);
+		cv().setLineWidth(std::max(2.0f, (float)lineWidth));
+		cv().circle(centerX, centerY, radius);
+		// the polygon of every instrument, semi-transparent, with its outline in its color, or a line between two onsets
+		for (size_t row = 0; row < order.size(); row++) {
+			std::vector<int> parts;
+			for (const Onset& onset : onsets[row]) {
+				int part = partOf(onset.place);
+				if (std::find(parts.begin(), parts.end(), part) == parts.end()) parts.push_back(part);
+			}
+			if (parts.size() < 2) continue;
+			Color color = atBrightness(session.sharedData.instruments[order[row]].getColor(), brightnessCoeff);
+			if (parts.size() > 2) {
+				cv().setFill(true);
+				cv().setColor(rgba(color.r, color.g, color.b, 90));
+				cv().beginShape();
+				for (int part : parts) {
+					std::pair<float, float> point = partPoint((float)part);
+					cv().vertex(point.first, point.second);
+				}
+				cv().endShape(true);
+			}
+			cv().setFill(false);
+			cv().setColor(color);
+			cv().beginShape();
+			for (int part : parts) {
+				std::pair<float, float> point = partPoint((float)part);
+				cv().vertex(point.first, point.second);
+			}
+			cv().endShape(parts.size() > 2);
+		}
+		cv().setLineWidth(lineWidth);
+		// the small circles, as large as the parts allow, a little larger at the beats
+		float spacing = 2.0f * (float)M_PI * radius / (float)numParts;
+		float dotRadius = std::min(radius * 0.07f, spacing * 0.4f);
+		int partsPerBeat = std::max(1, numParts / numerator);
+		// the instruments with an onset at every part, which fill its small circle in rings, from the outside in, one for every instrument
+		std::vector<std::vector<std::pair<size_t, const Onset*>>> atPart(numParts);
+		for (size_t row = 0; row < order.size(); row++) {
+			for (const Onset& onset : onsets[row]) atPart[partOf(onset.place)].push_back({row, &onset});
+		}
+		for (int part = 0; part < numParts; part++) {
+			std::pair<float, float> point = partPoint((float)part);
+			float dot = (part % partsPerBeat == 0 ? dotRadius * 1.25f : dotRadius);
+			// black inside, so that the polygons don't show through the small circles
+			cv().setFill(true);
+			cv().setColor(atBrightness(Colors::black, brightnessCoeff));
+			cv().circle(point.first, point.second, dot);
+			const auto& here = atPart[part];
+			for (size_t n = 0; n < here.size(); n++) {
+				size_t row = here[n].first;
+				const Onset& onset = *here[n].second;
+				Instrument& inst = session.sharedData.instruments[order[row]];
+				ScoreView& display = inst.displayAs<ScoreView>();
+				int activeNote = ((playing() && playingBar && display.isAnimated()) ? display.activeNote() : -1);
+				Color color = atBrightness(inst.getColor(), brightnessCoeff);
+				// the 256 values of transparency over the 128 values of MIDI velocity, so 127 is opaque
+				int alpha = std::clamp((int)std::lround((float)onset.velocity * 255.0f / 127.0f), 0, 255);
+				if (activeNote >= onset.firstIndex && activeNote <= onset.lastIndex) cv().setColor(opaqueAtBrightness(display.activeNotesColor(), brightnessCoeff));
+				else cv().setColor(rgba(color.r, color.g, color.b, alpha));
+				cv().circle(point.first, point.second, dot * (float)(here.size() - n) / (float)here.size());
+			}
+			cv().setFill(false);
+			cv().setColor(white);
+			cv().circle(point.first, point.second, dot);
+		}
+		cv().setFill(true);
+		// while the sequencer plays, a red hand from the center of the circle of the bar that plays to where it plays
+		if (playingBar && playing() && session.sharedData.tempoMs.count(bar)) {
+			float barMs = (float)(session.sharedData.tempoMs[bar] * numerator);
+			if (barMs > 0) {
+				float progress = std::clamp((float)(Clock::millis() - view.pianoRollTimeStamp) / barMs, 0.0f, 1.0f);
+				std::pair<float, float> point = partPoint(progress * (float)numParts);
+				cv().setColor(atBrightness(Colors::red, brightnessCoeff));
+				cv().setLineWidth(std::max(2.0f, (float)lineWidth));
+				cv().line(centerX, centerY, point.first, point.second);
+				cv().setLineWidth(lineWidth);
+			}
 		}
 	}
 }
@@ -1809,6 +2049,9 @@ std::string Views::scoreViewCommand(const std::vector<std::string>& commands)
 			else if (commands[1].compare("seq") == 0 || commands[1].compare("sequencer") == 0) {
 				setShowScore(3);
 			}
+			else if (commands[1].compare("polygon") == 0) {
+				setShowScore(4);
+			}
 			else {
 				return "unknown argument to method \"show\"";
 			}
@@ -2192,7 +2435,7 @@ bool Views::scoreShown()
 void Views::sequencerStarted(float beatStepsPerMs, uint64_t beatRampStart)
 {
 	// a beat visualization turned on while the sequencer was idle starts with it
-	if ((view.showNotes || scoreType == 3) && view.setBeatAnimation) {
+	if ((view.showNotes || scoreType == 3 || scoreType == 4) && view.setBeatAnimation) {
 		view.beatViz = true;
 		view.beatAnimate = true;
 		view.setBeatAnimation = false;

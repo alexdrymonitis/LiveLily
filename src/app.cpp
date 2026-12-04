@@ -649,6 +649,9 @@ void App::drawViews()
 		case 3:
 			views.drawSequencer();
 			break;
+		case 4:
+			views.drawPolygon();
+			break;
 	}
 }
 

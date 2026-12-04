@@ -40,7 +40,7 @@ The code is written in C++20 and is split into an engine and its front ends:
   (`FrontendHost`), and the system only through interfaces of the platform (audio, MIDI, OSC, serial).
 - **The workspace** (`Workspace`) is the editor's panes, their layout, the keys, and the area below the panes (the
   messages of the lines, and a Vim-like shell). It has no framework either.
-- **The views** (`Views`) are the score, the piano roll, the sequencer view and the oscilloscope. They draw with an
+- **The views** (`Views`) are the score, the piano roll, the sequencer view, the polygon view and the oscilloscope. They draw with an
   abstract canvas (`Canvas`).
 - **The app** (`App`) holds the three and connects them: it implements what each asks of the others, and runs what
   happens in every frame.
