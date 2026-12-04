@@ -259,19 +259,26 @@ void Staff::drawStaff(int bar, float xStartPnt, float yStartPnt, float yOffset, 
 		}
 	}
 	if (drawTempo && groupID == -1) {
-		std::string tempoBaseString = BPMDisplayNotes[tempoBase[bar]];
-		float offset = 0;
 		// the following line is taken from the clef drawing chunk above
 		float y = yStartPnt+(yDist*3.8)+yOffset;
 		y -= notationFont->height(clefSyms[0]);
-		if (BPMDisplayDots[bar]) {
-			cv().circle(xStartPnt+(noteWidth*1.5), y, staffDist*0.2);
-			offset = noteWidth * 0.5;
-		}
-		std::string BPMString = " = " + std::to_string(BPMTempi[bar]);
-		notationFont->draw(tempoBaseString, xStartPnt, y);
-		BPMDisplayFont->draw(BPMString, xStartPnt+offset+noteWidth, y);
+		drawTempoMark(bar, xStartPnt, y);
 	}
+}
+
+//--------------------------------------------------------------
+void Staff::drawTempoMark(int bar, float x, float y)
+{
+	// the note of the beat of the tempo (with its dot) and " = " with the BPM, on the baseline y (also for the sequencer view)
+	std::string tempoBaseString = BPMDisplayNotes[tempoBase[bar]];
+	float offset = 0;
+	if (BPMDisplayDots[bar]) {
+		cv().circle(x+(noteWidth*1.5), y, staffDist*0.2);
+		offset = noteWidth * 0.5;
+	}
+	std::string BPMString = " = " + std::to_string(BPMTempi[bar]);
+	notationFont->draw(tempoBaseString, x, y);
+	BPMDisplayFont->draw(BPMString, x+offset+noteWidth, y);
 }
 
 //--------------------------------------------------------------

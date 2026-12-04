@@ -40,6 +40,8 @@ void Views::setup()
 	view.scoreFontSize = 35;
 	instFontSize = view.scoreFontSize/3.5;
 	instFont = cv().loadFont("fonts/LiberationSerif-Regular.ttf", instFontSize);
+	// as large as the font of the editor (18) at the default size of the score
+	barCountFont = cv().loadFont("fonts/DroidSansMono.ttf", std::max(6, (int)std::lround(view.scoreFontSize * 18.0 / 35.0)));
 	view.notesXStartPnt = 0;
 	view.blankSpace = 10;
 	view.beatAnimate = false;
@@ -235,10 +237,12 @@ void Views::drawScore()
 							beatPulseEndX += slotOffset;
 						}
 						else if (scoreOrientation == 1) {
-							beatPulseEndX += (session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getStaffXLength() * (groupBars-1));
-							beatPulseEndX -= (session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getClefXOffset() * (groupBars-1));
-							beatPulseEndX -= (session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getMeterXOffset() * (groupBars-1));
+							// over the bar that plays only, at its place in the row (every bar of the row is as long)
+							float playingOffset = session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getStaffXLength() * (float)((int)session.sharedData.thisBarIndex - ndx);
+							beatPulseStartX += playingOffset;
+							beatPulseEndX += playingOffset;
 						}
+						// a little wider than the bar, as in vertical view
 						beatPulsePosX = beatPulseStartX - view.staffLinesDist;
 						beatPulseSizeX = beatPulseEndX - beatPulseStartX;
 						beatPulseSizeX += view.staffLinesDist;
@@ -250,16 +254,7 @@ void Views::drawScore()
 						break;
 				}
 				// regardless of the beattype, we calculate the alpha value here
-				if ((Clock::millis() - view.beatVizTimeStamp) >= view.beatVizRampStart) {
-					// calculate how many steps the brightness has to dim, depending on the elapsed time and the steps per millisecond
-					int brightnessDegrade = (int)((Clock::millis()-(view.beatVizTimeStamp+view.beatVizRampStart))*view.beatVizStepsPerMs);
-					view.beatVizDegrade = BEATVIZBRIGHTNESS - brightnessDegrade;
-					if (view.beatVizDegrade < 0) {
-						view.beatVizDegrade = 0;
-						view.beatViz = false;
-						view.beatVizDegrade = BEATVIZBRIGHTNESS;
-					}
-				}
+				updateBeatVizDegrade();
 			}
 		}
 		// then we display the score
@@ -274,7 +269,7 @@ void Views::drawScore()
 			Color color = session.sharedData.instruments[0].displayAs<ScoreView>().getStaffColor();
 			cv().setColor(rgba(color.r*brightnessCoeff, color.g*brightnessCoeff, color.b*brightnessCoeff));
 			std::string barCountStr = "(" + std::to_string(session.sharedData.thisBarIndex+1) + "/" + std::to_string(session.sharedData.loopData[session.sharedData.loopIndex].size()) + ") " + std::to_string(session.sharedData.barCounter);
-			labelFont->draw(barCountStr, scoreXOffset+scoreBackgroundWidth-labelFont->width(barCountStr)-20, scoreYOffset+20);
+			barCountFont->draw(barCountStr, scoreXOffset+scoreBackgroundWidth-barCountFont->width(barCountStr)-20, scoreYOffset+10+barCountFont->height("0"));
 		}
 		std::pair prevMeter = std::make_pair(4, 4);
 		std::pair prevTempo = std::make_pair(0, 0);
@@ -935,8 +930,24 @@ void Views::drawScope()
 }
 
 //--------------------------------------------------------------
+void Views::updateBeatVizDegrade()
+{
+	// the beat visualization dims after its ramp starts, by the elapsed time and the steps per millisecond, until it goes off
+	if ((Clock::millis() - view.beatVizTimeStamp) >= view.beatVizRampStart) {
+		int brightnessDegrade = (int)((Clock::millis()-(view.beatVizTimeStamp+view.beatVizRampStart))*view.beatVizStepsPerMs);
+		view.beatVizDegrade = BEATVIZBRIGHTNESS - brightnessDegrade;
+		if (view.beatVizDegrade < 0) {
+			view.beatViz = false;
+			view.beatVizDegrade = BEATVIZBRIGHTNESS;
+		}
+	}
+}
+
+//--------------------------------------------------------------
 void Views::drawSequencer()
 {
+	// the beat visualization of the sequencer view is this much fainter than that of the score
+	constexpr float SEQBEATVIZCOEFF = 0.35f;
 	// the step sequencer (\score.show sequencer): a row for every instrument, with a box for every step of \score.seqres in the bars shown
 	// (or as many as the rhythm of an instrument with tuplets needs, see below), every note a circle in the color of its instrument
 	// in the box of its onset, stretched over as many boxes as it lasts, and as opaque as its MIDI velocity (127 is opaque)
@@ -948,6 +959,15 @@ void Views::drawSequencer()
 	// colors with alpha blend with what is under them (see canvas.h)
 	cv().setColor(atBrightness(backgroundColor, brightnessCoeff));
 	cv().rect(scoreXOffset, scoreYOffset, scoreBackgroundWidth, scoreBackgroundHeight);
+	// a line that separates the sequencer from the editor, as with the scope (see drawScope())
+	cv().setColor(atBrightness(foregroundColor, brightnessCoeff));
+	if (scoreOrientation == 0) {
+		float x = (scoreXOffset > 0 ? scoreXOffset : scoreBackgroundWidth);
+		cv().line(x, 0, x, scoreBackgroundHeight);
+	}
+	else if (scoreOrientation == 1 && scoreYOffset == 0) {
+		cv().line(0, scoreBackgroundHeight, scoreBackgroundWidth, scoreBackgroundHeight);
+	}
 	if (session.sharedData.instruments.empty()) return;
 	auto loopIt = session.sharedData.loopData.find(session.sharedData.loopIndex);
 	if (loopIt == session.sharedData.loopData.end() || loopIt->second.empty()) return;
@@ -1001,13 +1021,17 @@ void Views::drawSequencer()
 	if (order.empty()) return;
 	// the boxes are as large as they can be, after the names of the instruments, and they are centered vertically
 	// every bar is as wide as its steps in square boxes, and a row with more boxes in a bar (tuplets) has narrower ones
+	// with \score.show barcount or tempo, a line above the boxes for them
 	float margin = 10;
+	float headerHeight = 0;
+	if (showBarCount || showTempo) headerHeight = std::max((float)barCountFont->height("0"), view.staffLinesDist * 3) + margin;
 	float nameWidth = (float)view.longestInstNameWidth + (margin * 2);
-	float square = std::min((scoreBackgroundWidth - nameWidth - margin) / (float)totalSteps, (scoreBackgroundHeight - (margin * 2)) / (float)order.size());
+	float square = std::min((scoreBackgroundWidth - nameWidth - margin) / (float)totalSteps,
+			(scoreBackgroundHeight - (margin * 2) - headerHeight) / (float)order.size());
 	if (square <= 0) return;
 	float gridX = scoreXOffset + nameWidth;
-	float gridY = scoreYOffset + ((scoreBackgroundHeight - (square * (float)order.size())) / 2.0f);
 	float gridHeight = square * (float)order.size();
+	float gridY = scoreYOffset + headerHeight + ((scoreBackgroundHeight - headerHeight - gridHeight) / 2.0f);
 	// where every bar starts
 	std::vector<float> barX;
 	float x = gridX;
@@ -1015,7 +1039,45 @@ void Views::drawSequencer()
 		barX.push_back(x);
 		x += square * (float)barSteps[k];
 	}
+	float gridEnd = x;
+	int playingShown = playingIndex - firstShown;
 	Color foreground = atBrightness(foregroundColor, brightnessCoeff);
+	// the beat visualization (\score.show beat), under the notes: over the bar that plays, a little wider and taller than it
+	// or over the beat that plays, a numerator's part of the bar, as in the score (see drawScore())
+	if (view.beatAnimate && view.beatViz && playingShown >= 0 && playingShown < numShown) {
+		float barWidth = square * (float)barSteps[playingShown];
+		float bleed = std::min(margin, square * 0.3f);
+		int bar = shownBars[playingShown];
+		int numerator = (session.sharedData.numerator.count(bar) ? std::max(1, session.sharedData.numerator[bar]) : 4);
+		// fainter than in the score, as it is on the dark background of the sequencer
+		cv().setColor(rgba(beatColor.r*brightnessCoeff, beatColor.g*brightnessCoeff, beatColor.b*brightnessCoeff, view.beatVizCosTab[view.beatVizDegrade] * BEATVIZCOEFF * SEQBEATVIZCOEFF));
+		if (view.beatVizType == 1) {
+			cv().rect(barX[playingShown] - bleed, gridY - bleed, barWidth + (bleed * 2), gridHeight + (bleed * 2));
+		}
+		else if (view.beatVizType == 2 && session.sharedData.beatCounter >= 0) {
+			float beatWidth = barWidth / (float)numerator;
+			cv().rect(barX[playingShown] + (beatWidth * (float)session.sharedData.beatCounter), gridY - bleed, beatWidth, gridHeight + (bleed * 2));
+		}
+		updateBeatVizDegrade();
+	}
+	// the tempo above the first bar shown and every bar whose tempo changes, as in the score, with the tempo mark of the first instrument
+	// and the bar count at the right end, as in the score: the place of the bar that plays in its loop, and the bars played
+	if (showTempo) {
+		ScoreView& display = session.sharedData.instruments.begin()->second.displayAs<ScoreView>();
+		std::pair<int, int> prevTempo = std::make_pair(-1, -1);
+		cv().setColor(foreground);
+		for (int k = 0; k < numShown; k++) {
+			int bar = shownBars[k];
+			std::pair<int, int> tempo = std::make_pair(session.sharedData.tempoBaseForScore[bar], session.sharedData.BPMTempi[bar]);
+			if (tempo != prevTempo) display.drawTempoMark(bar, barX[k], gridY - margin);
+			prevTempo = tempo;
+		}
+	}
+	if (showBarCount) {
+		cv().setColor(foreground);
+		std::string barCountStr = "(" + std::to_string(session.sharedData.thisBarIndex+1) + "/" + std::to_string(loop.size()) + ") " + std::to_string(session.sharedData.barCounter);
+		barCountFont->draw(barCountStr, gridEnd - barCountFont->width(barCountStr), gridY - margin);
+	}
 	// a note, from its start to its end in units of the minimum duration, with its velocity
 	// and the indexes of its notes in the bar (more than one if notes are tied to it), to highlight it while one of them plays
 	struct SeqNote {
@@ -1181,7 +1243,6 @@ void Views::drawSequencer()
 		cv().setLineWidth(lineWidth);
 	}
 	// while the sequencer plays, a vertical line where it plays in the bar that plays, over all the rows
-	int playingShown = playingIndex - firstShown;
 	int bar = loop[playingIndex];
 	if (playing() && playingShown >= 0 && playingShown < numShown && session.sharedData.tempoMs.count(bar) && session.sharedData.numerator.count(bar)) {
 		float barMs = (float)(session.sharedData.tempoMs[bar] * session.sharedData.numerator[bar]);
@@ -2108,6 +2169,8 @@ void Views::changeScoreSize(int delta)
 	view.scoreFontSize = (int)(35.0 * view.staffLinesDist / 10.0);
 	instFontSize = view.scoreFontSize / 3.5;
 	instFont = cv().loadFont("fonts/LiberationSerif-Regular.ttf", instFontSize);
+	// as large as the font of the editor (18) at the default size of the score
+	barCountFont = cv().loadFont("fonts/DroidSansMono.ttf", std::max(6, (int)std::lround(view.scoreFontSize * 18.0 / 35.0)));
 	setScoreSizes();
 }
 
@@ -2129,7 +2192,7 @@ bool Views::scoreShown()
 void Views::sequencerStarted(float beatStepsPerMs, uint64_t beatRampStart)
 {
 	// a beat visualization turned on while the sequencer was idle starts with it
-	if (view.showNotes && view.setBeatAnimation) {
+	if ((view.showNotes || scoreType == 3) && view.setBeatAnimation) {
 		view.beatViz = true;
 		view.beatAnimate = true;
 		view.setBeatAnimation = false;

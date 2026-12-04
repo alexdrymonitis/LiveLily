@@ -27,6 +27,7 @@ class Staff
 		void setMeter(int bar, int numer, int denom);
 		std::pair<int, int> getMeter(int bar);
 		void setTempo(int bar, int BPMTempo, int beatAtValue, bool hasDot);
+		void drawTempoMark(int bar, float x, float y);
 		void setOrientation(int orientation);
 		void setNumBarsToDisplay(int numBars);
 		float getXCoef();

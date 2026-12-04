@@ -351,6 +351,12 @@ void ScoreView::drawStaff(int bar, float xOffset, float yStartPnt, float yOffset
 }
 
 //--------------------------------------------------------------
+void ScoreView::drawTempoMark(int bar, float x, float y)
+{
+	staff.drawTempoMark(bar, x, y);
+}
+
+//--------------------------------------------------------------
 void ScoreView::drawNotes(int bar, int loopNdx,  std::vector<int> *v, float xOffset, float yStartPnt, float yOffset, bool animate, float xCoef, int nextBar)
 {
 	notesObj.drawNotes(bar, loopNdx, v, xOffset, yStartPnt, yOffset, animate, xCoef, nextBar);
