@@ -124,7 +124,6 @@ void ScoreView::setScoreOrientation(int orientation)
 {
 	staff.setOrientation(orientation);
 	notesObj.setOrientation(orientation);
-	notesObj.setOrientationForDots(orientation);
 }
 
 //--------------------------------------------------------------

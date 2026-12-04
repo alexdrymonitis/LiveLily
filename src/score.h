@@ -62,7 +62,6 @@ class Staff
 		float clefLength;
 		float meterLength;
 		int scoreOrientation;
-		int scoreOrientationForDots;
 		std::map<int, int> numerator;
 		std::map<int, int> denominator;
 		std::map<int, int> BPMTempi;
@@ -111,7 +110,6 @@ class Notes
 		float getNoteHeight();
 		void setClef(int bar, int clefIdx);
 		void setOrientation(int orientation);
-		void setOrientationForDots(int orientation);
 		void setAnimation(bool anim);
 		void setActiveNote(int note);
 		void setMute(bool muteState);
@@ -326,7 +324,6 @@ class Notes
 		float xLength;
 		std::map<int, bool> dynamicsRampOpenAtEnd;
 		int scoreOrientation;
-		int scoreOrientationForDots;
 		std::map<int, float> distBetweenBeats;
 		std::map<int, bool> tacet;
 		std::shared_ptr<Font> notationFont = noFont();

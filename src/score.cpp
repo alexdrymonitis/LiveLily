@@ -349,7 +349,6 @@ Notes::Notes()
 	fontSize = 0;
 	rhythm = false;
 	scoreOrientation = 0;
-	scoreOrientationForDots = 0;
 	xStartOffset = 0;
 	accidentalsOffsetCoef = 1.2;
 	notesColor = Colors::black;
@@ -457,12 +456,6 @@ void Notes::setClef(int bar, int clefIdx)
 void Notes::setOrientation(int orientation)
 {
 	scoreOrientation = orientation;
-}
-
-//--------------------------------------------------------------
-void Notes::setOrientationForDots(int orientation)
-{
-	scoreOrientationForDots = orientation;
 }
 
 //--------------------------------------------------------------
@@ -2611,9 +2604,11 @@ void Notes::drawNotes(int bar, int loopNdx, std::vector<int> *v, float xStartPnt
 					float y = yStartPnt + allNoteHeadCoordsY.at(bar).at(i).at(j)+(noteHeight/8.0)-(staffDist/10.0) + yOffset;
 					notationFont->draw(notesSyms[noteIdx], x-(noteWidth/2.0), y);
 					if (dotIndexes.at(bar).at(i) > 0) {
-						// if the note is on a line or we have a rest
-						if (((int)(((y+yOffset) - yStartPnt) / halfStaffDist) % 2) == scoreOrientationForDots) {
-							// add a small offset to the dot
+						// the dot of a note on a line goes in the space above it, as a dot is never drawn on a line
+						// the heads are placed in half staff spaces from the top line, which is at 0, so a head on a line is an even number
+						// of them from it (wherever the staff is drawn, in either orientation of the score)
+						long halfSpaces = std::lround(allNoteHeadCoordsY.at(bar).at(i).at(j) / halfStaffDist);
+						if (halfSpaces % 2 == 0) {
 							y -= halfStaffDist;
 						}
 						for (unsigned j = 0; j < dotsCounter.at(bar).at(i); j++) {
