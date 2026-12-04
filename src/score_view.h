@@ -17,6 +17,9 @@ class ScoreView : public InstrumentDisplay
 		void setRhythm(bool isRhythm) override { staff.setRhythm(isRhythm); notesObj.setRhythm(isRhythm); }
 		void setXNoteheads(bool x) override { notesObj.setXNoteheads(x); }
 		void setActiveNote(int ndx) override { notesObj.setActiveNote(ndx); }
+		bool isAnimated() const { return notesObj.isAnimated(); }
+		int activeNote() const { return notesObj.activeNote(); }
+		Color activeNotesColor() const { return notesObj.activeColor(); }
 		void setClef(int bar, int clefIdx) override { staff.setClef(bar, clefIdx); notesObj.setClef(bar, clefIdx); }
 		void deleteBar(int bar) override { notesObj.deleteBar(bar); }
 		void setMeter(int bar, int numerator, int denominator, int numBeats) override { staff.setMeter(bar, numerator, denominator); notesObj.setMeter(bar, numerator, denominator, numBeats); }

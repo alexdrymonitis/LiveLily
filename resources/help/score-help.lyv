@@ -45,13 +45,23 @@ with their colors mixed, the louder notes weighing more.
 \score.show pianoroll c1 a5
 
 The sequencer view shows the bar that plays as a row of
-squares for every instrument, one square for every step of
-\score.seqres. Every note is a rectangle in the color of its
-instrument, as long as its duration (one square for a step
-of the x - notation of rhythm staffs), and as opaque as its
-velocity, so softer notes are fainter. While the sequencer
-plays, the step that plays is shown with a red rectangle
-over all the rows, and muted instruments show no notes.
+boxes for every instrument, one box for every step of
+\score.seqres. Every note is a circle in the color of its
+instrument, in the box where it starts, stretched over the
+boxes it lasts, and as opaque as its velocity, so softer
+notes are fainter. The notes of an instrument with x
+noteheads (see xnote in \help \insts) are an X in the box
+where they start, which doesn't stretch. Every beat of the
+bar (as the meter and \beatat set it) is as wide in every
+row, and a beat with tuplets in a row has as many boxes as
+its rhythm needs (e.g. 3 for a triplet of 8ths in a beat of
+a quarter), wider or narrower than the others. The lines of the boxes are drawn over the notes.
+While the sequencer plays, a red vertical line moves
+through the bar that plays, over all the rows, and muted
+instruments show no notes. In horizontal view, the view
+shows as many bars as the score (see \score.numbars), each
+as wide as its length, separated by thicker lines, and in
+vertical view, the bar that plays.
 
 \score.show sequencer
 

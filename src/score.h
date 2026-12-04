@@ -114,6 +114,11 @@ class Notes
 		void setXNoteheads(bool x) { xNoteheads = x; }
 		void setAnimation(bool anim);
 		void setActiveNote(int note);
+		// whether the notes that play are highlighted (see \score.animation), the note that plays, and the color it is highlighted in
+		// for the views that highlight the same notes (see Views::drawSequencer())
+		bool isAnimated() const { return animate; }
+		int activeNote() const { return whichNote; }
+		Color activeColor() const { return activeNotesColor; }
 		void setMute(bool muteState);
 		// instruments merged to one staff (see \merge) are voices, as in LilyPond: odd voices have their stems up and even voices down
 		// voice is from 1, and with numVoices 1 the stems are placed as usual

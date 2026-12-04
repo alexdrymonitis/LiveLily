@@ -937,9 +937,13 @@ void Views::drawScope()
 //--------------------------------------------------------------
 void Views::drawSequencer()
 {
-	// the step sequencer (\score.show sequencer): a row for every instrument, with a square for every step of \score.seqres in the bar that plays
-	// the squares are unfilled, in the foreground color, and every note is a rectangle in the color of its instrument (as in the piano roll)
-	// over as many steps as it lasts (a step of the x - notation is one step), and as opaque as its MIDI velocity (127 is opaque)
+	// the step sequencer (\score.show sequencer): a row for every instrument, with a box for every step of \score.seqres in the bars shown
+	// (or as many as the rhythm of an instrument with tuplets needs, see below), every note a circle in the color of its instrument
+	// in the box of its onset, stretched over as many boxes as it lasts, and as opaque as its MIDI velocity (127 is opaque)
+	// or an X in the box of its onset, which doesn't stretch, for an instrument with x noteheads (see \instname.xnote)
+	// the lines of the boxes are drawn over the notes, and while the sequencer plays, a vertical line moves through the bar that plays
+	// in horizontal view, the bars shown are those the score shows, \score.numbars of the loop that plays (see drawScore())
+	// spread over the width, each as wide as its length, and in vertical view, the bar that plays
 	cv().setLineWidth(lineWidth);
 	// colors with alpha blend with what is under them (see canvas.h)
 	cv().setColor(atBrightness(backgroundColor, brightnessCoeff));
@@ -947,91 +951,247 @@ void Views::drawSequencer()
 	if (session.sharedData.instruments.empty()) return;
 	auto loopIt = session.sharedData.loopData.find(session.sharedData.loopIndex);
 	if (loopIt == session.sharedData.loopData.end() || loopIt->second.empty()) return;
-	int bar = loopIt->second[std::min((size_t)session.sharedData.thisBarIndex, loopIt->second.size() - 1)];
-	// the length of the bar and of a step, in units of the minimum duration, and the steps of the bar (e.g. 12 in 3/4 with 16ths)
-	int barLength = (session.sharedData.numBeats.count(bar) ? session.sharedData.numBeats[bar] : MINDUR);
+	const std::vector<int>& loop = loopIt->second;
+	int playingIndex = std::min((int)session.sharedData.thisBarIndex, (int)loop.size() - 1);
+	// the bars shown, by their place in the loop: the group of \score.numbars the bar that plays is in, or fewer at the end of the loop
+	int firstShown = playingIndex, numShown = 1;
+	if (scoreOrientation > 0) {
+		int perGroup = std::max(1, std::min(numBarsToDisplay, (int)loop.size()));
+		firstShown = (playingIndex / perGroup) * perGroup;
+		numShown = std::min(perGroup, (int)loop.size() - firstShown);
+	}
+	// the beats of every bar shown, from its meter and its \beatat (see barBeats() in tokens.h), each as wide as its steps of \score.seqres
+	// (e.g. four in a beat of a quarter with 16ths) in every row, in units of the minimum duration, and the steps of the bar
 	int stepLength = std::max(1, MINDUR / std::max(1, session.seqResolution));
-	int numSteps = std::max(1, (barLength + stepLength - 1) / stepLength);
+	struct Beat {
+		int start;
+		int length;
+		int steps;
+	};
+	std::vector<int> shownBars, barLengths, barSteps;
+	std::vector<std::vector<Beat>> barBeatsShown;
+	int totalSteps = 0;
+	for (int k = 0; k < numShown; k++) {
+		int bar = loop[firstShown + k];
+		int length = (session.sharedData.numBeats.count(bar) ? session.sharedData.numBeats[bar] : MINDUR);
+		int denominator = (session.sharedData.denominator.count(bar) ? std::max(1, session.sharedData.denominator[bar]) : 4);
+		auto beatAt = session.sharedData.beatAtValues.find(bar);
+		std::vector<int> values = (beatAt != session.sharedData.beatAtValues.end() && !beatAt->second.empty() ? beatAt->second : std::vector<int>{1});
+		std::vector<Beat> beats;
+		int steps = 0;
+		for (int start = 0, v = 0; start < length; v++) {
+			int beatLength = std::min(length - start, std::max(1, values[v % values.size()]) * (MINDUR / denominator));
+			if (beatLength <= 0) break;
+			int beatSteps = std::max(1, (int)std::lround((float)beatLength / (float)stepLength));
+			beats.push_back({start, beatLength, beatSteps});
+			steps += beatSteps;
+			start += beatLength;
+		}
+		shownBars.push_back(bar);
+		barLengths.push_back(length);
+		barSteps.push_back(std::max(1, steps));
+		barBeatsShown.push_back(beats);
+		totalSteps += std::max(1, steps);
+	}
 	// the instruments in the order of the score
 	std::vector<int> order;
 	for (const auto& ordered : session.sharedData.instrumentIndexesOrdered) {
 		if (session.sharedData.instruments.count(ordered.second)) order.push_back(ordered.second);
 	}
 	if (order.empty()) return;
-	// the squares are as large as they can be, after the names of the instruments, and they are centered vertically
+	// the boxes are as large as they can be, after the names of the instruments, and they are centered vertically
+	// every bar is as wide as its steps in square boxes, and a row with more boxes in a bar (tuplets) has narrower ones
 	float margin = 10;
 	float nameWidth = (float)view.longestInstNameWidth + (margin * 2);
-	float square = std::min((scoreBackgroundWidth - nameWidth - margin) / (float)numSteps, (scoreBackgroundHeight - (margin * 2)) / (float)order.size());
+	float square = std::min((scoreBackgroundWidth - nameWidth - margin) / (float)totalSteps, (scoreBackgroundHeight - (margin * 2)) / (float)order.size());
 	if (square <= 0) return;
 	float gridX = scoreXOffset + nameWidth;
 	float gridY = scoreYOffset + ((scoreBackgroundHeight - (square * (float)order.size())) / 2.0f);
+	float gridHeight = square * (float)order.size();
+	// where every bar starts
+	std::vector<float> barX;
+	float x = gridX;
+	for (int k = 0; k < numShown; k++) {
+		barX.push_back(x);
+		x += square * (float)barSteps[k];
+	}
 	Color foreground = atBrightness(foregroundColor, brightnessCoeff);
 	// a note, from its start to its end in units of the minimum duration, with its velocity
+	// and the indexes of its notes in the bar (more than one if notes are tied to it), to highlight it while one of them plays
 	struct SeqNote {
 		int start;
 		int end;
 		int velocity;
+		int firstIndex;
+		int lastIndex;
+	};
+	// a circle stretched from one center to another (a capsule), as one shape, so that a transparent one is as transparent everywhere
+	auto capsule = [&](float x1, float x2, float centerY, float radius) {
+		// the control points of a quarter of a circle as a cubic Bézier curve
+		const float k = 0.5523f * radius;
+		cv().beginShape();
+		cv().vertex(x1, centerY - radius);
+		cv().vertex(x2, centerY - radius);
+		cv().bezierVertex(x2 + k, centerY - radius, x2 + radius, centerY - k, x2 + radius, centerY);
+		cv().bezierVertex(x2 + radius, centerY + k, x2 + k, centerY + radius, x2, centerY + radius);
+		cv().vertex(x1, centerY + radius);
+		cv().bezierVertex(x1 - k, centerY + radius, x1 - radius, centerY + k, x1 - radius, centerY);
+		cv().bezierVertex(x1 - radius, centerY - k, x1 - k, centerY - radius, x1, centerY - radius);
+		cv().endShape(true);
 	};
 	for (size_t row = 0; row < order.size(); row++) {
 		Instrument& inst = session.sharedData.instruments[order[row]];
 		float y = gridY + (square * (float)row);
 		cv().setColor(foreground);
 		instFont->draw(inst.getName(), scoreXOffset + margin, y + ((square + instFont->height("A")) / 2.0f));
-		// the notes, where a note tied from the note before it is part of that note, and none for a muted instrument, as it doesn't play
-		std::vector<SeqNote> seqNotes;
-		if (!inst.isMuted() && inst.durs.count(bar)) {
-		const std::vector<int>& durs = inst.durs[bar];
-		const std::vector<std::vector<float>>& notes = inst.notes[bar];
-		const std::vector<int>& ties = inst.tieIndexes[bar];
-		const std::vector<int>& velocities = inst.midiVels[bar];
-		int onset = 0;
-		for (size_t i = 0; i < durs.size(); i++) {
-			bool isRest = (i >= notes.size() || notes[i].empty() || notes[i][0] < 0);
-			bool tiedFromPrev = (i > 0 && i - 1 < ties.size() && ties[i-1] > -1);
-			if (!isRest) {
-				if (tiedFromPrev && !seqNotes.empty() && seqNotes.back().end == onset) seqNotes.back().end = onset + durs[i];
-				else seqNotes.push_back({onset, onset + durs[i], (i < velocities.size() ? velocities[i] : 127)});
-			}
-			onset += durs[i];
-		}
-		}
-		// the squares of the steps no note covers, so that a note over many steps is one rectangle, without the lines of the steps in it
-		std::vector<bool> covered(numSteps, false);
-		for (const SeqNote& note : seqNotes) {
-			for (int step = 0; step < numSteps; step++) {
-				if (note.start <= step * stepLength && (step + 1) * stepLength <= note.end) covered[step] = true;
-			}
-		}
-		cv().setFill(false);
-		cv().setColor(foreground);
-		for (int step = 0; step < numSteps; step++) {
-			if (!covered[step]) cv().rect(gridX + (square * (float)step), y, square, square);
-		}
-		cv().setFill(true);
 		Color color = atBrightness(inst.getColor(), brightnessCoeff);
-		for (const SeqNote& note : seqNotes) {
-			float x = gridX + (square * (float)note.start / (float)stepLength);
-			float width = square * (float)(note.end - note.start) / (float)stepLength;
-			// the 256 values of transparency over the 128 values of MIDI velocity, so 127 is opaque
-			int alpha = std::clamp((int)std::lround((float)note.velocity * 255.0f / 127.0f), 0, 255);
-			cv().setColor(rgba(color.r, color.g, color.b, alpha));
-			cv().rect(x, y, width, square);
-			// and the outline of the note, in the foreground color, as the squares of the steps
+		float centerY = y + (square / 2.0f);
+		ScoreView& display = inst.displayAs<ScoreView>();
+		for (int k = 0; k < numShown; k++) {
+			int bar = shownBars[k];
+			// the notes, where a note tied from the note before it is part of that note, and none for a muted instrument, as it doesn't play
+			std::vector<SeqNote> seqNotes;
+			std::vector<int> onsets;
+			if (!inst.isMuted() && inst.durs.count(bar)) {
+				const std::vector<int>& durs = inst.durs[bar];
+				const std::vector<std::vector<float>>& notes = inst.notes[bar];
+				const std::vector<int>& ties = inst.tieIndexes[bar];
+				const std::vector<int>& velocities = inst.midiVels[bar];
+				int onset = 0;
+				for (size_t i = 0; i < durs.size(); i++) {
+					bool isRest = (i >= notes.size() || notes[i].empty() || notes[i][0] < 0);
+					bool tiedFromPrev = (i > 0 && i - 1 < ties.size() && ties[i-1] > -1);
+					if (!isRest) {
+						if (tiedFromPrev && !seqNotes.empty() && seqNotes.back().end == onset) {
+							seqNotes.back().end = onset + durs[i];
+							seqNotes.back().lastIndex = (int)i;
+						}
+						else {
+							seqNotes.push_back({onset, onset + durs[i], (i < velocities.size() ? velocities[i] : 127), (int)i, (int)i});
+						}
+					}
+					onsets.push_back(onset);
+					onset += durs[i];
+				}
+			}
+			// the boxes of the row in the bar, beat by beat: the steps of \score.seqres of the beat, or if its onsets aren't at them (tuplets)
+			// the fewest boxes that have every onset of the beat at the start of a box (e.g. 3 for a triplet of 8ths in a beat of a quarter)
+			// spread over the width of the beat, which is the same in every row
+			// the durations of tuplets are rounded to whole units of the minimum duration (e.g. 21 22 21), so an onset may be one unit off
+			struct Box {
+				float x0;
+				float x1;
+				float start;
+				float end;
+			};
+			std::vector<Box> boxes;
+			float beatX = barX[k];
+			for (const Beat& beat : barBeatsShown[k]) {
+				std::vector<int> beatOnsets;
+				for (int onset : onsets) {
+					if (onset >= beat.start && onset < beat.start + beat.length) beatOnsets.push_back(onset - beat.start);
+				}
+				auto fits = [&](int count) {
+					for (int onset : beatOnsets) {
+						float place = (float)onset * (float)count / (float)beat.length;
+						if (std::fabs(place - std::round(place)) * (float)beat.length / (float)count > 1.01f) return false;
+					}
+					return true;
+				};
+				int count = beat.steps;
+				if (!fits(count)) {
+					for (int candidate = 1; candidate <= beat.steps * 12; candidate++) {
+						if (fits(candidate)) {
+							count = candidate;
+							break;
+						}
+					}
+				}
+				float beatWidth = square * (float)beat.steps;
+				for (int box = 0; box < count; box++) {
+					boxes.push_back({beatX + (beatWidth * (float)box / (float)count), beatX + (beatWidth * (float)(box + 1) / (float)count),
+							(float)beat.start + ((float)beat.length * (float)box / (float)count), (float)beat.start + ((float)beat.length * (float)(box + 1) / (float)count)});
+				}
+				beatX += beatWidth;
+			}
+			if (boxes.empty()) continue;
+			// the box a note starts in (the one whose start is nearest its onset), and the one it ends in (whose end is nearest its end)
+			auto boxStarting = [&](int place) {
+				size_t best = 0;
+				for (size_t b = 1; b < boxes.size(); b++) {
+					if (std::fabs(boxes[b].start - (float)place) < std::fabs(boxes[best].start - (float)place)) best = b;
+				}
+				return best;
+			};
+			auto boxEnding = [&](int place) {
+				size_t best = 0;
+				for (size_t b = 1; b < boxes.size(); b++) {
+					if (std::fabs(boxes[b].end - (float)place) < std::fabs(boxes[best].end - (float)place)) best = b;
+				}
+				return best;
+			};
+			// the note that plays is highlighted as in the score: with \score.animation on, while the sequencer plays the bar
+			// in the color of the active notes
+			int activeNote = ((playing() && display.isAnimated() && firstShown + k == playingIndex) ? display.activeNote() : -1);
+			cv().setFill(true);
+			for (const SeqNote& note : seqNotes) {
+				size_t first = boxStarting(note.start);
+				size_t last = std::max(first, boxEnding(note.end));
+				// the 256 values of transparency over the 128 values of MIDI velocity, so 127 is opaque
+				int alpha = std::clamp((int)std::lround((float)note.velocity * 255.0f / 127.0f), 0, 255);
+				cv().setColor(rgba(color.r, color.g, color.b, alpha));
+				if (activeNote >= note.firstIndex && activeNote <= note.lastIndex) cv().setColor(opaqueAtBrightness(display.activeNotesColor(), brightnessCoeff));
+				float spanStart = boxes[first].x0;
+				float spanWidth = boxes[last].x1 - spanStart;
+				float firstWidth = boxes[first].x1 - boxes[first].x0;
+				float lastWidth = boxes[last].x1 - boxes[last].x0;
+				if (inst.xNoteheads) {
+					// an X in the box of the onset, which doesn't stretch over the boxes the note lasts
+					float firstCenter = spanStart + (firstWidth / 2.0f);
+					float half = std::min(firstWidth, square) * 0.3f;
+					cv().setLineWidth(std::max(2.0f, square * 0.08f));
+					cv().line(firstCenter - half, centerY - half, firstCenter + half, centerY + half);
+					cv().line(firstCenter - half, centerY + half, firstCenter + half, centerY - half);
+					cv().setLineWidth(lineWidth);
+				}
+				else {
+					// a circle in the box of the onset, stretched to the box of the end, inside the boxes the note covers, with a margin
+					// and as large as their width allows (so that a note over a few narrow boxes is as large as in other rows)
+					float pad = std::min(square, spanWidth) * 0.12f;
+					float radius = std::min(square * 0.38f, (spanWidth / 2.0f) - pad);
+					// from the center of the box of the onset to the center of the box of the end (one circle for a note of one box)
+					// and within the boxes the note covers, where they are narrower than the circle
+					float x1 = std::max(spanStart + (firstWidth / 2.0f), spanStart + pad + radius);
+					float x2 = std::max(x1, std::min(spanStart + spanWidth - (lastWidth / 2.0f), spanStart + spanWidth - pad - radius));
+					capsule(x1, x2, centerY, radius);
+				}
+			}
+			// the boxes of the row in the bar, over the notes
 			cv().setFill(false);
 			cv().setColor(foreground);
-			cv().rect(x, y, width, square);
+			for (const Box& box : boxes) cv().rect(box.x0, y, box.x1 - box.x0, square);
 			cv().setFill(true);
 		}
 	}
-	// the step that plays, while the sequencer plays, as a red rectangle over the steps of all the rows, with 25% transparency
-	if (playing() && session.sharedData.tempoMs.count(bar) && session.sharedData.numerator.count(bar)) {
+	// the bars are separated by thicker lines, over all the rows
+	if (numShown > 1) {
+		cv().setColor(foreground);
+		cv().setLineWidth(std::max(2.0f, (float)lineWidth) * 2);
+		for (int k = 1; k < numShown; k++) cv().line(barX[k], gridY, barX[k], gridY + gridHeight);
+		cv().setLineWidth(lineWidth);
+	}
+	// while the sequencer plays, a vertical line where it plays in the bar that plays, over all the rows
+	int playingShown = playingIndex - firstShown;
+	int bar = loop[playingIndex];
+	if (playing() && playingShown >= 0 && playingShown < numShown && session.sharedData.tempoMs.count(bar) && session.sharedData.numerator.count(bar)) {
 		float barMs = (float)(session.sharedData.tempoMs[bar] * session.sharedData.numerator[bar]);
 		if (barMs > 0) {
 			float progress = std::clamp((float)(Clock::millis() - view.pianoRollTimeStamp) / barMs, 0.0f, 1.0f);
-			int step = std::min(numSteps - 1, (int)(progress * (float)barLength / (float)stepLength));
-			Color red = atBrightness(Colors::red, brightnessCoeff);
-			cv().setColor(rgba(red.r, red.g, red.b, 191));
-			cv().rect(gridX + (square * (float)step), gridY, square, square * (float)order.size());
+			float lineX = barX[playingShown] + (square * (float)barSteps[playingShown] * progress);
+			cv().setColor(atBrightness(Colors::red, brightnessCoeff));
+			cv().setLineWidth(std::max(2.0f, (float)lineWidth));
+			cv().line(lineX, gridY, lineX, gridY + gridHeight);
+			cv().setLineWidth(lineWidth);
 		}
 	}
 }
