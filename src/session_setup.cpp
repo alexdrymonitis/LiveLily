@@ -442,37 +442,24 @@ void Session::setup(Color foreground)
 	commandsMap[python]['f']["from"] = Colors::violet;
 	commandsMap[python]['f']["finally"] = Colors::violet;
 	commandsMap[python]['g']["global"] = Colors::violet;
-	commandsMap[python]['h'][""] = foreground;
 	commandsMap[python]['i']["if"] = Colors::violet;
 	commandsMap[python]['i']["is"] = Colors::violet;
 	commandsMap[python]['i']["import"] = Colors::violet;
 	commandsMap[python]['i']["in"] = Colors::violet;
-	commandsMap[python]['j'][""] = foreground;
-	commandsMap[python]['k'][""] = foreground;
 	commandsMap[python]['l']["lambda"] = Colors::violet;
-	commandsMap[python]['m'][""] = foreground;
 	commandsMap[python]['n']["not"] = Colors::violet;
 	commandsMap[python]['n']["nonlocal"] = Colors::violet;
 	commandsMap[python]['n']["not"] = Colors::violet;
 	commandsMap[python]['o']["or"] = Colors::violet;
 	commandsMap[python]['p']["pass"] = Colors::violet;
-	commandsMap[python]['q'][""] = foreground;
 	commandsMap[python]['r']["raise"] = Colors::violet;
 	commandsMap[python]['r']["return"] = Colors::violet;
-	commandsMap[python]['s'][""] = foreground;
 	commandsMap[python]['t']["try"] = Colors::violet;
-	commandsMap[python]['u'][""] = foreground;
-	commandsMap[python]['v'][""] = foreground;
 	commandsMap[python]['w']["while"] = Colors::violet;
 	commandsMap[python]['w']["with"] = Colors::violet;
-	commandsMap[python]['x'][""] = foreground;
 	commandsMap[python]['y']["yield"] = Colors::violet;
-	commandsMap[python]['z'][""] = foreground;
 	commandsMap[python]['F']["False"] = Colors::violet;
-	commandsMap[python]['J'][""] = foreground;
-	commandsMap[python]['K'][""] = foreground;
 	commandsMap[python]['N']["None"] = Colors::violet;
-	commandsMap[python]['Q'][""] = foreground;
 	commandsMap[python]['T']["True"] = Colors::violet;
 
 	// Pyo classes
