@@ -1262,8 +1262,9 @@ void Views::drawSequencer()
 void Views::drawPolygon()
 {
 	// the polygon view (\score.show polygon), a polygon notation of rhythm: a circle for every bar shown, divided into equal parts
-	// the fewest that every onset of the bar falls on (e.g. 8 for 8ths in 4/4, 12 for triplets of 8ths, and at least one for every beat)
-	// with a small circle at every part, starting at the top, clockwise, and for every instrument a semi-transparent polygon
+	// the fewest that every onset of the bar outside tuplets falls on (e.g. 8 for 8ths in 4/4, and at least one for every beat)
+	// with a small circle at every part, starting at the top, clockwise; the onsets inside tuplets are where they fall between the parts
+	// (e.g. a triplet of 8ths at the thirds of a beat) with smaller circles, and for every instrument a semi-transparent polygon
 	// in the color of the instrument (as in the piano roll and the sequencer view), whose vertices are the onsets of its notes
 	// the small circle of an onset is filled in the color of the instrument, as opaque as its MIDI velocity (127 is opaque)
 	// and in the color of the active notes while it plays, with \score.animation on (see drawSequencer())
@@ -1329,11 +1330,15 @@ void Views::drawPolygon()
 	}
 	std::pair<int, int> prevTempo = std::make_pair(-1, -1);
 	// an onset of a note of an instrument, with its velocity and the indexes of its notes in the bar (more than one if notes are tied to it)
+	// whether it is inside a tuplet, after its first note, and its part of the circle (see below)
 	struct Onset {
 		int place;
 		int velocity;
 		int firstIndex;
 		int lastIndex;
+		bool inTuplet = false;
+		bool onPart = true;
+		float part = 0;
 	};
 	for (int k = 0; k < numShown; k++) {
 		int bar = loop[firstShown + k];
@@ -1350,36 +1355,54 @@ void Views::drawPolygon()
 			const std::vector<std::vector<float>>& notes = inst.notes[bar];
 			const std::vector<int>& ties = inst.tieIndexes[bar];
 			const std::vector<int>& velocities = inst.midiVels[bar];
+			// the notes inside a tuplet after its first one (which starts where the tuplet starts), by the ranges of the notes of the tuplets
+			std::vector<bool> inTuplet(durs.size(), false);
+			auto tuplets = inst.scoreTupletStartStop.find(bar);
+			if (tuplets != inst.scoreTupletStartStop.end()) {
+				for (const auto& tuplet : tuplets->second) {
+					for (unsigned i = tuplet.second.first + 1; i <= tuplet.second.second && i < durs.size(); i++) inTuplet[i] = true;
+				}
+			}
 			int place = 0;
 			for (size_t i = 0; i < durs.size(); i++) {
 				bool isRest = (i >= notes.size() || notes[i].empty() || notes[i][0] < 0);
 				bool tiedFromPrev = (i > 0 && i - 1 < ties.size() && ties[i-1] > -1);
 				if (!isRest) {
 					if (tiedFromPrev && !onsets[row].empty()) onsets[row].back().lastIndex = (int)i;
-					else onsets[row].push_back({place, (i < velocities.size() ? velocities[i] : 127), (int)i, (int)i});
+					else onsets[row].push_back({place, (i < velocities.size() ? velocities[i] : 127), (int)i, (int)i, inTuplet[i]});
 				}
 				place += durs[i];
 			}
 		}
-		// the parts of the circle: the fewest, a multiple of the beats of the meter, that have every onset at one of them
-		// the durations of tuplets are rounded to whole units of the minimum duration (e.g. 21 22 21), so an onset may be one unit off
+		// the parts of the circle: the fewest, a multiple of the beats of the meter, that have every onset outside tuplets at one of them
+		// the durations of tuplets are rounded to whole units of the minimum duration (e.g. 21 22 21), so an onset after a tuplet may be one unit off
+		auto onPart = [&](int place, int count) {
+			float part = (float)place * (float)count / (float)length;
+			return std::fabs(part - std::round(part)) * (float)length / (float)count <= 1.01f;
+		};
 		auto fits = [&](int count) {
 			for (const std::vector<Onset>& instOnsets : onsets) {
 				for (const Onset& onset : instOnsets) {
-					float part = (float)onset.place * (float)count / (float)length;
-					if (std::fabs(part - std::round(part)) * (float)length / (float)count > 1.01f) return false;
+					if (!onset.inTuplet && !onPart(onset.place, count)) return false;
 				}
 			}
 			return true;
 		};
 		int numParts = numerator;
 		while (numParts < 192 && !fits(numParts)) numParts += numerator;
+		// an onset at a part has the small circle of the part, and an onset inside a tuplet that isn't at one is where it falls between them
+		for (std::vector<Onset>& instOnsets : onsets) {
+			for (Onset& onset : instOnsets) {
+				float exact = (float)onset.place * (float)numParts / (float)length;
+				onset.onPart = (!onset.inTuplet || onPart(onset.place, numParts));
+				onset.part = (onset.onPart ? (float)((int)std::lround(exact) % numParts) : exact);
+			}
+		}
 		// the place of a part on the circle, from the top, clockwise
 		auto partPoint = [&](float part) {
 			float angle = ((part / (float)numParts) * 2.0f * (float)M_PI) - ((float)M_PI / 2.0f);
 			return std::make_pair(centerX + (radius * std::cos(angle)), centerY + (radius * std::sin(angle)));
 		};
-		auto partOf = [&](int place) { return (int)std::lround((float)place * (float)numParts / (float)length) % numParts; };
 		// the tempo above the circle of the first bar shown and of every bar whose tempo changes, as in the score
 		// with the tempo mark of the first instrument, left of the top of the circle
 		if (showTempo) {
@@ -1420,10 +1443,11 @@ void Views::drawPolygon()
 		cv().circle(centerX, centerY, radius);
 		// the polygon of every instrument, semi-transparent, with its outline in its color, or a line between two onsets
 		for (size_t row = 0; row < order.size(); row++) {
-			std::vector<int> parts;
+			std::vector<float> parts;
 			for (const Onset& onset : onsets[row]) {
-				int part = partOf(onset.place);
-				if (std::find(parts.begin(), parts.end(), part) == parts.end()) parts.push_back(part);
+				bool found = false;
+				for (float part : parts) if (std::fabs(part - onset.part) < 0.01f) found = true;
+				if (!found) parts.push_back(onset.part);
 			}
 			if (parts.size() < 2) continue;
 			Color color = atBrightness(session.sharedData.instruments[order[row]].getColor(), brightnessCoeff);
@@ -1431,8 +1455,8 @@ void Views::drawPolygon()
 				cv().setFill(true);
 				cv().setColor(rgba(color.r, color.g, color.b, 90));
 				cv().beginShape();
-				for (int part : parts) {
-					std::pair<float, float> point = partPoint((float)part);
+				for (float part : parts) {
+					std::pair<float, float> point = partPoint(part);
 					cv().vertex(point.first, point.second);
 				}
 				cv().endShape(true);
@@ -1440,8 +1464,8 @@ void Views::drawPolygon()
 			cv().setFill(false);
 			cv().setColor(color);
 			cv().beginShape();
-			for (int part : parts) {
-				std::pair<float, float> point = partPoint((float)part);
+			for (float part : parts) {
+				std::pair<float, float> point = partPoint(part);
 				cv().vertex(point.first, point.second);
 			}
 			cv().endShape(parts.size() > 2);
@@ -1452,18 +1476,22 @@ void Views::drawPolygon()
 		float dotRadius = std::min(radius * 0.07f, spacing * 0.4f);
 		int partsPerBeat = std::max(1, numParts / numerator);
 		// the instruments with an onset at every part, which fill its small circle in rings, from the outside in, one for every instrument
+		// and those with an onset inside a tuplet between the parts, by its place in the bar
 		std::vector<std::vector<std::pair<size_t, const Onset*>>> atPart(numParts);
+		std::map<int, std::vector<std::pair<size_t, const Onset*>>> betweenParts;
 		for (size_t row = 0; row < order.size(); row++) {
-			for (const Onset& onset : onsets[row]) atPart[partOf(onset.place)].push_back({row, &onset});
+			for (const Onset& onset : onsets[row]) {
+				if (onset.onPart) atPart[(int)onset.part].push_back({row, &onset});
+				else betweenParts[onset.place].push_back({row, &onset});
+			}
 		}
-		for (int part = 0; part < numParts; part++) {
-			std::pair<float, float> point = partPoint((float)part);
-			float dot = (part % partsPerBeat == 0 ? dotRadius * 1.25f : dotRadius);
+		// a small circle at a point of the circle, filled with the onsets at it
+		auto drawDot = [&](float part, float dot, const std::vector<std::pair<size_t, const Onset*>>& here) {
+			std::pair<float, float> point = partPoint(part);
 			// black inside, so that the polygons don't show through the small circles
 			cv().setFill(true);
 			cv().setColor(atBrightness(Colors::black, brightnessCoeff));
 			cv().circle(point.first, point.second, dot);
-			const auto& here = atPart[part];
 			for (size_t n = 0; n < here.size(); n++) {
 				size_t row = here[n].first;
 				const Onset& onset = *here[n].second;
@@ -1480,7 +1508,10 @@ void Views::drawPolygon()
 			cv().setFill(false);
 			cv().setColor(white);
 			cv().circle(point.first, point.second, dot);
-		}
+		};
+		for (int part = 0; part < numParts; part++) drawDot((float)part, (part % partsPerBeat == 0 ? dotRadius * 1.25f : dotRadius), atPart[part]);
+		// the onsets inside tuplets between the parts, with smaller circles
+		for (const auto& between : betweenParts) drawDot(between.second.front().second->part, dotRadius * 0.7f, between.second);
 		cv().setFill(true);
 		// while the sequencer plays, a red hand from the center of the circle of the bar that plays to where it plays
 		if (playingBar && playing() && session.sharedData.tempoMs.count(bar)) {

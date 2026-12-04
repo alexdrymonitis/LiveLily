@@ -68,10 +68,13 @@ vertical view, the bar that plays.
 
 The polygon view shows the rhythm of a bar as a circle,
 divided into equal parts, the fewest that every onset of
-the bar falls on, and at least one for every beat (e.g. 8
-for 8ths in 4/4, or 12 with triplets of 8ths), starting
-at the top, clockwise. A small circle marks every part,
-a little larger at the beats. Every instrument draws a
+the bar outside tuplets falls on, and at least one for
+every beat (e.g. 8 for 8ths in 4/4), starting at the top,
+clockwise. A small circle marks every part, a little
+larger at the beats. The notes of a tuplet don't divide
+the circle: they touch it where they fall, between the
+parts (e.g. at the thirds of a beat for a triplet of
+8ths), with smaller circles. Every instrument draws a
 semi-transparent polygon in its color, whose corners are
 the onsets of its notes (a line with two onsets), and the
 small circle of an onset is filled in the color of the
