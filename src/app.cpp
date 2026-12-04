@@ -713,14 +713,6 @@ void App::draw()
 		if (!viewsRecorded) drawViews();
 		else if (window.regionVisible(viewsBounds)) canvas.replay();
 	}
-	// draw the pane separator for panes that do touch the traceback printing area
-	for (std::map<int, Editor>::iterator it = editors.begin(); it != editors.end(); ++it) {
-		if ((paneSplitOrientation == 0 && numPanes.find(it->second.getPaneRow()+1) == numPanes.end()) || \
-				(paneSplitOrientation == 1 && it->second.getPaneCol() >= numPanes[it->second.getPaneRow()])) {
-			it->second.drawPaneSeparator();
-			paintVisible(it->second.takePaints());
-		}
-	}
 	// draw a horizontal line to separate the panes and score from the traceback area
 	canvas.setColor(atBrightness(foregroundColor, brightnessCoeff));
 	// at the bottom of the panes, or of the score when it is below them in horizontal view (where the bottom of the panes is
@@ -728,6 +720,15 @@ void App::draw()
 	WorkspaceHost::ScorePlacement placement = views.scorePlacement();
 	float separatorY = (placement.visible && placement.orientation == 1 && !placement.atStart ? workspace.belowTop : workspace.panesBottom());
 	canvas.line(0, separatorY, view.screenWidth, separatorY);
+	// draw the pane separator for panes that do touch the traceback printing area, after the line above, so that the letters
+	// of their status lines that go below their baseline (e.g. y) are drawn over it, and not cut by it
+	for (std::map<int, Editor>::iterator it = editors.begin(); it != editors.end(); ++it) {
+		if ((paneSplitOrientation == 0 && numPanes.find(it->second.getPaneRow()+1) == numPanes.end()) || \
+				(paneSplitOrientation == 1 && it->second.getPaneCol() >= numPanes[it->second.getPaneRow()])) {
+			it->second.drawPaneSeparator();
+			paintVisible(it->second.takePaints());
+		}
+	}
 	// the shell, or the messages of the lines, below the panes (see Workspace::fillBelowArea())
 	workspace.fillBelowArea();
 	paintBelowGrid();
