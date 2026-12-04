@@ -41,6 +41,32 @@ any other - is a rest, so x-- is a hit and two rests. The
 x - notation can't be used by instruments that are not
 rhythmic.
 
+An = holds the step before it for one more step, so a hit
+can be longer than one step. With 16ths, this line is four
+quarter notes:
+
+\inst1 x = = = x = = = x = = = x = = =
+
+and this one two quarter notes and two eighth notes, each
+followed by an eighth rest:
+
+\inst1 x = = = x = = = x = - - x = - -
+
+A hit whose length is not a single note value is written as
+tied notes (e.g. x = = = = is a quarter tied to a 16th).
+A hit and its = steps can be tied to the next hit with ~
+after the x or after its last =, e.g. x = =~ x, which can
+also tie the last hit of a bar to the first of the next.
+A line can't start with =, as there is no step to hold.
+
+The rests that follow each other are joined in every beat
+of the bar, as the meter and \beatat set the beats, so with
+16ths in 4/4, x - - - is a 16th and a dotted 8th rest. In
+x - x - - - - x, the first beat is a 16th, a 16th rest, a
+16th and a 16th rest, and the second a dotted 8th rest and
+a 16th, as a rest doesn't reach into the next beat. An =
+after a rest holds the rest, as another - does.
+
 To transpose the notes that appear on the score (for
 example for a clarinet or a saxophone), call:
 

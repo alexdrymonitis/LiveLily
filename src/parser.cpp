@@ -1204,7 +1204,11 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 	// and then the names defined in a session (instruments, bars and loops, functions, etc.)
 	CommandHandler handler = commandHandler(cmdInput.inputVec[0]);
 	if (handler != nullptr) return (this->*handler)(cmdInput, lineNum, numLines);
-	if (cmdInput.inputVec.size() >= 3 && cmdInput.inputVec[1].compare("=") == 0) return defineVariable(cmdInput, lineNum, numLines);
+	// (a melodic line of a rhythm staff can start with a hold, =, which is an error of its own, see translateSteps())
+	if (cmdInput.inputVec.size() >= 3 && cmdInput.inputVec[1].compare("=") == 0 &&
+			nameKind(cmdInput.inputVec[0].substr(0, cmdInput.inputVec[0].find('.'))) != NameKind::instrument) {
+		return defineVariable(cmdInput, lineNum, numLines);
+	}
 	// a name defined in a session goes to the dispatcher of its kind (see nameKind()), which returns a pair of whether it handled it and its output
 	std::string name = cmdInput.inputVec[0].substr(0, cmdInput.inputVec[0].find('.'));
 	std::pair<bool, CmdOutput> p = std::make_pair(false, CmdOutput());
@@ -4321,24 +4325,34 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 		sharedData.instruments[lastInstrumentIndex].barLines[barIndex] = forOSCPart;
 	}
 
-	// the x - notation of rhythm staffs (e.g. x - x x-x-), where every x is a hit and every - a rest, each one step of \score.seqres long
-	// is translated to durations (e.g. 16 r16 16 16 r16 16 r16 with 16ths), with what follows every x (e.g. x-> is 16->)
+	// the x - notation of rhythm staffs (e.g. x - x x-x-), where every x is a hit, every - a rest, and every = holds the step before it
+	// each one step of \score.seqres long, is translated to durations, with what follows every x (e.g. x-> is 16->)
+	// a hit with the steps that hold it is one note (e.g. x = = = is 4 with 16ths), and the rests are joined in every beat of the bar
+	// (e.g. x - - - is 16 r8.), see translateSteps()
 	// the bar keeps the notation as it is written (see barLines above), so that a copy of the bar in another rhythm staff is translated there
 	{
-		std::vector<std::string> translated;
+		bool hasSteps = false;
 		for (const std::string& token : tokens) {
-			std::vector<Step> steps = stepTokens(token);
-			if (steps.empty()) {
-				translated.push_back(token);
-				continue;
-			}
+			if (stepTokens(token).empty()) continue;
 			if (!sharedData.instruments.at(lastInstrumentIndex).isRhythm()) {
 				return std::make_pair(3, token + ": the x - notation is only for rhythm staffs (e.g. \\" + sharedData.instruments.at(lastInstrumentIndex).getName() + " rhythm)");
 			}
-			std::string stepDur = std::to_string(seqResolution);
-			for (const Step& step : steps) translated.push_back(step.hit ? stepDur + step.suffix : "r" + stepDur);
+			hasSteps = true;
 		}
-		tokens = translated;
+		if (hasSteps) {
+			// the beats of the bar, from its meter (4/4 until its \time is parsed) and its \beatat
+			auto numerator = sharedData.numerator.find(barIndex);
+			auto denominator = sharedData.denominator.find(barIndex);
+			auto beatAt = sharedData.beatAtValues.find(barIndex);
+			std::vector<int> beats = barBeats((numerator != sharedData.numerator.end() ? numerator->second : 4),
+					(denominator != sharedData.denominator.end() ? denominator->second : 4),
+					(beatAt != sharedData.beatAtValues.end() ? beatAt->second : std::vector<int>{1}));
+			std::pair<std::vector<StepNote>, std::string> translation = translateSteps(tokens, seqResolution, beats);
+			if (!translation.second.empty()) return std::make_pair(3, translation.second);
+			std::vector<std::string> translated;
+			for (const StepNote& note : translation.first) translated.push_back(note.text);
+			tokens = translated;
+		}
 	}
 	// \ottava and \tuplet stay in the melodic line as commands (e.g. \ottava 1 c'4 or \tuplet 3/2 { c8 d e })
 	// here they are taken out of the tokens, and stored with the notes they apply to

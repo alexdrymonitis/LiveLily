@@ -48,7 +48,10 @@ std::vector<EditorNoteSpan> Workspace::getActiveEditorNoteSpans(int paneNdx)
 		rests = activeEditorRests;
 	}
 	// a rest is a token that starts with r (e.g. r4 or r8.), as no note name starts with r, or a - of the x - notation of rhythm staffs
-	auto isRestToken = [](const std::string& text) { return !text.empty() && (text[0] == 'r' || text == "-"); };
+	// or a rest of the x - notation, its - and the = that hold it, with the spaces between them (e.g. - - - or - =, see translateSteps())
+	auto isRestToken = [](const std::string& text) {
+		return !text.empty() && (text[0] == 'r' || ((text[0] == '-' || text[0] == '=') && text.find_first_not_of("-= ") == std::string::npos));
+	};
 	for (auto& note : active) {
 		auto it = editorNoteSpans.find(std::make_pair(note.first, note.second.first));
 		if (it == editorNoteSpans.end() || note.second.second < 0 || note.second.second >= (int)it->second.size()) continue;
@@ -239,6 +242,30 @@ void Workspace::storeEditorNoteSpans(int lineNum, int instNdx, int barNdx, int n
 	};
 	int unknownPosition = -1; // where in result the notes of the unknown command go
 	int unknownToken = -1;
+	// the notes of the x - notation, translated as the parser translates them (see translateSteps()), by where in order they start
+	std::vector<std::vector<StepNote>> stepNotesAt(order.size());
+	{
+		std::vector<std::string> sequence;
+		bool anySteps = false;
+		for (size_t k = 0; k < order.size(); k++) {
+			sequence.push_back(melodic[order[k]].text);
+			if (!stepTokens(sequence.back()).empty()) anySteps = true;
+		}
+		if (anySteps) {
+			const SharedData& data = session.sharedData;
+			auto numerator = data.numerator.find(barNdx);
+			auto denominator = data.denominator.find(barNdx);
+			auto beatAt = data.beatAtValues.find(barNdx);
+			std::vector<int> beats = barBeats((numerator != data.numerator.end() ? numerator->second : 4),
+					(denominator != data.denominator.end() ? denominator->second : 4),
+					(beatAt != data.beatAtValues.end() ? beatAt->second : std::vector<int>{1}));
+			std::pair<std::vector<StepNote>, std::string> translation = translateSteps(sequence, session.seqResolution, beats);
+			if (!translation.second.empty()) return;
+			for (const StepNote& note : translation.first) {
+				if (!note.passthrough && !note.steps.empty()) stepNotesAt[note.steps.front().first].push_back(note);
+			}
+		}
+	}
 	for (size_t k = 0; k < order.size(); k++) {
 		const std::string& t = melodic[order[k]].text;
 		if (t == "{" || t == "}" || t == "|" || t == "[" || t == "]") continue;
@@ -250,17 +277,33 @@ void Workspace::storeEditorNoteSpans(int lineNum, int instNdx, int barNdx, int n
 			continue;
 		}
 		if (t.empty() || t[0] != '\\') {
-			// a note, a rest, or a chord, or the steps of the x - notation (e.g. x-x-), each with its own characters of the token
-			std::vector<Step> steps = stepTokens(t);
-			if (steps.size() > 1) {
-				for (const Step& step : steps) {
-					int start = melodic[order[k]].start + (int)step.start;
-					result.push_back({EditorNoteSpan{pane, lineId, start, (int)step.length, t.substr(step.start, step.length)}});
+			// the steps of the x - notation are the notes they are translated to (see translateSteps()), which start in this token
+			// each highlighted from its first step to its last, as one token, also over the spaces between them (e.g. x = = = is one note
+			// and - - - one rest), or step by step if its steps aren't in the order they are written (e.g. in a repetition)
+			if (!stepTokens(t).empty()) {
+				for (const StepNote& note : stepNotesAt[k]) {
+					std::vector<EditorNoteSpan> noteSpans;
+					bool inOrder = true;
+					for (const auto& place : note.steps) {
+						const PositionedToken& token = melodic[order[place.first]];
+						std::vector<Step> steps = stepTokens(token.text);
+						if (place.second >= steps.size()) return;
+						const Step& step = steps[place.second];
+						EditorNoteSpan span{pane, lineId, token.start + (int)step.start, (int)step.length, token.text.substr(step.start, step.length)};
+						if (!noteSpans.empty() && span.start < noteSpans.back().start + noteSpans.back().length) inOrder = false;
+						noteSpans.push_back(span);
+					}
+					if (inOrder && noteSpans.size() > 1) {
+						int start = noteSpans.front().start;
+						int length = noteSpans.back().start + noteSpans.back().length - start;
+						noteSpans = {EditorNoteSpan{pane, lineId, start, length, str.substr(start, length)}};
+					}
+					result.push_back(noteSpans);
 				}
+				continue;
 			}
-			else {
-				result.push_back(spansOf(order[k]));
-			}
+			// a note, a rest, or a chord
+			result.push_back(spansOf(order[k]));
 			continue;
 		}
 		// \transpose with bars only (and its number of semitones), e.g. \transpose {\1.\inst 12} or \transpose \1 2
