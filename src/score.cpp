@@ -536,6 +536,7 @@ void Notes::setNotes(int bar,
 		std::vector<int> dotNdxs,
 		std::vector<unsigned> dotsCntr,
 		std::vector<int> gliss,
+		std::vector<std::vector<int>> harmonics,
 		std::vector<std::vector<int>> articul,
 		std::vector<int> dyns,
 		std::vector<int> dynIdx,
@@ -564,6 +565,7 @@ void Notes::setNotes(int bar,
 	dotIndexes[bar] = std::move(dotNdxs);
 	dotsCounter[bar] = std::move(dotsCntr);
 	allGlissandi[bar] = std::move(gliss);
+	allHarmonics[bar] = std::move(harmonics);
 	allArticulations[bar] = std::move(articul);
 	dynamics[bar] = std::move(dyns);
 	dynamicsIndexes[bar] = std::move(dynIdx);
@@ -2602,7 +2604,11 @@ void Notes::drawNotes(int bar, int loopNdx, std::vector<int> *v, float xStartPnt
 					float x = xStartPnt + (allNoteCoordsX.at(bar).at(i).at(j) * xCoefLocal);
 					//if (allNoteShiftX.at(bar).at(i).at(j)) x += noteWidth;
 					float y = yStartPnt + allNoteHeadCoordsY.at(bar).at(i).at(j)+(noteHeight/8.0)-(staffDist/10.0) + yOffset;
-					notationFont->draw(notesSyms[noteIdx], x-(noteWidth/2.0), y);
+					// a harmonic has a diamond notehead, and the notes of an instrument with x noteheads have x noteheads
+					auto harmonics = allHarmonics.find(bar);
+					bool harmonic = (harmonics != allHarmonics.end() && i < harmonics->second.size() && j < harmonics->second[i].size() && harmonics->second[i][j] > 0);
+					const std::string& head = (harmonic ? diamondNoteheadSyms[noteIdx] : (xNoteheads ? xNoteheadSyms[noteIdx] : notesSyms[noteIdx]));
+					notationFont->draw(head, x-(noteWidth/2.0), y);
 					if (dotIndexes.at(bar).at(i) > 0) {
 						// the dot of a note on a line goes in the space above it, as a dot is never drawn on a line
 						// the heads are placed in half staff spaces from the top line, which is at 0, so a head on a line is an even number
@@ -2611,8 +2617,10 @@ void Notes::drawNotes(int bar, int loopNdx, std::vector<int> *v, float xStartPnt
 						if (halfSpaces % 2 == 0) {
 							y -= halfStaffDist;
 						}
+						// half a staff space past the right edge of the notehead, so that the dot (0.2 staff spaces wide on either side)
+						// is clearly apart from it, as engravers place it
 						for (unsigned j = 0; j < dotsCounter.at(bar).at(i); j++) {
-							cv().circle(x+(noteWidth/1.5), y, staffDist*0.2);
+							cv().circle(x+(noteWidth/2.0)+(staffDist*0.5), y, staffDist*0.2);
 							x += (staffDist * 0.5);
 						}
 					}

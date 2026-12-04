@@ -67,6 +67,31 @@ x - x - - - - x, the first beat is a 16th, a 16th rest, a
 a 16th, as a rest doesn't reach into the next beat. An =
 after a rest holds the rest, as another - does.
 
+To draw all the notes of an instrument with x noteheads
+(e.g. for a drum staff), call:
+
+\inst1.xnote on
+
+and \inst1.xnote off to draw them as before. If the
+instrument sends its part to LiveLily-part (with
+\inst1.sendto and the part's address and port), the part
+draws them too.
+
+A note is a harmonic, drawn with a diamond notehead, with
+\harmonic, or its short form \harm, after its duration,
+before or after a dynamic:
+
+\inst2 c''4\harm e''2\harmonic\mf <g' d''>4\harm
+
+After a chord, all its notes are harmonics, and inside a
+chord, only the note it follows, before the duration:
+
+\inst2 <g' d''>4\harm <d'' f''\harm>4
+
+where the first chord is all harmonics, and in the second
+only f'' is. A harmonic has a diamond notehead also with
+x noteheads on.
+
 To transpose the notes that appear on the score (for
 example for a clarinet or a saxophone), call:
 

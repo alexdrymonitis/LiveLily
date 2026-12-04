@@ -49,6 +49,7 @@ void ScoreView::setScoreNotes(Instrument& inst, int bar, int numerator, int deno
 			inst.scoreDotIndexes[bar],
 			inst.scoreDotsCounter[bar],
 			inst.scoreGlissandi[bar],
+			inst.scoreHarmonics[bar],
 			inst.articulations[bar],
 			inst.scoreDynamics[bar],
 			inst.scoreDynamicsIndexes[bar],

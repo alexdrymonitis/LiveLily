@@ -22,6 +22,8 @@ class InstrumentDisplay
 		virtual void setID(int id) = 0;
 		virtual void setGroup(int groupID) = 0;
 		virtual void setRhythm(bool isRhythm) = 0;
+		// x noteheads for all its notes (see \instname.xnote)
+		virtual void setXNoteheads(bool x) = 0;
 		// the note that plays, which is drawn in the color of the active notes
 		virtual void setActiveNote(int ndx) = 0;
 		virtual void setClef(int bar, int clefIdx) = 0;
@@ -236,6 +238,15 @@ class Instrument
 		std::map<int, std::vector<std::vector<int>>> scoreOctaves;
 		std::map<int, std::vector<int>> scoreOttavas;
 		std::map<int, std::vector<int>> scoreGlissandi;
+		// the notes (or chords) of every bar that are harmonics (see \harmonic), drawn with diamond noteheads
+		std::map<int, std::vector<std::vector<int>>> scoreHarmonics;
+		// whether its notes have x noteheads (see \instname.xnote)
+		bool xNoteheads = false;
+		void setXNoteheads(bool x)
+		{
+			xNoteheads = x;
+			if (display) display->setXNoteheads(x);
+		}
 		std::map<int, std::vector<std::vector<int>>> scoreArticulations;
 		std::map<int, std::vector<int>> scoreDynamics;
 		std::map<int, std::vector<int>> scoreDynamicsIndexes;

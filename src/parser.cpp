@@ -4458,6 +4458,31 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	std::vector<int> glissandiIndexes(tokens.size(), 0);
 	std::vector<uint64_t> glissDursMs(tokens.size(), 0);
 	std::vector<int> glissandiIndexesForScore(tokens.size(), 0);
+	// the notes that are harmonics (\harmonic or \harm), drawn with diamond noteheads, for every note of every chord
+	// in a chord, \harm after a note in the angle brackets is for that note only (e.g. f'' in <d'' f''\harm>4)
+	// and after the brackets, as after a note, for all its notes (e.g. <d'' f''>4\harm)
+	std::vector<std::vector<int>> harmonicIndexesForScore(tokens.size());
+	for (size_t t = 0; t < tokens.size(); t++) {
+		const std::string& token = tokens[t];
+		auto hasHarmonic = [](const std::string& str) { return str.find("\\harm") != std::string::npos; };
+		size_t numNotes = std::max((size_t)1, tokenizeChord(token).size());
+		std::vector<int> flags(numNotes, hasHarmonic(token) ? 1 : 0);
+		if (!token.empty() && token[0] == '<') {
+			// the closing bracket, which isn't a diminuendo (\>) or an accent (->)
+			size_t close = std::string::npos;
+			for (size_t c = 1; c < token.size(); c++) {
+				if (token[c] == '>' && token[c-1] != '\\' && token[c-1] != '-') { close = c; break; }
+			}
+			if (close != std::string::npos) {
+				std::vector<std::string> inside = tokenizeString(token.substr(1, close - 1), " ");
+				bool wholeChord = hasHarmonic(token.substr(close + 1));
+				if (inside.size() == numNotes) {
+					for (size_t n = 0; n < numNotes; n++) flags[n] = (wholeChord || hasHarmonic(inside[n])) ? 1 : 0;
+				}
+			}
+		}
+		harmonicIndexesForScore[t] = flags;
+	}
 	std::vector<int> midiGlissDurs(tokens.size(), 0);
 	std::vector<int> dynamicsRampStartForScore(tokens.size(), -1);
 	std::vector<int> dynamicsRampEndForScore(tokens.size(), -1);
@@ -4678,7 +4703,8 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 								return std::make_pair(3, "dynamic can't be included within a chord, only outside of it");
 							}
 							// if we have a cluster, then after the backslash we'll have a 'c', which is permitted
-							else if (subtokens.at(j).at(k+1) != 'c') {
+							// and so is a harmonic of a note of the chord (e.g. <d'' f''\harm>4, see harmonicIndexesForScore)
+							else if (subtokens.at(j).at(k+1) != 'c' && subtokens.at(j).compare(k+1, 4, "harm") != 0) {
 								return std::make_pair(3, char(subtokens.at(j).at(k)) + (std::string)" can't be included within a chord, only outside of it");
 							}
 						}
@@ -5206,6 +5232,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 				int dynamic = 0;
 				bool foundDynamicLocal = false;
 				bool foundGlissandoLocal = false;
+				bool foundHarmonicLocal = false;
 				if (index2 > (subtokens.back().size()-1)) {
 					return std::make_pair(3, "a backslash must be followed by a command");
 				}
@@ -5324,6 +5351,15 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 							foundGlissandoLocal = true;
 						}
 					}
+					else if (subtokens.back().at(index2+1) == char(104)) { // h for harmonic (e.g. c''4\harm), drawn with a diamond notehead
+						// which notes are harmonics is found above (see harmonicIndexesForScore), as in a chord it depends on where it is written
+						bool longName = (subtokens.back().substr(index2+1, 8).compare("harmonic") == 0);
+						if (longName || subtokens.back().substr(index2+1, 4).compare("harm") == 0) {
+							foundHarmonicLocal = true;
+							// past its name, so that what follows it (e.g. a dynamic, c''4\harm\f) is read after it
+							index2 += (longName ? 8 : 4) - 1;
+						}
+					}
 					else {
 					foundDynamicTest:
 						if (foundDynamicLocal) {
@@ -5357,7 +5393,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 						}
 						// if we haven't found a dynamic and the ramp vectors are empty
 						// it means that we have received some unknown character
-						else if (dynamicsRampCounter == 0 && !foundGlissandoLocal) {
+						else if (dynamicsRampCounter == 0 && !foundGlissandoLocal && !foundHarmonicLocal) {
 							return std::make_pair(3, tokens.at(i).at(index2+1) + (std::string)": unknown character");
 						}
 						break;
@@ -5759,6 +5795,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	sharedData.instruments.at(thisInstIndex).scoreOctaves[barIndex] = std::move(octavesForScore);
 	sharedData.instruments.at(thisInstIndex).scoreOttavas[barIndex] = std::move(ottavas);
 	sharedData.instruments.at(thisInstIndex).scoreGlissandi[barIndex] = std::move(glissandiIndexesForScore);
+	sharedData.instruments.at(thisInstIndex).scoreHarmonics[barIndex] = std::move(harmonicIndexesForScore);
 	//sharedData.instruments.at(thisInstIndex).scoreArticulations[barIndex] = std::move(articulationIndexes);
 	sharedData.instruments.at(thisInstIndex).scoreDynamics[barIndex] = std::move(dynamicsForScore);
 	sharedData.instruments.at(thisInstIndex).scoreDynamicsIndexes[barIndex] = std::move(dynamicsForScoreIndexes);
@@ -6230,6 +6267,20 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("\"stack\" takes the names of classes of Pyo, and the most notes it plays at once, e.g. sineloop lowpass 3"));
 					}
 					return std::make_pair(instrumentExists, stackPyo(lastInstrumentIndex, {commands.begin() + 2, commands.end()}));
+				}
+				else if (commands[1].compare("xnote") == 0) {
+					// x noteheads for all the notes of the instrument (e.g. for a drum staff), also in its part (LiveLily-part), if it has one
+					if (!hasDot) {
+						return std::make_pair(instrumentExists, genError("\"xnote\" is a method, must be concatenated to instrument name with a dot"));
+					}
+					if (commands.size() != 3 || (commands[2] != "on" && commands[2] != "off")) {
+						return std::make_pair(instrumentExists, genError("\"xnote\" takes one argument, \"on\" or \"off\""));
+					}
+					sharedData.instruments[lastInstrumentIndex].setXNoteheads(commands[2] == "on");
+					frontend->scoreMustUpdate();
+					if (sharedData.instruments[lastInstrumentIndex].sendToPart) {
+						return std::make_pair(instrumentExists, askPart(lastInstrumentIndex, "\\" + sharedData.instruments[lastInstrumentIndex].getName() + ".xnote " + commands[2]));
+					}
 				}
 				else if (commands[1].compare("brightness") == 0) {
 					// the brightness of the part of the instrument (LiveLily-part), as a percentage, as Ctrl+Alt+= and - set LiveLily's

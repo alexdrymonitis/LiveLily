@@ -110,6 +110,8 @@ class Notes
 		float getNoteHeight();
 		void setClef(int bar, int clefIdx);
 		void setOrientation(int orientation);
+		// x noteheads for all the notes of the instrument (see \instname.xnote), apart from harmonics, which have diamond noteheads
+		void setXNoteheads(bool x) { xNoteheads = x; }
 		void setAnimation(bool anim);
 		void setActiveNote(int note);
 		void setMute(bool muteState);
@@ -141,6 +143,7 @@ class Notes
 				std::vector<int> dotNdxs,
 				std::vector<unsigned> dotsCntr,
 				std::vector<int> gliss,
+				std::vector<std::vector<int>> harmonics,
 				std::vector<std::vector<int>>articul,
 				std::vector<int> dyns,
 				std::vector<int> dynIdx,
@@ -229,6 +232,8 @@ class Notes
 		std::map<int, std::vector<std::vector<int>>> allOctaves;
 		std::map<int, std::vector<int>> allOttavas;
 		std::map<int, std::vector<int>> allGlissandi;
+		// the notes of every bar that are harmonics, every note of every chord, drawn with diamond noteheads (1), or not (0)
+		std::map<int, std::vector<std::vector<int>>> allHarmonics;
 		std::map<int, std::vector<std::vector<int>>> allArticulations;
 		//std::map<int, std::vector<int>> slurBeginnings;
 		//std::map<int, std::vector<int>> slurEndings;
@@ -330,6 +335,10 @@ class Notes
 		std::shared_ptr<Font> textFont = noFont();
 		// whole note, half note (without stem), filled note, tail for upward stem, tail for downward stem
 		std::string notesSyms[5] = {Smufl::noteheadWhole, Smufl::noteheadHalf, Smufl::noteheadBlack, Smufl::flag8thUp, Smufl::flag8thDown};
+		// the noteheads of an instrument with x noteheads (see setXNoteheads()), and of harmonics (see \harmonic), whole, half, and black
+		std::string xNoteheadSyms[3] = {Smufl::noteheadXWhole, Smufl::noteheadXHalf, Smufl::noteheadXBlack};
+		std::string diamondNoteheadSyms[3] = {Smufl::noteheadDiamondWhole, Smufl::noteheadDiamondHalf, Smufl::noteheadDiamondBlack};
+		bool xNoteheads = false;
 		// double flat, 1.5 flat, flat, half flat, natural, half sharp, sharp, 1.5 sharp, double sharp
 		// with the quarter tones of Stein and Zimmermann
 		// index 9 is for a note whose accidental is not drawn, as an earlier note in the bar has the same accidental

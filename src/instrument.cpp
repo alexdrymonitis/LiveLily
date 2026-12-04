@@ -386,6 +386,7 @@ void Instrument::createEmptyMelody(int barIndex)
 	scoreNaturalSignsNotWritten[barIndex] = std::vector<std::vector<int>>(1, std::vector<int>(1, 0));
 	scoreOctaves[barIndex] = std::vector<std::vector<int>>(1, std::vector<int>(1, 0));
 	scoreGlissandi[barIndex] = std::vector<int>(1, 0);
+	scoreHarmonics[barIndex] = std::vector<std::vector<int>>(1, std::vector<int>(1, 0));
 	scoreArticulations[barIndex] = std::vector<std::vector<int>>(1, std::vector<int>(1, 0));
 	scoreDynamics[barIndex] = std::vector<int>(1, -1);
 	scoreDynamicsIndexes[barIndex] = std::vector<int>(1, -1);

@@ -15,6 +15,7 @@ class ScoreView : public InstrumentDisplay
 		void setID(int id) override { staff.setID(id); notesObj.setID(id); }
 		void setGroup(int groupID) override { staff.setGroup(groupID); }
 		void setRhythm(bool isRhythm) override { staff.setRhythm(isRhythm); notesObj.setRhythm(isRhythm); }
+		void setXNoteheads(bool x) override { notesObj.setXNoteheads(x); }
 		void setActiveNote(int ndx) override { notesObj.setActiveNote(ndx); }
 		void setClef(int bar, int clefIdx) override { staff.setClef(bar, clefIdx); notesObj.setClef(bar, clefIdx); }
 		void deleteBar(int bar) override { notesObj.deleteBar(bar); }

@@ -254,7 +254,7 @@ const std::vector<std::string>& Session::instrumentMethodNames()
 {
 	static const std::vector<std::string> names = {"accoffset", "ahead", "beatcolor", "brightness", "buffersize", "clicktrack", "cursor",
 		"fullscreen", "listaudiodev", "midichan", "midiport", "numbars", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
-		"setoutaudiodev", "size", "sndfont", "stack", "transpose", "update", "volume", "pan"};
+		"setoutaudiodev", "size", "sndfont", "stack", "transpose", "update", "volume", "pan", "xnote"};
 	return names;
 }
 
@@ -1153,6 +1153,7 @@ void Session::deleteLastBar()
 			it->second.scoreOctaves.erase(bar);
 			it->second.scoreOttavas.erase(bar);
 			it->second.scoreGlissandi.erase(bar);
+			it->second.scoreHarmonics.erase(bar);
 			it->second.scoreArticulations.erase(bar);
 			it->second.scoreDynamics.erase(bar);
 			it->second.scoreDynamicsIndexes.erase(bar);

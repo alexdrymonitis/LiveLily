@@ -45,6 +45,13 @@ inline const std::string timeSigCutCommon = glyph(0xE08B);
 inline const std::string noteheadWhole = glyph(0xE0A2);
 inline const std::string noteheadHalf = glyph(0xE0A3);
 inline const std::string noteheadBlack = glyph(0xE0A4);
+// x noteheads (see \instname.xnote), and diamond noteheads of harmonics (see \harmonic), whole, half, and black
+inline const std::string noteheadXWhole = glyph(0xE0A7);
+inline const std::string noteheadXHalf = glyph(0xE0A8);
+inline const std::string noteheadXBlack = glyph(0xE0A9);
+inline const std::string noteheadDiamondWhole = glyph(0xE0D8);
+inline const std::string noteheadDiamondHalf = glyph(0xE0D9);
+inline const std::string noteheadDiamondBlack = glyph(0xE0DB);
 inline const std::string flag8thUp = glyph(0xE240);
 inline const std::string flag8thDown = glyph(0xE241);
 // the flag of a note with a number of flags (1 for the 8th, 2 for the 16th, up to 8 for the 1024th), with its stem up or down
