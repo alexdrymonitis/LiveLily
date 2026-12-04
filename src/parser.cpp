@@ -24,6 +24,119 @@
 // thread_local, as bound functions are called from both the sequencer thread and the main thread
 static thread_local std::string currentBoundFunction;
 
+// transposes the notes of a token of a melodic line by a number of quarter tones (see \transpose and \instname.transpose)
+static std::string transposeNotesOfToken(const std::string& token, int quarterTonesArg)
+{
+	// the notes of chords and clusters too (e.g. <c e g>4 or \c<c' c''>4)
+	// a note is its letter, its accidentals (is, es, ih, eh, which can be combined, e.g. isih), and its octave marks (' and ,)
+	// its pitch is calculated in quarter tones, transposed, and spelled again, with sharps when transposing up and flats when transposing down
+	// the octave marks are absolute, so transposing a note across a c changes its octave marks
+	static const std::map<char, int> noteSemitones = {{'c', 0}, {'d', 2}, {'e', 4}, {'f', 5}, {'g', 7}, {'a', 9}, {'b', 11}};
+	static const std::map<int, char> naturalNotes = {{0, 'c'}, {2, 'd'}, {4, 'e'}, {5, 'f'}, {7, 'g'}, {9, 'a'}, {11, 'b'}};
+	bool up = quarterTonesArg > 0;
+	// spells a semitone from 0 to 11 as a natural note, or with a sharp or a flat
+	auto spellSemitone = [&](int semitone) {
+		auto it = naturalNotes.find(semitone);
+		if (it != naturalNotes.end()) return std::string(1, it->second);
+		if (up) return std::string(1, naturalNotes.at(semitone - 1)) + "is";
+		return std::string(1, naturalNotes.at(semitone + 1)) + "es";
+	};
+	// transposes the note that starts at index start of str, and returns the index after it
+	auto transposeNote = [&](std::string& str, size_t start) {
+		size_t ndx = start + 1;
+		int quarterTones = noteSemitones.at(str[start]) * 2;
+		while (ndx + 1 < str.size() && (str[ndx] == 'i' || str[ndx] == 'e') && (str[ndx+1] == 's' || str[ndx+1] == 'h')) {
+			int step = (str[ndx+1] == 's' ? 2 : 1);
+			quarterTones += (str[ndx] == 'i' ? step : -step);
+			ndx += 2;
+		}
+		while (ndx < str.size() && (str[ndx] == '\'' || str[ndx] == ',')) {
+			quarterTones += (str[ndx] == '\'' ? 24 : -24);
+			ndx++;
+		}
+		quarterTones += quarterTonesArg;
+		// floor division, so that notes below the octave without octave marks get commas
+		int octave = (quarterTones >= 0 ? quarterTones / 24 : -((-quarterTones + 23) / 24));
+		int pitchClass = quarterTones - (octave * 24);
+		std::string newNote;
+		if (pitchClass % 2 == 0) {
+			newNote = spellSemitone(pitchClass / 2);
+		}
+		// a quarter tone is spelled from a natural note next to it, so it needs one accidental (e.g. aih and not beseh)
+		// one of the two semitones next to a quarter tone is always a natural note
+		// the one below it is preferred when transposing up (with ih), and the one above it when transposing down (with eh)
+		else {
+			int below = (pitchClass - 1) / 2;
+			int above = (pitchClass + 1) / 2;
+			bool belowIsNatural = naturalNotes.find(below) != naturalNotes.end();
+			bool aboveIsNatural = (above == 12 || naturalNotes.find(above) != naturalNotes.end());
+			if (belowIsNatural && (up || !aboveIsNatural)) {
+				newNote = std::string(1, naturalNotes.at(below)) + "ih";
+			}
+			else {
+				if (above == 12) {
+					above = 0;
+					octave++;
+				}
+				newNote = std::string(1, naturalNotes.at(above)) + "eh";
+			}
+		}
+		for (int j = 0; j < std::abs(octave); j++) newNote += (octave > 0 ? '\'' : ',');
+		str.replace(start, ndx - start, newNote);
+		return start + newNote.size();
+	};
+	std::string s = token;
+	{
+		if (quarterTonesArg != 0 && !s.empty() && s[0] != '\\') {
+			// a note starts a token, or follows a space or a < inside a chord
+			// letters inside quotes are text, not notes
+			bool inQuotes = false;
+			size_t j = 0;
+			while (j < s.size()) {
+				if (s[j] == '"') inQuotes = !inQuotes;
+				bool noteStart = (j == 0 || s[j-1] == ' ' || s[j-1] == '<');
+				if (!inQuotes && noteStart && noteSemitones.find(s[j]) != noteSemitones.end()) {
+					j = transposeNote(s, j);
+				}
+				else {
+					j++;
+				}
+			}
+		}
+		// a cluster starts with \c
+		else if (quarterTonesArg != 0 && startsWith(s, "\\c<")) {
+			size_t j = 3;
+			bool inQuotes = false;
+			while (j < s.size()) {
+				if (s[j] == '"') inQuotes = !inQuotes;
+				bool noteStart = (s[j-1] == ' ' || s[j-1] == '<');
+				if (!inQuotes && noteStart && noteSemitones.find(s[j]) != noteSemitones.end()) {
+					j = transposeNote(s, j);
+				}
+				else {
+					j++;
+				}
+			}
+		}
+	}
+	return s;
+}
+
+// the letters of a string from a position (e.g. harm in c''4\harm\f, from after the backslash)
+static std::string letterWord(const std::string& str, size_t pos)
+{
+	size_t end = pos;
+	while (end < str.size() && std::isalpha((unsigned char)str[end])) end++;
+	return str.substr(pos, end - pos);
+}
+
+// whether the word at a position (after a backslash) is \harm or \harmonic, as a whole word (not \harmful)
+static bool isHarmonicWord(const std::string& str, size_t pos)
+{
+	std::string word = letterWord(str, pos);
+	return word == "harm" || word == "harmonic";
+}
+
 // a dynamic written as a token of its own (e.g. \f in \euclide {16 5 4 c' \f \p}), which is not a command
 static bool isDynamicToken(const std::string& token)
 {
@@ -1731,99 +1844,11 @@ CmdOutput Session::cmdTranspose(CmdInput& cmdInput, int lineNum, int numLines)
 	if (sharedData.instrumentIndexes.find(line[0]) != sharedData.instrumentIndexes.end()) {
 		line = {line.begin()+1, line.end()};
 	}
-	// now we run through the line and we transpose all notes, also the notes of chords and clusters (e.g. <c e g>4 or \c<c' c''>4)
-	// a note is its letter, its accidentals (is, es, ih, eh, which can be combined, e.g. isih), and its octave marks (' and ,)
-	// its pitch is calculated in quarter tones, transposed, and spelled again, with sharps when transposing up and flats when transposing down
-	// the octave marks are absolute, so transposing a note across a c changes its octave marks
-	static const std::map<char, int> noteSemitones = {{'c', 0}, {'d', 2}, {'e', 4}, {'f', 5}, {'g', 7}, {'a', 9}, {'b', 11}};
-	static const std::map<int, char> naturalNotes = {{0, 'c'}, {2, 'd'}, {4, 'e'}, {5, 'f'}, {7, 'g'}, {9, 'a'}, {11, 'b'}};
-	bool up = quarterTonesArg > 0;
-	// spells a semitone from 0 to 11 as a natural note, or with a sharp or a flat
-	auto spellSemitone = [&](int semitone) {
-		auto it = naturalNotes.find(semitone);
-		if (it != naturalNotes.end()) return std::string(1, it->second);
-		if (up) return std::string(1, naturalNotes.at(semitone - 1)) + "is";
-		return std::string(1, naturalNotes.at(semitone + 1)) + "es";
-	};
-	// transposes the note that starts at index start of str, and returns the index after it
-	auto transposeNote = [&](std::string& str, size_t start) {
-		size_t ndx = start + 1;
-		int quarterTones = noteSemitones.at(str[start]) * 2;
-		while (ndx + 1 < str.size() && (str[ndx] == 'i' || str[ndx] == 'e') && (str[ndx+1] == 's' || str[ndx+1] == 'h')) {
-			int step = (str[ndx+1] == 's' ? 2 : 1);
-			quarterTones += (str[ndx] == 'i' ? step : -step);
-			ndx += 2;
-		}
-		while (ndx < str.size() && (str[ndx] == '\'' || str[ndx] == ',')) {
-			quarterTones += (str[ndx] == '\'' ? 24 : -24);
-			ndx++;
-		}
-		quarterTones += quarterTonesArg;
-		// floor division, so that notes below the octave without octave marks get commas
-		int octave = (quarterTones >= 0 ? quarterTones / 24 : -((-quarterTones + 23) / 24));
-		int pitchClass = quarterTones - (octave * 24);
-		std::string newNote;
-		if (pitchClass % 2 == 0) {
-			newNote = spellSemitone(pitchClass / 2);
-		}
-		// a quarter tone is spelled from a natural note next to it, so it needs one accidental (e.g. aih and not beseh)
-		// one of the two semitones next to a quarter tone is always a natural note
-		// the one below it is preferred when transposing up (with ih), and the one above it when transposing down (with eh)
-		else {
-			int below = (pitchClass - 1) / 2;
-			int above = (pitchClass + 1) / 2;
-			bool belowIsNatural = naturalNotes.find(below) != naturalNotes.end();
-			bool aboveIsNatural = (above == 12 || naturalNotes.find(above) != naturalNotes.end());
-			if (belowIsNatural && (up || !aboveIsNatural)) {
-				newNote = std::string(1, naturalNotes.at(below)) + "ih";
-			}
-			else {
-				if (above == 12) {
-					above = 0;
-					octave++;
-				}
-				newNote = std::string(1, naturalNotes.at(above)) + "eh";
-			}
-		}
-		for (int j = 0; j < std::abs(octave); j++) newNote += (octave > 0 ? '\'' : ',');
-		str.replace(start, ndx - start, newNote);
-		return start + newNote.size();
-	};
+	// every note of the line, also the notes of chords and clusters (see transposeNotesOfToken())
 	std::vector<std::string> output;
 	for (size_t i = 0; i < line.size(); i++) {
-		std::string s = line[i];
-		if (quarterTonesArg != 0 && !s.empty() && s[0] != '\\' && !isFloat(s)) {
-			// a note starts a token, or follows a space or a < inside a chord
-			// letters inside quotes are text, not notes
-			bool inQuotes = false;
-			size_t j = 0;
-			while (j < s.size()) {
-				if (s[j] == '"') inQuotes = !inQuotes;
-				bool noteStart = (j == 0 || s[j-1] == ' ' || s[j-1] == '<');
-				if (!inQuotes && noteStart && noteSemitones.find(s[j]) != noteSemitones.end()) {
-					j = transposeNote(s, j);
-				}
-				else {
-					j++;
-				}
-			}
-		}
-		// a cluster starts with \c
-		else if (quarterTonesArg != 0 && startsWith(s, "\\c<")) {
-			size_t j = 3;
-			bool inQuotes = false;
-			while (j < s.size()) {
-				if (s[j] == '"') inQuotes = !inQuotes;
-				bool noteStart = (s[j-1] == ' ' || s[j-1] == '<');
-				if (!inQuotes && noteStart && noteSemitones.find(s[j]) != noteSemitones.end()) {
-					j = transposeNote(s, j);
-				}
-				else {
-					j++;
-				}
-			}
-		}
-		output.push_back(s);
+		if (isFloat(line[i])) output.push_back(line[i]);
+		else output.push_back(transposeNotesOfToken(line[i], quarterTonesArg));
 	}
 	if (isFloat(output.back())) output.pop_back();
 	cmdOutput.outputVec = output;
@@ -4403,6 +4428,13 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 		if (noteTokens.empty()) return std::make_pair(3, "no notes in the melodic line");
 	}
 	tokens = noteTokens;
+	// an instrument with a transposition (\instname.transpose, e.g. for a clarinet) shows its notes transposed in the score
+	// so its notes are transposed here, and its MIDI notes are transposed back when they are stored (see below), so they sound as written
+	// the line is stored as written (see barLines above), so a bar copied from it is transposed by the instrument that copies it
+	int transposition = (sharedData.instruments[lastInstrumentIndex].isRhythm() ? 0 : sharedData.instruments[lastInstrumentIndex].getTransposition());
+	if (transposition != 0) {
+		for (std::string& token : tokens) token = transposeNotesOfToken(token, transposition * 2);
+	}
 
 	// once the line has been parsed to expand commands and stored as a string we can move on and create the melodic line
 	// the following array is used to std::map the dynamic values
@@ -4464,7 +4496,12 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	std::vector<std::vector<int>> harmonicIndexesForScore(tokens.size());
 	for (size_t t = 0; t < tokens.size(); t++) {
 		const std::string& token = tokens[t];
-		auto hasHarmonic = [](const std::string& str) { return str.find("\\harm") != std::string::npos; };
+		auto hasHarmonic = [](const std::string& str) {
+			for (size_t c = str.find('\\'); c != std::string::npos; c = str.find('\\', c + 1)) {
+				if (isHarmonicWord(str, c + 1)) return true;
+			}
+			return false;
+		};
 		size_t numNotes = std::max((size_t)1, tokenizeChord(token).size());
 		std::vector<int> flags(numNotes, hasHarmonic(token) ? 1 : 0);
 		if (!token.empty() && token[0] == '<') {
@@ -4704,8 +4741,12 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 							}
 							// if we have a cluster, then after the backslash we'll have a 'c', which is permitted
 							// and so is a harmonic of a note of the chord (e.g. <d'' f''\harm>4, see harmonicIndexesForScore)
-							else if (subtokens.at(j).at(k+1) != 'c' && subtokens.at(j).compare(k+1, 4, "harm") != 0) {
-								return std::make_pair(3, char(subtokens.at(j).at(k)) + (std::string)" can't be included within a chord, only outside of it");
+							else if (subtokens.at(j).at(k+1) != 'c' && !isHarmonicWord(subtokens.at(j), k+1)) {
+								std::string word = letterWord(subtokens.at(j), k+1);
+								if (word.compare(0, 4, "harm") == 0) {
+									return std::make_pair(3, "\\" + word + ": unknown command, did you mean \\harm or \\harmonic?");
+								}
+								return std::make_pair(3, "\\" + word + " can't be included within a chord, only outside of it");
 							}
 						}
 						else {
@@ -5353,12 +5394,14 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 					}
 					else if (subtokens.back().at(index2+1) == char(104)) { // h for harmonic (e.g. c''4\harm), drawn with a diamond notehead
 						// which notes are harmonics is found above (see harmonicIndexesForScore), as in a chord it depends on where it is written
-						bool longName = (subtokens.back().substr(index2+1, 8).compare("harmonic") == 0);
-						if (longName || subtokens.back().substr(index2+1, 4).compare("harm") == 0) {
-							foundHarmonicLocal = true;
-							// past its name, so that what follows it (e.g. a dynamic, c''4\harm\f) is read after it
-							index2 += (longName ? 8 : 4) - 1;
+						// the whole word, so that a word that only starts with it (e.g. \harmful) is an error
+						std::string word = letterWord(subtokens.back(), index2+1);
+						if (!isHarmonicWord(subtokens.back(), index2+1)) {
+							return std::make_pair(3, "\\" + word + ": unknown command, did you mean \\harm or \\harmonic?");
 						}
+						foundHarmonicLocal = true;
+						// past its name, so that what follows it (e.g. a dynamic, c''4\harm\f) is read after it
+						index2 += word.size() - 1;
 					}
 					else {
 					foundDynamicTest:
@@ -5764,6 +5807,11 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 		return std::make_pair(3, "instrument does not exist");
 	}
 	int thisInstIndex = it->second;
+	// the notes sound as written, with a transposition that only the score shows (see above)
+	if (transposition != 0) {
+		for (std::vector<float>& chord : notesData) for (float& note : chord) if (note >= 0) note -= (float)transposition;
+		for (std::vector<int>& chord : midiNotesData) for (int& note : chord) if (note >= 0) note -= transposition;
+	}
 	sharedData.instruments.at(thisInstIndex).notes[barIndex] = std::move(notesData);
 	sharedData.instruments.at(thisInstIndex).midiNotes[barIndex] = std::move(midiNotesData);
 	sharedData.instruments.at(thisInstIndex).durs[barIndex] = std::move(dursData);
@@ -6060,8 +6108,16 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					if (transposition < -11 || transposition > 11) {
 						return std::make_pair(instrumentExists, genError("argument to \"transpose\" command must be between -11 and 11"));
 					}
+					// for the bars defined after it, which the score shows transposed, and which sound as written (see parseMelodicLine())
+					// also in the part of the instrument (LiveLily-part), if it has one, which parses the bars itself
+					int prevTransposition = sharedData.instruments[lastInstrumentIndex].getTransposition();
 					sharedData.instruments[lastInstrumentIndex].setTransposition(transposition);
-					if (transposition == 0) {
+					if (sharedData.instruments[lastInstrumentIndex].sendToPart) {
+						CmdOutput partOutput = askPart(lastInstrumentIndex, "\\" + sharedData.instruments[lastInstrumentIndex].getName() + ".transpose " + commands[2]);
+						if (partOutput.errorCode == 3) return std::make_pair(instrumentExists, partOutput);
+					}
+					// 0 takes an earlier transposition back
+					if (transposition == 0 && prevTransposition == 0) {
 						return std::make_pair(instrumentExists, genWarning("0 \"transpose\" has no effect"));
 					}
 				}

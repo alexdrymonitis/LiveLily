@@ -98,7 +98,10 @@ example for a clarinet or a saxophone), call:
 \inst2.transpose -3
 
 The number defines how many semitones the notes on the
-score will be transposed.
+score will be transposed, from -11 to 11 (with -3, a c''
+is shown as an a'). The notes still sound as written.
+It applies to the bars defined after it, and 0 takes it
+back.
 
 If you want to send the instrument's notes via OSC but
 as MIDI notes, call:
