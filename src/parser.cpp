@@ -4539,13 +4539,6 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	// a duration without a note (e.g. 4 in c'4~ 4) repeats the previous note, with its octave and accidental (see below, after the octaves)
 	std::vector<bool> repeatsPrevNote(tokens.size(), false);
 	std::vector<bool> isRest(tokens.size(), false); // needed to store durations of rests for rhythm instruments
-	size_t transposedVecSize = 0;
-	for (i = 0; i < tokens.size(); i++) {
-		std::vector<std::string> subtokens = tokenizeChord(tokens[i]);
-		transposedVecSize += subtokens.size();
-	}
-	std::vector<int> transposedOctaves(transposedVecSize, 0);
-	std::vector<int> transposedAccidentals(transposedVecSize, 0);
 	// variable to determine which character we start looking at
 	// useful in case we start a bar with a chord
 	std::vector<unsigned> firstChar(tokens.size(), 0);
@@ -4556,7 +4549,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	bool isLastNoteTied = false;
 	bool dynAtFirstNote = false;
 	// a counter for the number of notes in each chord
-	unsigned index1 = 0, index2 = 0; // variables to index various data
+	unsigned index2 = 0; // a variable to index various data
 	// create an unpopullated vector of vector of pairs of the notes as MIDI and natural scale
 	// after all vectors with known size and all single variables have been created
 	std::vector<std::vector<std::pair<int, int>>> notePairs;
@@ -4568,8 +4561,6 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 		// further tokenize the token to detect chords
 		std::vector<std::string> subtokens = tokenizeChord(tokens.at(i));
 		foundNotes.at(i) = false;
-		transposedOctaves.at(index1) = 0;
-		transposedAccidentals.at(index1) = 0;
 		// the first element of each token is the note
 		// so we first check for it in a separate loop
 		// and then we check for the rest of the stuff
@@ -4595,26 +4586,6 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 							midiNote = 59;
 							naturalScaleNote = 6;
 						}
-						//else if (sharedData.instruments.at(lastInstrumentIndex).getTransposition() != 0) {
-						//	int transposedMidiNote = midiNotes[k] + sharedData.instruments.at(lastInstrumentIndex).getTransposition();
-						//	// testing against the midiNote it is easier to determine whether we need to add an accidental
-						//	if (transposedMidiNote < 0) {
-						//		transposedMidiNote = 12 + midiNotes[k] + sharedData.instruments.at(lastInstrumentIndex).getTransposition();
-						//	}
-						//	else if (transposedMidiNote > 11) {
-						//		transposedMidiNote %= 12;
-						//	}
-						//	if (midiNotes[k] < 4) {
-						//		transposedOctaves.at(index1) -= 1;
-						//	}
-						//	if (transposedMidiNote > 4 && (transposedMidiNote % 2) == 0) {
-						//		transposedAccidentals.at(index1) = 2;
-						//	}
-						//	else if (transposedMidiNote <= 4 && (transposedMidiNote % 2) == 1) {
-						//		transposedAccidentals.at(index1) = 2;
-						//	}
-						//	naturalScaleNote = distance(midiNotes, find(begin(midiNotes), end(midiNotes), (transposedMidiNote-(transposedAccidentals.at(index1)/2))));
-						//}
 					}
 					else {
 						// the last element of the noteChars array is the rest
@@ -4712,7 +4683,6 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 				}
 			}
 		}
-		index1++;
 	}
 
 	// now run through the entire subtoken to check if we have a character that is forbidden inside a chord
@@ -4766,8 +4736,8 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 		}
 	}
 
-	// reset the indexes
-	index1 = index2 = 0;
+	// reset the index
+	index2 = 0;
 
 	// now we have enough information to allocate memory for the rest of the vectors
 	// but we do it one by one, to allocate the required memory only
@@ -4826,7 +4796,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 			naturalSignsNotWrittenForScore.back().push_back(0);
 		}
 	}
-	int transposedIndex = 0;
+	// the octaves for the score start at 0, and are set further down
 	std::vector<std::vector<int>> octavesForScore;
 	for (i = 0; i < midiNotesData.size(); i++) {
 		if (sharedData.instruments.at(lastInstrumentIndex).isRhythm()) {
@@ -4834,11 +4804,11 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 			octavesForScore.push_back(std::move(aVector));
 		}
 		else {
-			std::vector<int> aVector(1, transposedOctaves[transposedIndex++]);
+			std::vector<int> aVector(1, 0);
 			octavesForScore.push_back(std::move(aVector));
 		}
 		for (j = 1; j < midiNotesData.at(i).size(); j++) {
-			octavesForScore.back().push_back(transposedOctaves[transposedIndex++]);
+			octavesForScore.back().push_back(0);
 		}
 	}
 
@@ -5156,15 +5126,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 			else {
 				accidentalsForScore.at(i).at(j) = singleOctaveNotesAccidentals[key] = -1;
 			}
-			// add the accidentals based on transposition (if set)
-			if (accidentalsForScore.at(i).at(j) == -1) {
-				// if we have no accidental, add the transposition to the natural sign indexes with 4
-				accidentalsForScore.at(i).at(j) = 4 + transposedAccidentals.at(i);
-			}
-			else {
-				accidentalsForScore.at(i).at(j) += transposedAccidentals.at(i);
-			}
-			// if the transposed accidental results in natural, assign -1 instead of 4 so as to not display the natural sign
+			// a natural (4) is -1 here, so as to not display the natural sign
 			// if the natural sign is needed to be displayed, this will be taken care of at the end of the last loop
 			// that iterates through the tokens of the string we parse in this function
 			if (accidentalsForScore.at(i).at(j) == 4) {

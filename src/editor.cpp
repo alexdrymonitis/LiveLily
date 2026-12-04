@@ -787,7 +787,7 @@ void Editor::drawText()
 					GridRect rect;
 					rect.row = row;
 					rect.col = col;
-					rect.color = Colors::magenta;
+					rect.color = Colors::dodgerBlue;
 					rect.snap = true;
 					textGrid.backgrounds.push_back(rect);
 				}
@@ -891,6 +891,26 @@ void Editor::drawText()
 				if (thisLang == 0 && startsWith(*it, "\\")) tokenizeDigits2 = false;
 				if (tokenizeDigits1 && tokenizeDigits2) {
 					subtokens = tokenizeString(*it, "0123456789", true);
+					// the marks of a note are separated at their backslash, so that they are colored (e.g. \harm and \f in c''4\harm\f)
+					// a mark is the backslash with its letters, or with <, > or ! (e.g. \< in c4\<), and what follows it is separated too (e.g. > in f''\harm>4)
+					std::vector<std::string> marks;
+					for (const std::string& subtoken : subtokens) {
+						size_t start = 0;
+						while (start < subtoken.size()) {
+							size_t slash = subtoken.find('\\', start);
+							if (slash == std::string::npos) {
+								marks.push_back(subtoken.substr(start));
+								break;
+							}
+							if (slash > start) marks.push_back(subtoken.substr(start, slash - start));
+							size_t end = slash + 1;
+							while (end < subtoken.size() && isalpha((unsigned char)subtoken[end])) end++;
+							if (end == slash + 1 && end < subtoken.size() && (subtoken[end] == '<' || subtoken[end] == '>' || subtoken[end] == '!')) end++;
+							marks.push_back(subtoken.substr(slash, end - slash));
+							start = end;
+						}
+					}
+					subtokens = std::move(marks);
 				}
 				else {
 					subtokens.push_back(*it);

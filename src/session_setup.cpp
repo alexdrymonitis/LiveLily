@@ -119,7 +119,8 @@ void Session::setup(Color foreground)
 	   command execution ----- cyan
 	   errors ---------------- red
 	   warnings -------------- orange
-	   brackets pairing ------ magenta
+	   note marks ------------ springGreen (dynamics, hairpins, glissandi, and harmonics in melodic lines, e.g. \f, \<, \gliss, \harm)
+	   brackets pairing ------ dodgerBlue
 	   comments -------------- gray
 	   digits ---------------- gold
 	   text highlight box ---- goldenRod
@@ -132,10 +133,11 @@ void Session::setup(Color foreground)
 	// the commands of LiveLily, from the table of commands (see commandTable() in parser.cpp)
 	// so that a command added there is colored, autocompleted, and reserved as a name (see reservedNames below)
 	for (const auto& command : commandTable()) commandsMap[livelily][command.first[1]][command.first] = Colors::fuchsia;
-	commandsMap[livelily]['j'][""] = foreground;
-	commandsMap[livelily]['q'][""] = foreground;
-	commandsMap[livelily]['x'][""] = foreground;
-	commandsMap[livelily]['z'][""] = foreground;
+	// the marks of the notes of melodic lines, after a note (e.g. c''4\f\<, d''\gliss, or e''\harm), which the editor separates at their backslash
+	// they are not reserved names (see below), as they are not commands, so a bar can still be called e.g. gliss
+	const std::set<std::string> noteMarks = {"\\ppp", "\\pp", "\\p", "\\mp", "\\mf", "\\f", "\\ff", "\\fff", "\\<", "\\>", "\\!",
+			"\\gliss", "\\glissando", "\\harm", "\\harmonic"};
+	for (const std::string& mark : noteMarks) commandsMap[livelily][mark[1]][mark] = Colors::springGreen;
 
 	// methods
 	commandsMap[livelily]['a']["accoffset"] = Colors::violet;
@@ -402,37 +404,10 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['y']["yellow"] = Colors::skyBlue;
 	commandsMap[livelily]['y']["yellowGreen"] = Colors::skyBlue;
 
-	// dummy upper case letters (the LiveLily language doesn't have keywords with upper case letters)
-	commandsMap[livelily]['A'][""] = foreground;
-	commandsMap[livelily]['B'][""] = foreground;
-	commandsMap[livelily]['C'][""] = foreground;
-	commandsMap[livelily]['D'][""] = foreground;
-	commandsMap[livelily]['E'][""] = foreground;
-	commandsMap[livelily]['F'][""] = foreground;
-	commandsMap[livelily]['G'][""] = foreground;
-	commandsMap[livelily]['H'][""] = foreground;
-	commandsMap[livelily]['I'][""] = foreground;
-	commandsMap[livelily]['J'][""] = foreground;
-	commandsMap[livelily]['K'][""] = foreground;
-	commandsMap[livelily]['L'][""] = foreground;
-	commandsMap[livelily]['M'][""] = foreground;
-	commandsMap[livelily]['N'][""] = foreground;
-	commandsMap[livelily]['O'][""] = foreground;
-	commandsMap[livelily]['P'][""] = foreground;
-	commandsMap[livelily]['Q'][""] = foreground;
-	commandsMap[livelily]['R'][""] = foreground;
-	commandsMap[livelily]['S'][""] = foreground;
-	commandsMap[livelily]['T'][""] = foreground;
-	commandsMap[livelily]['U'][""] = foreground;
-	commandsMap[livelily]['V'][""] = foreground;
-	commandsMap[livelily]['W'][""] = foreground;
-	commandsMap[livelily]['X'][""] = foreground;
-	commandsMap[livelily]['Y'][""] = foreground;
-	commandsMap[livelily]['Z'][""] = foreground;
 	// the commands of LiveLily are reserved names (see isReservedName()), which are stored before any name is defined
 	for (const auto& byChar : commandsMap[livelily]) {
 		for (const auto& cmd : byChar.second) {
-			if (cmd.first.size() > 1 && cmd.first[0] == '\\') reservedNames.insert(cmd.first);
+			if (cmd.first.size() > 1 && cmd.first[0] == '\\' && noteMarks.count(cmd.first) == 0) reservedNames.insert(cmd.first);
 		}
 	}
 
@@ -443,7 +418,8 @@ void Session::setup(Color foreground)
 	   command execution ----- cyan
 	   errors ---------------- red
 	   warnings -------------- orange
-	   brackets pairing ------ magenta
+	   note marks ------------ springGreen (dynamics, hairpins, glissandi, and harmonics in melodic lines, e.g. \f, \<, \gliss, \harm)
+	   brackets pairing ------ dodgerBlue
 	   comments -------------- gray
 	   digits ---------------- gold
 	   text highlight box ---- goldenRod
