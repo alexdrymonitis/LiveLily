@@ -26,7 +26,10 @@ class JuceFont : public Font, public std::enable_shared_from_this<JuceFont>
 			}
 			juce::Graphics* g = canvas.graphics();
 			if (g == nullptr) return;
-			shaped(text).glyphs.draw(*g, juce::AffineTransform::translation(x, y));
+			// at a whole pixel: JUCE rasterises glyphs at a fractional place differently depending on where the paint starts
+			// and a frame is painted by regions (see App::changedRegions()), so text at a fractional place would change from frame
+			// to frame (it shook while the score played, as the score and the window took turns being painted)
+			shaped(text).glyphs.draw(*g, juce::AffineTransform::translation(std::round(x), std::round(y)));
 		}
 		// by the advances of the glyphs, each rounded to a whole pixel, as openFrameworks measured them
 		float width(const std::string& text) override
@@ -159,6 +162,10 @@ void JuceCanvas::circle(float x, float y, float radius)
 {
 	if (recording) { record({Command::Kind::circle, {x, y, radius}}); return; }
 	if (!g) return;
+	// centered on a whole pixel, as text is drawn at one (see JuceFont::draw()), so that a small circle (e.g. a dot of a note)
+	// is the same in every paint
+	x = std::round(x);
+	y = std::round(y);
 	if (fill) g->fillEllipse(x - radius, y - radius, radius * 2, radius * 2);
 	else g->drawEllipse(x - radius, y - radius, radius * 2, radius * 2, lineWidthNow);
 }
