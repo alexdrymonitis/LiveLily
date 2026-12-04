@@ -287,7 +287,8 @@ class SampPlayer:
 		self.snd_tab = SndTable(path, chnl=0)
 		self.dur = self.snd_tab.getDur()
 		self.trig = Trig()
-		self.trigenv = TrigEnv(self.trig, self.snd_tab, self.dur)
+		# silent until a note sets its amplitude (see setAmp()), as the Trig fires once when the stack starts its objects
+		self.trigenv = TrigEnv(self.trig, self.snd_tab, self.dur, mul=0)
 		# the output is returned, and played with .out() on the object, like the other classes
 		# (an attribute called out would replace the out() method of the object), and goes to the Mixer of the stacks
 		self.output = Sig(self.trigenv)
