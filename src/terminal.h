@@ -2,10 +2,10 @@
 #define TERMINAL_H
 
 // a terminal in a pane (:vert term, :horz term): the shell of the user in a pseudo-terminal, with its screen kept by libvterm
+// (forkpty() on Linux and macOS, with $SHELL, and ConPTY on Windows 10 1809 or later, with %COMSPEC%)
 // the shell is a process of its own, so what runs in it (e.g. a Python script that doesn't end) doesn't hold up LiveLily
 // a thread waits for what the shell writes and keeps it, and the main thread gives it to libvterm in every frame (see update())
 // so libvterm is used by the main thread only; the pane draws the screen into its grid of cells (see fill())
-// on Linux and macOS (a pseudo-terminal of forkpty()), and on Windows not yet (start() says so)
 
 #include "cellgrid.h"
 #include "color.h"
@@ -25,7 +25,7 @@ class Terminal
 		Terminal(const Terminal&) = delete;
 		Terminal& operator=(const Terminal&) = delete;
 
-		// starts the shell of the user ($SHELL, or /bin/sh) in the working directory of LiveLily, with a screen of rows and columns
+		// starts the shell of the user in the working directory of LiveLily, with a screen of rows and columns
 		// returns false with an error message if it can't
 		bool start(int rows, int cols, std::string& error);
 		// the size of the pane changed, so the screen and the pseudo-terminal get the new size (the shell is told with SIGWINCH)
@@ -51,8 +51,13 @@ class Terminal
 		void fill(CellGrid& grid, Color foreground, Color background, bool takingKeys);
 
 	private:
-		// the thread that waits for what the shell writes (see start())
+		// what is done differently on every system: starting the shell in a pseudo-terminal, waiting for what it writes (on a thread)
+		// whether it has ended, giving the pseudo-terminal a new size, and ending it
+		bool startProcess(std::string& error);
 		void readLoop();
+		bool processEnded();
+		void resizeProcess();
+		void stopProcess();
 		// libvterm's callbacks: what it answers the shell (e.g. the position of the cursor), and the properties the shell sets
 		friend struct TerminalCallbacks;
 
@@ -60,14 +65,22 @@ class Terminal
 		VTermScreen* screen = nullptr;
 		int rows = 0;
 		int cols = 0;
-		// the pseudo-terminal and the process of the shell
+		// the pseudo-terminal and the process of the shell: on Linux and macOS, the descriptor of the master side and the process id
+		// and on Windows, the handles of the pseudo-console, of the pipes to and from it, and of the process
 		int masterFd = -1;
 		int childPid = -1;
+		void* pseudoConsole = nullptr;
+		void* inputWrite = nullptr;
+		void* outputRead = nullptr;
+		void* process = nullptr;
+		unsigned long processId = 0;
 		std::string shellName;
 		std::string termTitle;
 		bool cursorVisible = true;
 		std::atomic<bool> exited{false};
 		std::atomic<bool> stopReading{false};
+		// set by the thread that waits for the shell when it ends
+		std::atomic<bool> readerDone{false};
 		std::thread reader;
 		// what the shell wrote, kept by the reader thread until update() takes it
 		std::mutex pendingMutex;

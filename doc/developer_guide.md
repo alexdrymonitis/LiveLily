@@ -248,11 +248,14 @@ their lines, handles the keys (`workspace_keys.cpp`), the area below the panes w
 
 A pane can be a terminal (`:vert term`, `:horz term`): its `Editor` holds a `Terminal` (`terminal.*`), and draws the
 terminal's screen into its text grid instead of its lines, so it is laid out, covered by the score, and moved between like
-any pane. The `Terminal` starts the user's shell in a pseudo-terminal (`forkpty()`), as a process of its own; a thread
+any pane. The `Terminal` starts the user's shell in a pseudo-terminal, as a process of its own (`forkpty()` with `$SHELL` on Linux and
+macOS, and ConPTY with `%COMSPEC%` on Windows 10 1809 or later, looked up when it is needed, so that LiveLily still runs on
+older versions); a thread
 waits for what the shell writes, and the main thread gives it to libvterm in every frame (`Workspace::updateTerminals()`,
 which also closes the panes whose shells have ended), so libvterm is only used on the main thread. While the terminal takes
 the keys, `Workspace::terminalKey()` sends them to it, apart from Alt with a digit and Ctrl+\ Ctrl+N. libvterm is fetched
-and compiled by `CMakeLists.txt` on Linux and macOS; on Windows the terminal can't start yet (no ConPTY layer).
+and compiled by `CMakeLists.txt`. On Windows, the pipe from the pseudo-console stays open after the shell ends, so the end of
+the shell is found from its process (`processEnded()`), and closing a pane cancels the read the thread may still wait in.
 
 The colors of the code come from `Session::commandsMap` (a color for every word of each language, built in
 `session_setup.cpp`), and `Session::methodsMap` for words that are methods only right after a dot (the stages of
