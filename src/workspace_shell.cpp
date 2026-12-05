@@ -572,6 +572,42 @@ void Workspace::executeShellCommand()
 			arg = normalized;
 		}
 	}
+	// the words of the command, for the commands of terminal panes
+	std::vector<std::string> words;
+	{
+		std::string command = shellStr;
+		command.erase(std::remove(command.begin(), command.end(), '\n'), command.end());
+		for (const std::string& word : session.tokenizeString(command, " ")) if (!word.empty()) words.push_back(word);
+	}
+	// :vert term opens a terminal pane side by side with the active one, and :horz term one below it (see terminal.h)
+	if (!words.empty() && (words[0] == ":vert" || words[0] == ":horz")) {
+		if (words.size() != 2 || words[1] != "term") {
+			shellStr = "only :vert term and :horz term are commands";
+			shellStrColor = Colors::red;
+			numShellLines = 1;
+			return;
+		}
+		shellStr.clear();
+		numShellLines = 0;
+		editors[session.whichPane].setTypingShell(false);
+		editors[session.whichPane].setShowingShell(false);
+		std::string error;
+		if (!openTerminal(words[0] == ":vert", error)) {
+			shellStr = error;
+			shellStrColor = Colors::red;
+			numShellLines = 1;
+			editors[session.whichPane].setShowingShell(true);
+		}
+		return;
+	}
+	// a terminal pane has no file and no text of its own
+	if (editors[session.whichPane].isTerminal() && !words.empty() &&
+			(words[0] == ":save" || words[0] == ":w" || words[0] == ":wq" || words[0] == ":x" || words[0] == ":load" || words[0] == ":set")) {
+		shellStr = words[0] + " doesn't apply to a terminal pane";
+		shellStrColor = Colors::red;
+		numShellLines = 1;
+		return;
+	}
 	// then check which command we're calling
 	if (shellStr == ":save" || startsWith(shellStr, ":save ")) {
 		if (shellStr.compare(":save") == 0) {

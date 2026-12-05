@@ -6,6 +6,7 @@
 #include <utility> // to add pair and make_pair
 #include <filesystem>
 #include "editor.h"
+#include "terminal.h"
 
 // the app that holds the editors (see editor_host.h), which it sets when it starts
 EditorHost* Editor::host = nullptr;
@@ -608,6 +609,10 @@ int Editor::getNumDigitsOfLineCount()
 //--------------------------------------------------------------
 void Editor::drawText()
 {
+	if (terminal) {
+		drawTerminal();
+		return;
+	}
 	updateModeSelection();
 	static int prevCursorPos = 0;
 	static char stringChar = '"'; // to be able to identify strings in Python with either single of double quotes
@@ -1220,6 +1225,48 @@ void Editor::drawText()
 }
 
 //--------------------------------------------------------------
+bool Editor::startTerminal(std::string& error)
+{
+	// as many rows as the pane has lines, and as many columns as fit its width with half a character on each side
+	int termRows = std::max(1, maxNumLines);
+	int termCols = std::max(1, (int)((frameWidth - oneCharacterWidth) / std::max(1, oneCharacterWidth)));
+	terminal = std::make_shared<Terminal>();
+	if (!terminal->start(termRows, termCols, error)) {
+		terminal.reset();
+		return false;
+	}
+	terminalTakesKeys = true;
+	inserting = false;
+	visualMode = false;
+	return true;
+}
+
+//--------------------------------------------------------------
+void Editor::drawTerminal()
+{
+	// the screen follows the size of the pane, which changes with the layout and with the area below the panes (see offsetMaxNumLines())
+	int termRows = std::max(1, maxNumLines);
+	int termCols = std::max(1, (int)((frameWidth - oneCharacterWidth) / std::max(1, oneCharacterWidth)));
+	terminal->resize(termRows, termCols);
+	textGrid.resize(termRows, termCols);
+	gutterGrid.resize(0, 0);
+	terminal->fill(textGrid, host->editorForeground(), host->editorBackground(), activity && terminalTakesKeys && !typingShell);
+	float textX = frameXOffset + halfCharacterWidth;
+	// the position of the cursor on the screen, for moving between panes (see Workspace::moveToPane())
+	cursorScreenRow = textGrid.cursor.row;
+	cursorScreenX = (int)(textX + (textGrid.cursor.col * oneCharacterWidth));
+	cursorScreenY = (int)((cursorScreenRow * cursorHeight) + frameYOffset);
+	GridGeometry geometry;
+	geometry.x = textX;
+	geometry.y = frameYOffset;
+	geometry.cellWidth = oneCharacterWidth;
+	geometry.cellHeight = cursorHeight;
+	geometry.descent = characterOffset;
+	geometry.toEndWidth = frameWidth - oneCharacterWidth;
+	paints.push_back({&textGrid, geometry});
+}
+
+//--------------------------------------------------------------
 void Editor::markCursor(int cursorX, Color color, bool inRow, int splitCol)
 {
 	// the cursor of the text grid (see drawText()): a block in normal mode, a bar in insert mode, a line under the character after d
@@ -1262,6 +1309,10 @@ void Editor::drawPaneSeparator()
 			couldNotLoadFile = couldNotSaveFile = false;
 		}
 	}
+	else if (terminal) {
+		// a terminal pane shows the title of its terminal (or the name of the shell)
+		fileName = terminal->title();
+	}
 	else {
 		if (fileLoaded) fileName = loadedFileStr;
 		else fileName = defaultFileNames[thisLang];
@@ -1277,7 +1328,8 @@ void Editor::drawPaneSeparator()
 		if (fileEdited) fileName += "*";
 	}
 	std::string mode;
-	if (inserting) mode = "INSERT";
+	if (terminal) mode = (terminalTakesKeys ? "TERMINAL" : "");
+	else if (inserting) mode = "INSERT";
 	else if (visualMode && selectionMode == 1) mode = "VISUAL LINE";
 	else if (visualMode && selectionMode == 2) mode = "VISUAL BLOCK";
 	else if (visualMode) mode = "VISUAL";

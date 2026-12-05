@@ -1,5 +1,6 @@
 #include "workspace.h"
 #include "session.h"
+#include "terminal.h"
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -374,6 +375,53 @@ void Workspace::removePane()
 		}
 	}
 	host.applyFont(true, true);
+}
+
+//--------------------------------------------------------------
+void Workspace::closePane(int pane)
+{
+	if (editors.find(pane) == editors.end()) return;
+	// the last pane is not closed, it gets an empty file, as LiveLily always has a pane
+	if (editors.size() <= 1) {
+		editors[pane].terminal.reset();
+		editors[pane].newFile();
+		return;
+	}
+	int active = session.whichPane;
+	editors[active].setActivity(false);
+	session.whichPane = pane;
+	removePane();
+	// removePane() makes the pane after the closed one active, which is the pane that was active, one key down if it was after it
+	editors[session.whichPane].setActivity(false);
+	if (active > pane) active--;
+	else if (active == pane) active = std::min(pane, editors.rbegin()->first);
+	session.whichPane = active;
+	editors[session.whichPane].setActivity(true);
+}
+
+//--------------------------------------------------------------
+bool Workspace::openTerminal(bool sideBySide, std::string& error)
+{
+	addPane(sideBySide);
+	if (!editors[session.whichPane].startTerminal(error)) {
+		removePane();
+		return false;
+	}
+	return true;
+}
+
+//--------------------------------------------------------------
+void Workspace::updateTerminals()
+{
+	std::vector<int> ended;
+	for (auto& editor : editors) {
+		Terminal* terminal = editor.second.getTerminal();
+		if (terminal == nullptr) continue;
+		terminal->update();
+		if (terminal->hasExited()) ended.push_back(editor.first);
+	}
+	// from the last one, as closing a pane moves the keys of the panes after it
+	for (auto it = ended.rbegin(); it != ended.rend(); ++it) closePane(*it);
 }
 
 //--------------------------------------------------------------

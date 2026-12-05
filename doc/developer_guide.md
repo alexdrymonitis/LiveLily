@@ -246,6 +246,14 @@ The `Workspace` (`workspace.*`, split over four files) holds the editors and lay
 their lines, handles the keys (`workspace_keys.cpp`), the area below the panes with the messages and the shell
 (`workspace_shell.cpp`), and the alignment of bars (`workspace_alignment.cpp`).
 
+A pane can be a terminal (`:vert term`, `:horz term`): its `Editor` holds a `Terminal` (`terminal.*`), and draws the
+terminal's screen into its text grid instead of its lines, so it is laid out, covered by the score, and moved between like
+any pane. The `Terminal` starts the user's shell in a pseudo-terminal (`forkpty()`), as a process of its own; a thread
+waits for what the shell writes, and the main thread gives it to libvterm in every frame (`Workspace::updateTerminals()`,
+which also closes the panes whose shells have ended), so libvterm is only used on the main thread. While the terminal takes
+the keys, `Workspace::terminalKey()` sends them to it, apart from Alt with a digit and Ctrl+\ Ctrl+N. libvterm is fetched
+and compiled by `CMakeLists.txt` on Linux and macOS; on Windows the terminal can't start yet (no ConPTY layer).
+
 The colors of the code come from `Session::commandsMap` (a color for every word of each language, built in
 `session_setup.cpp`), and `Session::methodsMap` for words that are methods only right after a dot (the stages of
 stacks). A line of a LiveLily pane that doesn't start with a backslash, a comment, or a variable definition is not
@@ -474,6 +482,7 @@ explained before a snapshot is saved again.
 | `workspace_keys.cpp` | what every key does: the modes as in Vim, panes, the shell, bindings of keys, quitting |
 | `workspace_shell.cpp` | the area below the panes: the messages of the lines, and the shell (`:` commands and their output, timed messages) |
 | `workspace_alignment.cpp` | aligning the melodic lines of bars (`\editor.alignment`) |
+| `terminal.h`, `terminal.cpp` | `Terminal`: the shell of a terminal pane in a pseudo-terminal, its screen (libvterm), its keys, and filling a pane's grid with it |
 | `editor.h`, `editor.cpp` | `Editor`: a pane: its lines, cursor, modes, selections, undo, completion, colors, files, and drawing into cell grids |
 | `cellgrid.h`, `cellgrid.cpp` | `CellGrid`: what the editor shows, as a grid of character cells with colors, rectangles and cursors; its dump for the tests, and its fingerprint for drawing only what changed |
 | `grid_painter.h`, `grid_painter.cpp` | `CanvasGrid`: painting cell grids with a canvas |

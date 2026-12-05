@@ -137,6 +137,7 @@ void App::update()
 	workspace.applyPendingTracebacks();
 	// the welcome text disappears after its time (see Workspace::showTimedMessage())
 	workspace.updateTimedMessage();
+	workspace.updateTerminals();
 	// check for OSC messages
 	static float prevVal = 0;
 	while (session.oscReceiver->hasWaitingMessages()) {

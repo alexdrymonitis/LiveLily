@@ -44,6 +44,16 @@ vertically and horizontally, and in normal mode Ctrl+W
 followed by h, j, k, or l moves to the pane on the left,
 below, above, or on the right.
 
+A pane can also be a terminal, with your shell in it:
+type :vert term in normal mode for one beside the pane,
+or :horz term for one below it. What runs in it doesn't
+hold up LiveLily, and typing exit closes it. While the
+terminal takes the keys, Ctrl+\ followed by Ctrl+N gives
+them back to the panes, so that Ctrl+W, :, or Alt with a
+digit work as in any pane, and i or Enter gives them to
+the terminal again. Alt with a digit works from inside the
+terminal too.
+
 
 Help files
 

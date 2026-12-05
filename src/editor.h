@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include "codetext.h"
 #include "cellgrid.h"
 #include "editor_host.h"
@@ -83,6 +84,8 @@ struct binding
 	std::vector<std::string> actionVec;
 	bool bindingKeyPressed;
 };
+
+class Terminal;
 
 class Editor
 {
@@ -270,6 +273,10 @@ class Editor
 		void startBlockInsert();
 		bool getVisualMode();
 		void detectExecutingChunk();
+		// draws the screen of the terminal of a terminal pane into the text grid (see drawText())
+		void drawTerminal();
+		// shared, as panes are copied by value (the terminal ends with the last copy)
+		std::shared_ptr<Terminal> terminal;
 		void allOtherKeys(int key);
 		void replaceCmdStrNewlines();
 		bool showingShell();
@@ -318,6 +325,12 @@ class Editor
 		void loadHelpText(const std::string& name, const std::string& text);
 		void closeHelpFile();
 		bool isHelpFileOpen();
+		// a terminal pane (:vert term, :horz term, see terminal.h), which draws the screen of the terminal instead of text
+		// and whose keys go to the terminal while it takes them, until Ctrl+\ Ctrl+N (see Workspace::terminalKey())
+		bool startTerminal(std::string& error);
+		bool isTerminal() const { return terminal != nullptr; }
+		Terminal* getTerminal() { return terminal.get(); }
+		bool terminalTakesKeys = true;
 		// misc
 		float getCursorHeight();
 		// debugging

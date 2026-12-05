@@ -4,6 +4,7 @@
 #include "workspace.h"
 #include "session.h"
 #include "osc.h"
+#include "terminal.h"
 #include <algorithm>
 #include <string>
 
@@ -53,6 +54,39 @@ void Workspace::keyReleasedInPane(int key, int pane)
 }
 
 //--------------------------------------------------------------
+bool Workspace::terminalKey(int key)
+{
+	Editor& pane = editors[session.whichPane];
+	bool modifierKey = (key == 0 || key == 1 || key == 2 || key == 4 || (key >= 3680 && key <= 3685));
+	// the modifiers are kept as in any pane, and a command typed after : goes to the shell of LiveLily
+	if (modifierKey || pane.isTypingShell()) return false;
+	if (pane.terminalTakesKeys) {
+		// Alt with a digit makes another pane active, as in any pane
+		if (altPressed && key >= '1' && key <= '9') return false;
+		// Ctrl+\ Ctrl+N makes the pane take the keys of the panes, as in Vim, and Ctrl+\ with any other key goes to the terminal
+		if (terminalEscapePending) {
+			terminalEscapePending = false;
+			if (ctrlPressed && (key == 'n' || key == 'N')) {
+				pane.terminalTakesKeys = false;
+				return true;
+			}
+			pane.getTerminal()->key('\\', false, true, false);
+		}
+		if (ctrlPressed && key == '\\') {
+			terminalEscapePending = true;
+			return true;
+		}
+		pane.getTerminal()->key(key, shiftPressed, ctrlPressed, altPressed);
+		return true;
+	}
+	// the keys of the panes: with Ctrl or Alt (e.g. Ctrl+w and the key after it, Ctrl+Shift+V, Alt with a digit), : and Esc
+	// and i, a, or Return give the keys to the terminal again, as in Vim; the pane has no text, so the other keys do nothing
+	if (ctrlPressed || altPressed || ctrlWPressed || key == ':' || key == 27) return false;
+	if (key == 'i' || key == 'a' || key == 'I' || key == 'A' || key == 13) pane.terminalTakesKeys = true;
+	return true;
+}
+
+//--------------------------------------------------------------
 // the function that is called when a key is pressed
 // or when a key press is simulated from OSC
 void Workspace::executeKeyPressed(int key)
@@ -65,6 +99,8 @@ void Workspace::executeKeyPressed(int key)
 		quitPromptKey(key);
 		return;
 	}
+	// a terminal pane gives its keys to its terminal (see terminalKey())
+	if (editors[session.whichPane].isTerminal() && terminalKey(key)) return;
 	// the output of a shell command that doesn't fit the area below the panes scrolls with the up and down arrows
 	// and with Page Up and Page Down by the lines that are shown (see drawShell()), until Esc clears it
 	if (editors[session.whichPane].showingShell() && !editors[session.whichPane].isTypingShell() && shellTotalLines > shellVisibleLines &&
@@ -502,7 +538,11 @@ void Workspace::requestQuit()
 	quitPromptPanes.clear();
 	for (auto& editor : editors) {
 		// a help file is not saved, it replaces the text of its pane only while it is open
-		if (editor.second.isFileEdited() && !editor.second.isHelpFileOpen()) quitPromptPanes.push_back(editor.first);
+		// and a terminal pane is asked for if a program runs in it (other than its shell), which quitting ends
+		if (editor.second.isTerminal()) {
+			if (!editor.second.getTerminal()->runningProgram().empty()) quitPromptPanes.push_back(editor.first);
+		}
+		else if (editor.second.isFileEdited() && !editor.second.isHelpFileOpen()) quitPromptPanes.push_back(editor.first);
 	}
 	quitPromptNext();
 }
@@ -516,7 +556,8 @@ void Workspace::requestClosePane()
 		return;
 	}
 	Editor& editor = editors[session.whichPane];
-	if (!editor.isFileEdited() || editor.isHelpFileOpen()) {
+	bool ask = (editor.isTerminal() ? !editor.getTerminal()->runningProgram().empty() : (editor.isFileEdited() && !editor.isHelpFileOpen()));
+	if (!ask) {
 		removePane();
 		return;
 	}
@@ -530,7 +571,10 @@ void Workspace::requestNewSession()
 {
 	quitPromptPanes.clear();
 	for (auto& editor : editors) {
-		if (editor.second.isFileEdited() && !editor.second.isHelpFileOpen()) quitPromptPanes.push_back(editor.first);
+		if (editor.second.isTerminal()) {
+			if (!editor.second.getTerminal()->runningProgram().empty()) quitPromptPanes.push_back(editor.first);
+		}
+		else if (editor.second.isFileEdited() && !editor.second.isHelpFileOpen()) quitPromptPanes.push_back(editor.first);
 	}
 	quitPromptFor = QuitPromptFor::newSession;
 	quitPromptNext();
@@ -592,7 +636,12 @@ void Workspace::quitPromptNext()
 	// the pane that is asked for becomes the active one, so it can be seen which file it is
 	if (pane != session.whichPane && editors.find(pane) != editors.end()) setActivePane(pane);
 	quitPromptState = 1;
-	shellStr = "save " + editors[session.whichPane].getFileName() + "? y/n";
+	if (editors[session.whichPane].isTerminal()) {
+		shellStr = editors[session.whichPane].getTerminal()->runningProgram() + " runs in this terminal, end it? y/n";
+	}
+	else {
+		shellStr = "save " + editors[session.whichPane].getFileName() + "? y/n";
+	}
 	shellStrColor = Colors::yellow;
 	shellStrCursorPos = (int)shellStr.size();
 	shellLsOutputStr.clear();
@@ -615,6 +664,17 @@ void Workspace::quitPromptKey(int key)
 		numShellLines = numShellLsOutputLines = 0;
 		editors[session.whichPane].setTypingShell(false);
 		editors[session.whichPane].setShowingShell(false);
+		return;
+	}
+	if (quitPromptState == 1 && editors[session.whichPane].isTerminal()) {
+		// y ends the program with its terminal, and n keeps it, which cancels quitting (or closing the pane), as Esc does
+		if (key == 'y' || key == 'Y') {
+			quitPromptPanes.erase(quitPromptPanes.begin());
+			quitPromptNext();
+		}
+		else if (key == 'n' || key == 'N') {
+			quitPromptKey(27);
+		}
 		return;
 	}
 	if (quitPromptState == 1) {

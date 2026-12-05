@@ -106,7 +106,7 @@ endif()
 set(LIVELILY_CORE_SOURCES
 	src/canvas.cpp src/cellgrid.cpp src/clock.cpp src/grid_painter.cpp src/codetext.cpp src/editor.cpp src/function.cpp src/instrument.cpp src/keys.cpp src/midifile.cpp src/musicxml.cpp src/osc.cpp src/osc_packet.cpp src/osc_udp.cpp
 	src/parser.cpp src/paths.cpp src/score.cpp src/score_view.cpp src/sequencer.cpp src/session.cpp src/session_dump.cpp src/session_setup.cpp src/soundfont.cpp
-	src/serial_port.cpp src/system_command.cpp src/test_midi.cpp src/test_run.cpp src/udp.cpp src/views.cpp src/app.cpp src/workspace.cpp src/workspace_alignment.cpp src/workspace_editors.cpp src/workspace_keys.cpp src/workspace_shell.cpp)
+	src/serial_port.cpp src/system_command.cpp src/test_midi.cpp src/test_run.cpp src/udp.cpp src/views.cpp src/app.cpp src/workspace.cpp src/workspace_alignment.cpp src/workspace_editors.cpp src/workspace_keys.cpp src/workspace_shell.cpp src/terminal.cpp)
 if(LIVELILY_PYO)
 	list(APPEND LIVELILY_CORE_SOURCES src/PyoClass.cpp src/pyo_classes.cpp)
 endif()
@@ -119,6 +119,31 @@ target_link_libraries(livelily_core PUBLIC ${LIVELILY_FLUIDSYNTH} Threads::Threa
 if(LIVELILY_PYO)
 	target_compile_definitions(livelily_core PUBLIC USEPYO)
 	target_link_libraries(livelily_core PUBLIC Python3::Python)
+endif()
+# the terminal panes (:vert term, :horz term, see terminal.h) on Linux and macOS: a pseudo-terminal (forkpty(), in libutil on Linux)
+# and libvterm, which keeps the screen of the terminal, fetched (or from a checkout, with -DLIVELILY_VTERM_DIR) and compiled here
+# as it has no CMake project of its own (its generated tables are in its repository, so it needs nothing else to build)
+if(NOT WIN32)
+	set(LIVELILY_VTERM_DIR "" CACHE PATH "A directory with libvterm to build with, instead of fetching libvterm")
+	if(LIVELILY_VTERM_DIR)
+		set(livelily_vterm_source "${LIVELILY_VTERM_DIR}")
+	else()
+		include(FetchContent)
+		FetchContent_Declare(livelily_libvterm GIT_REPOSITORY https://github.com/neovim/libvterm.git GIT_TAG 934bc2fbf21800ac3458a499df8820ca5fb45fd3)
+		FetchContent_MakeAvailable(livelily_libvterm)
+		set(livelily_vterm_source "${livelily_libvterm_SOURCE_DIR}")
+	endif()
+	add_library(livelily_vterm STATIC
+		"${livelily_vterm_source}/src/encoding.c" "${livelily_vterm_source}/src/keyboard.c" "${livelily_vterm_source}/src/mouse.c"
+		"${livelily_vterm_source}/src/parser.c" "${livelily_vterm_source}/src/pen.c" "${livelily_vterm_source}/src/screen.c"
+		"${livelily_vterm_source}/src/state.c" "${livelily_vterm_source}/src/unicode.c" "${livelily_vterm_source}/src/vterm.c")
+	target_include_directories(livelily_vterm PUBLIC "${livelily_vterm_source}/include" PRIVATE "${livelily_vterm_source}/src")
+	set_target_properties(livelily_vterm PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)
+	target_link_libraries(livelily_core PUBLIC livelily_vterm)
+	target_compile_definitions(livelily_core PRIVATE LIVELILY_TERMINAL)
+	if(NOT APPLE)
+		target_link_libraries(livelily_core PUBLIC util)
+	endif()
 endif()
 if(WIN32)
 	# the Documents folder (SHGetKnownFolderPath(), see paths.cpp), and Winsock for OSC (see udp.cpp)

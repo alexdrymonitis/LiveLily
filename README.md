@@ -15,7 +15,7 @@ LiveLily-part, which displays one part of the score for a performer to sight-rea
 
 ## Building
 
-LiveLily is written in C++ with [JUCE] and is built with CMake (3.20 or later), with a C++20 compiler. CMake fetches JUCE by itself. LiveLily also needs FluidSynth and zlib, and, for its embedded Python and [pyo], Python 3 with its development files and pyo installed in that Python.
+LiveLily is written in C++ with [JUCE] and is built with CMake (3.20 or later), with a C++20 compiler. CMake fetches JUCE by itself, and on Linux and macOS libvterm, for the terminal panes. LiveLily also needs FluidSynth and zlib, and, for its embedded Python and [pyo], Python 3 with its development files and pyo installed in that Python.
 
 ### Dependencies
 
@@ -78,6 +78,7 @@ The options of CMake (given as `-DNAME=value` when configuring):
 | --- | --- | --- |
 | `LIVELILY_PYO` | `ON` | Python and pyo, embedded; `OFF` builds without them |
 | `LIVELILY_JUCE_DIR` | (empty) | a JUCE checkout to build with, instead of fetching JUCE |
+| `LIVELILY_VTERM_DIR` | (empty) | a libvterm checkout to build with, instead of fetching it (Linux and macOS, for the terminal panes) |
 | `CMAKE_BUILD_TYPE` | (empty) | `Release` for an optimised build (on Linux and macOS) |
 
 For example, a release build without Python, with a local JUCE: `cmake -B build -DCMAKE_BUILD_TYPE=Release -DLIVELILY_PYO=OFF -DLIVELILY_JUCE_DIR=~/JUCE`.

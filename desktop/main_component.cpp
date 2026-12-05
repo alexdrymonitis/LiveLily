@@ -68,6 +68,8 @@ void MainComponent::testFrameCallback()
 		else app.keyReleased(event.key);
 		testDoneFrame = testFrame;
 	}
+	// the terminal panes get what their shells wrote, as in every frame of the app (see App::update())
+	app.workspace.updateTerminals();
 	// the frame, drawn offscreen (LiveLily lays the views out as it draws them)
 	juce::Image frame = createComponentSnapshot(getLocalBounds(), true, 1.0f);
 	if (app.exiting) {

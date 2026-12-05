@@ -117,6 +117,14 @@ class Workspace
 		void moveToPane(int direction);
 		// makes a pane active, which gets the modifier keys that are held
 		void setActivePane(int pane);
+		// closes a pane that may not be the active one (a terminal pane whose shell has ended), keeping the active pane active
+		void closePane(int pane);
+
+		// the terminal panes (:vert term, :horz term, see terminal.h): a new one next to the active pane, side by side or one below the other
+		// returns false with an error message if the terminal can't start
+		bool openTerminal(bool sideBySide, std::string& error);
+		// gives every terminal what its shell has written, and closes the panes whose shells have ended (e.g. with exit), in every frame
+		void updateTerminals();
 
 		// makes the panes shorter so that the shell area below them gets the number of lines it wants
 		// as long as every row of panes keeps two lines, one for its text and one for the line with its file name
@@ -168,7 +176,7 @@ class Workspace
 		bool executingBind = false;
 		// the commands of the editor, which are completed with the Tab key together with the programs in the directories of PATH
 		// (see completeShellCommand()), other shell commands (e.g. :ls or :pwd) are executed by the shell
-		std::vector<std::string> shellCommands = {":save", ":w", ":wq", ":wa", ":wqa", ":x", ":xa", ":load", ":q", ":q!", ":qa", ":qa!", ":set", ":bind", ":unbind", ":cd", ":vs", ":vsplit", ":sp", ":split"};
+		std::vector<std::string> shellCommands = {":save", ":w", ":wq", ":wa", ":wqa", ":x", ":xa", ":load", ":q", ":q!", ":qa", ":qa!", ":set", ":bind", ":unbind", ":cd", ":vs", ":vsplit", ":sp", ":split", ":vert", ":horz"};
 		// the working directory before the last :cd, for :cd -
 		std::string prevWorkingDir;
 		// a key typed in the shell: Return executes the command, Backspace and Delete erase, Tab completes, and a colon starts a command
@@ -315,6 +323,12 @@ class Workspace
 		void moveHighlights(int pane, int lineNdx, const std::map<int, int>& newStarts);
 
 	private:
+		// a key typed in a terminal pane: while the terminal takes the keys, every key goes to it, apart from Alt with a digit
+		// (which makes another pane active) and Ctrl+\ Ctrl+N, after which the pane takes the keys of the panes (Ctrl+w, :, Ctrl+Shift+V)
+		// until i, a, or Return gives them to the terminal again, as in Vim; returns false for the keys that LiveLily handles as in any pane
+		bool terminalKey(int key);
+		// Ctrl+\ was typed in a terminal, and Ctrl+N would make the pane take the keys of the panes
+		bool terminalEscapePending = false;
 		// what a key does, and what releasing it does
 		void executeKeyPressed(int key);
 		void executeKeyReleased(int key);
