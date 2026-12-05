@@ -1259,6 +1259,27 @@ void Views::drawSequencer()
 }
 
 //--------------------------------------------------------------
+void Views::noteSounding(int instNdx, int bar, int noteNdx, bool sounding)
+{
+	// called by the sequencer thread when a note starts (sounding is true) or stops, as for the editor (see Workspace::storeActiveEditorElement())
+	std::lock_guard<std::mutex> lock(soundingMutex);
+	if (sounding) {
+		soundingNotes[instNdx] = std::make_pair(bar, noteNdx);
+	}
+	else {
+		auto it = soundingNotes.find(instNdx);
+		if (it != soundingNotes.end() && it->second == std::make_pair(bar, noteNdx)) soundingNotes.erase(it);
+	}
+}
+
+//--------------------------------------------------------------
+void Views::nothingSounding(int instNdx)
+{
+	std::lock_guard<std::mutex> lock(soundingMutex);
+	soundingNotes.erase(instNdx);
+}
+
+//--------------------------------------------------------------
 void Views::drawPolygon()
 {
 	// the polygon view (\score.show polygon), a polygon notation of rhythm: a circle for every bar shown, divided into equal parts
@@ -1267,7 +1288,8 @@ void Views::drawPolygon()
 	// (e.g. a triplet of 8ths at the thirds of a beat) with smaller circles, and for every instrument a semi-transparent polygon
 	// in the color of the instrument (as in the piano roll and the sequencer view), whose vertices are the onsets of its notes
 	// the small circle of an onset is filled in the color of the instrument, as opaque as its MIDI velocity (127 is opaque)
-	// and in the color of the active notes while it plays, with \score.animation on (see drawSequencer())
+	// and in the color of the active notes while it plays, with \score.animation on (see drawSequencer()), when the polygon of the instrument
+	// is also less transparent, from the note on to the note off of its note, as the editor highlights it (see \editor.animation)
 	// in horizontal view, the bars shown are those the score shows, \score.numbars of the loop that plays (see drawScore())
 	// side by side, and in vertical view, the bar that plays
 	cv().setLineWidth(lineWidth);
@@ -1329,6 +1351,13 @@ void Views::drawPolygon()
 		barCountFont->draw(barCountStr, scoreXOffset + scoreBackgroundWidth - barCountFont->width(barCountStr) - margin, scoreYOffset + margin + (float)barCountFont->height("A"));
 	}
 	std::pair<int, int> prevTempo = std::make_pair(-1, -1);
+	// the notes that sound, from their note on to their note off (see noteSounding()), while the sequencer plays
+	std::map<int, std::pair<int, int>> sounding;
+	{
+		std::lock_guard<std::mutex> lock(soundingMutex);
+		if (!playing()) soundingNotes.clear();
+		sounding = soundingNotes;
+	}
 	// an onset of a note of an instrument, with its velocity and the indexes of its notes in the bar (more than one if notes are tied to it)
 	// whether it is inside a tuplet, after its first note, and its part of the circle (see below)
 	struct Onset {
@@ -1450,10 +1479,14 @@ void Views::drawPolygon()
 				if (!found) parts.push_back(onset.part);
 			}
 			if (parts.size() < 2) continue;
-			Color color = atBrightness(session.sharedData.instruments[order[row]].getColor(), brightnessCoeff);
+			Instrument& inst = session.sharedData.instruments[order[row]];
+			Color color = atBrightness(inst.getColor(), brightnessCoeff);
+			// less transparent while a note of the instrument in this bar sounds, with \score.animation on
+			auto soundingNote = sounding.find(order[row]);
+			bool highlighted = (playingBar && inst.displayAs<ScoreView>().isAnimated() && soundingNote != sounding.end() && soundingNote->second.first == bar);
 			if (parts.size() > 2) {
 				cv().setFill(true);
-				cv().setColor(rgba(color.r, color.g, color.b, 90));
+				cv().setColor(rgba(color.r, color.g, color.b, highlighted ? 120 : 90));
 				cv().beginShape();
 				for (float part : parts) {
 					std::pair<float, float> point = partPoint(part);
@@ -1461,8 +1494,10 @@ void Views::drawPolygon()
 				}
 				cv().endShape(true);
 			}
+			// and its outline thicker, also of a line between two onsets
 			cv().setFill(false);
 			cv().setColor(color);
+			cv().setLineWidth(std::max(2.0f, (float)lineWidth) * (highlighted ? 1.5f : 1.0f));
 			cv().beginShape();
 			for (float part : parts) {
 				std::pair<float, float> point = partPoint(part);
@@ -1473,7 +1508,7 @@ void Views::drawPolygon()
 		cv().setLineWidth(lineWidth);
 		// the small circles, as large as the parts allow, a little larger at the beats
 		float spacing = 2.0f * (float)M_PI * radius / (float)numParts;
-		float dotRadius = std::min(radius * 0.07f, spacing * 0.4f);
+		float dotRadius = std::min(radius * 0.05f, spacing * 0.3f);
 		int partsPerBeat = std::max(1, numParts / numerator);
 		// the instruments with an onset at every part, which fill its small circle in rings, from the outside in, one for every instrument
 		// and those with an onset inside a tuplet between the parts, by its place in the bar

@@ -81,7 +81,10 @@ small circle of an onset is filled in the color of the
 instrument, as opaque as its velocity, so softer notes are
 fainter. Where more instruments play at the same part, its
 small circle has a ring for each. While the sequencer
-plays, a red hand turns through the bar that plays. In
+plays, a red hand turns through the bar that plays, and
+with \score.animation on, the polygon of an instrument is
+less transparent while its note sounds, from its start to
+its end, as the editor highlights it. In
 horizontal view, the view shows as many bars as the score
 (see \score.numbars), side by side, and in vertical view,
 the bar that plays. With \score.show beat, the beat pulses

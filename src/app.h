@@ -167,10 +167,19 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		void notePlaying(int instNdx, int bar, int noteNdx, bool playing) override
 		{
 			workspace.storeActiveEditorElement(instNdx, bar, noteNdx, playing);
+			views.noteSounding(instNdx, bar, noteNdx, playing);
 			if (playing && onPlayback) onPlayback("note inst " + std::to_string(instNdx) + " bar " + std::to_string(bar) + " note " + std::to_string(noteNdx));
 		}
-		void restPlaying(int instNdx, int bar, int noteNdx) override { workspace.storeActiveEditorRest(instNdx, bar, noteNdx); }
-		void nothingPlaying(int instNdx) override { workspace.clearActiveEditorElement(instNdx); }
+		void restPlaying(int instNdx, int bar, int noteNdx) override
+		{
+			workspace.storeActiveEditorRest(instNdx, bar, noteNdx);
+			views.nothingSounding(instNdx);
+		}
+		void nothingPlaying(int instNdx) override
+		{
+			workspace.clearActiveEditorElement(instNdx);
+			views.nothingSounding(instNdx);
+		}
 		void setLineMessage(int pane, int line, int errorCode, const std::string& text, const std::string& boundFunction) override
 		{
 			workspace.setLineMessage(pane, line, errorCode, text, boundFunction);

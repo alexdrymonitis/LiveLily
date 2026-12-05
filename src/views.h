@@ -90,6 +90,13 @@ class Views
 		// moves note heads of the voices of a staff that sound together so they don't collide, as LilyPond does by default
 		void applyMergeLayout(int bar);
 
+		// the note that sounds of every instrument, as its bar and index, from its note on to its note off, as the editor highlights it
+		// (see \editor.animation), for the polygon view (see drawPolygon()), set by the sequencer thread (see App::notePlaying())
+		void noteSounding(int instNdx, int bar, int noteNdx, bool sounding);
+		void nothingSounding(int instNdx);
+		std::map<int, std::pair<int, int>> soundingNotes;
+		std::mutex soundingMutex;
+
 		// oscilloscope drawing stuff
 		// the last output buffer, copied by the audio thread for the oscilloscope, and its number of channels
 		std::vector<float> scopeSamples;
