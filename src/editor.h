@@ -331,6 +331,16 @@ class Editor
 		bool isTerminal() const { return terminal != nullptr; }
 		Terminal* getTerminal() { return terminal.get(); }
 		bool terminalTakesKeys = true;
+		// the mouse, as in Neovim (see Workspace::mousePressed()): whether a point of the window is in the text of the pane
+		// and the row and column of its cell (in the screen of a terminal pane), which can be outside the pane while dragging
+		bool containsPoint(float x, float y);
+		void cellAt(float x, float y, int& row, int& col);
+		// moves the cursor to the cell of a row and column of the pane, a row above or below it scrolling the pane (while dragging)
+		void moveCursorToCell(int row, int col);
+		// starts a selection of characters in visual mode at the cursor, as dragging does
+		void startMouseSelection();
+		// scrolls the text by lines (positive towards its top), with the cursor staying in the pane, as the wheel of the mouse does
+		void scrollLines(int lines);
 		// misc
 		float getCursorHeight();
 		// debugging

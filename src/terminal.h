@@ -73,6 +73,10 @@ class Terminal
 		// or nothing at all, for the keys the pane handles as any pane (notHandled, e.g. :, Ctrl+w, or Esc without a selection)
 		enum class NormalAction { notHandled, handled, yanked, toInput, paste };
 		NormalAction normalKey(int key, bool ctrl, std::string& yanked);
+		// the mouse in the copy mode: the cursor at a row and column of the view (a row outside it scrolls), and a selection
+		// of characters that starts at the cursor (see Workspace::mousePressed())
+		void copyCursorAt(int viewRow, int col);
+		void startSelection();
 		// writes text to the shell as pasted text: its lines end with Return, and a program that asks for it (e.g. vim)
 		// gets it between the marks of bracketed paste, so that it isn't run line by line
 		void paste(const std::string& text);
@@ -104,6 +108,8 @@ class Terminal
 		std::string shellName;
 		std::string termTitle;
 		bool cursorVisible = true;
+		// the shape of the cursor a program sets (e.g. a bar in the insert mode of vim): 1 block, 2 underline, 3 bar
+		int cursorShape = 1;
 		std::atomic<bool> exited{false};
 		std::atomic<bool> stopReading{false};
 		// set by the thread that waits for the shell when it ends

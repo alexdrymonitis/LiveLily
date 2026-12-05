@@ -11,11 +11,22 @@
 #include <string>
 #include <vector>
 
+// the styles of the text of a cell, which can be combined (the cells of a terminal pane, see Terminal::fill())
+// italic has no face of its own in the font of the editor, so it is kept but not drawn
+namespace CellStyle {
+	constexpr uint8_t bold = 1;
+	constexpr uint8_t italic = 2;
+	constexpr uint8_t underline = 4;
+	constexpr uint8_t strike = 8;
+}
+
 struct GridCell
 {
 	// one character (UTF-8), or empty for a cell with nothing in it
 	std::string ch;
 	Color color{};
+	// the styles of CellStyle, 0 for none
+	uint8_t style = 0;
 };
 
 // a rectangle of cells, filled or outlined, with an alpha (255 is opaque)

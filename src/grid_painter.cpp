@@ -33,7 +33,8 @@ void paintRect(const GridRect& rect, const GridGeometry& g, float brightness)
 	if (rect.outline) cv().setFill(true);
 }
 
-// the text of the cells of a row from a column to another, in runs of the same color, as the editor drew it token by token
+// the text of the cells of a row from a column to another, in runs of the same color and style, as the editor drew it token by token
+// bold is drawn twice, one pixel apart, as the font of the editor has no bold face, and underline and strikethrough are lines
 void paintText(const CellGrid& grid, const GridGeometry& g, Font& font, float brightness, int row, int fromCol, int toCol)
 {
 	float baseline = baselineOf(g, row);
@@ -46,12 +47,24 @@ void paintText(const CellGrid& grid, const GridGeometry& g, Font& font, float br
 		}
 		std::string run;
 		int start = col;
-		while (col < toCol && !grid.at(row, col).ch.empty() && grid.at(row, col).color == first.color) {
+		while (col < toCol && !grid.at(row, col).ch.empty() && grid.at(row, col).color == first.color && grid.at(row, col).style == first.style) {
 			run += grid.at(row, col).ch;
 			col++;
 		}
 		setColor(first.color, brightness);
-		font.draw(run, g.x + g.textInset + (start * g.cellWidth), baseline);
+		float x = g.x + g.textInset + (start * g.cellWidth);
+		font.draw(run, x, baseline);
+		if (first.style == 0) continue;
+		if (first.style & CellStyle::bold) font.draw(run, x + 1, baseline);
+		float width = (float)((col - start) * g.cellWidth);
+		if (first.style & CellStyle::underline) {
+			float y = baseline + std::max(1.0f, g.descent * 0.35f);
+			cv().line(x, y, x + width, y);
+		}
+		if (first.style & CellStyle::strike) {
+			float y = baseline - (g.cellHeight * 0.28f);
+			cv().line(x, y, x + width, y);
+		}
 	}
 }
 

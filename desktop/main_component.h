@@ -35,9 +35,12 @@ class MainComponent : public juce::Component, public AppWindow, private juce::Ti
 		bool keyStateChanged(bool isKeyDown) override;
 		void modifierKeysChanged(const juce::ModifierKeys& modifiers) override;
 		void mouseMove(const juce::MouseEvent& event) override;
-		void mouseDrag(const juce::MouseEvent& event) override { mouseMove(event); }
-		// a click gives the keys to LiveLily too
-		void mouseDown(const juce::MouseEvent&) override { grabKeyboardFocus(); }
+		// the left button and the wheel go to the panes (see App::mousePressed()), as the mouse works in Neovim
+		// and a click gives the keys to LiveLily too
+		void mouseDrag(const juce::MouseEvent& event) override;
+		void mouseDown(const juce::MouseEvent& event) override;
+		void mouseUp(const juce::MouseEvent& event) override;
+		void mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
 		void visibilityChanged() override { if (isShowing()) grabKeyboardFocus(); }
 		// the modifiers as they are when the window gets or loses the keys (e.g. Alt released while another window had them)
 		void focusGained(FocusChangeType) override;
@@ -69,6 +72,8 @@ class MainComponent : public juce::Component, public AppWindow, private juce::Ti
 		float targetFrameRate = 60;
 		int mouseX = 0;
 		int mouseY = 0;
+		// the movement of the wheel that hasn't made a whole line yet (a touchpad moves it in small steps)
+		float wheelLines = 0;
 		bool started = false;
 		// the modifiers that are held, as LiveLily was told (see modifierKeysChanged())
 		juce::ModifierKeys heldModifiers;

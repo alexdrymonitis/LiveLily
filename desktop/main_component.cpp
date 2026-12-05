@@ -64,8 +64,16 @@ void MainComponent::testFrameCallback()
 	}
 	else if (testDone && testKeyNdx < testKeys.size()) {
 		const KeyEvent& event = testKeys[testKeyNdx++];
-		if (event.press) app.keyPressed(event.key);
-		else app.keyReleased(event.key);
+		switch (event.kind) {
+			case KeyEvent::Kind::mouseDown: app.mousePressed((float)event.x, (float)event.y); break;
+			case KeyEvent::Kind::mouseDrag: app.mouseDragged((float)event.x, (float)event.y); break;
+			case KeyEvent::Kind::mouseUp: app.mouseReleased((float)event.x, (float)event.y); break;
+			case KeyEvent::Kind::wheel: app.mouseWheel((float)event.x, (float)event.y, event.lines); break;
+			default:
+				if (event.press) app.keyPressed(event.key);
+				else app.keyReleased(event.key);
+				break;
+		}
 		testDoneFrame = testFrame;
 	}
 	// the terminal panes get what their shells wrote, as in every frame of the app (see App::update())
@@ -257,6 +265,41 @@ void MainComponent::mouseMove(const juce::MouseEvent& event)
 {
 	mouseX = event.x;
 	mouseY = event.y;
+}
+
+//--------------------------------------------------------------
+void MainComponent::mouseDown(const juce::MouseEvent& event)
+{
+	grabKeyboardFocus();
+	if (inDialog || !test.file.empty() || !event.mods.isLeftButtonDown()) return;
+	app.mousePressed((float)event.x, (float)event.y);
+}
+
+//--------------------------------------------------------------
+void MainComponent::mouseDrag(const juce::MouseEvent& event)
+{
+	mouseMove(event);
+	if (inDialog || !test.file.empty() || !event.mods.isLeftButtonDown()) return;
+	app.mouseDragged((float)event.x, (float)event.y);
+}
+
+//--------------------------------------------------------------
+void MainComponent::mouseUp(const juce::MouseEvent& event)
+{
+	if (inDialog || !test.file.empty()) return;
+	app.mouseReleased((float)event.x, (float)event.y);
+}
+
+//--------------------------------------------------------------
+void MainComponent::mouseWheelMove(const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
+{
+	if (inDialog || !test.file.empty()) return;
+	// a notch of a wheel (about 0.2 of JUCE's units) scrolls three lines, as in Neovim, and a touchpad in proportion
+	wheelLines += wheel.deltaY * (wheel.isReversed ? -15.0f : 15.0f);
+	int lines = (int)wheelLines;
+	if (lines == 0) return;
+	wheelLines -= (float)lines;
+	app.mouseWheel((float)event.x, (float)event.y, lines);
 }
 
 //--------------------------------------------------------------

@@ -787,6 +787,37 @@ void App::keyPressed(int key)
 }
 
 //--------------------------------------------------------------
+void App::mousePressed(float x, float y)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	if (views.scoreContains(x, y)) return;
+	workspace.mousePressed(x, y);
+}
+
+//--------------------------------------------------------------
+void App::mouseDragged(float x, float y)
+{
+	// a drag that started in a pane goes on over the score, as it is only the pane's (see Workspace::mouseDragged())
+	std::lock_guard<std::mutex> lock(mutex);
+	workspace.mouseDragged(x, y);
+}
+
+//--------------------------------------------------------------
+void App::mouseReleased(float x, float y)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	workspace.mouseReleased(x, y);
+}
+
+//--------------------------------------------------------------
+void App::mouseWheel(float x, float y, int lines)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	if (views.scoreContains(x, y)) return;
+	workspace.mouseWheel(x, y, lines);
+}
+
+//--------------------------------------------------------------
 // OF's default keyReleased() function
 void App::keyReleased(int key)
 {

@@ -200,6 +200,21 @@ class Workspace
 		void keyReleased(int key);
 		void keyPressedInPane(int key, int pane);
 		void keyReleasedInPane(int key, int pane);
+		// the mouse, as in Neovim: pressing makes the pane under the pointer active and moves its cursor there (in a terminal pane
+		// that takes the keys, it only makes it active), dragging selects characters in visual mode (in a terminal pane, in its copy
+		// mode), and the wheel scrolls the pane under the pointer, without making it active (lines positive towards the top)
+		// points are in the units of the window, and the score, when it covers a pane, takes them first (see App::mousePressed())
+		void mousePressed(float x, float y);
+		void mouseDragged(float x, float y);
+		void mouseReleased(float x, float y);
+		void mouseWheel(float x, float y, int lines);
+		// the pane that was pressed, until the mouse is released, and whether it has been dragged since
+		int mousePane = -1;
+		bool mouseDragging = false;
+		float mousePressX = 0;
+		float mousePressY = 0;
+		// the pane whose text has a point of the window, or -1
+		int paneAt(float x, float y);
 		// the modifier keys that are held, which the pane that becomes active gets
 		bool shiftPressed = false;
 		bool ctrlPressed = false;

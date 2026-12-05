@@ -411,6 +411,90 @@ bool Workspace::openTerminal(bool sideBySide, std::string& error)
 }
 
 //--------------------------------------------------------------
+int Workspace::paneAt(float x, float y)
+{
+	for (auto& editor : editors) {
+		if (editor.second.containsPoint(x, y)) return editor.first;
+	}
+	return -1;
+}
+
+//--------------------------------------------------------------
+void Workspace::mousePressed(float x, float y)
+{
+	mousePane = -1;
+	mouseDragging = false;
+	// not while asking a question, or while a command is typed in the shell
+	if (quitPromptState > 0 || editors[session.whichPane].isTypingShell()) return;
+	int pane = paneAt(x, y);
+	if (pane < 0) return;
+	if (pane != session.whichPane) setActivePane(pane);
+	mousePane = pane;
+	mousePressX = x;
+	mousePressY = y;
+	Editor& editor = editors[pane];
+	int row, col;
+	editor.cellAt(x, y, row, col);
+	if (editor.isTerminal()) {
+		// a terminal that takes the keys stays so, and in the copy mode, the cursor moves to the point
+		if (!editor.terminalTakesKeys) editor.getTerminal()->copyCursorAt(row, col);
+		return;
+	}
+	// a click ends a selection, and moves the cursor
+	if (editor.getVisualMode()) editor.setVisualMode(false);
+	editor.highlightManyChars = false;
+	editor.moveCursorToCell(row, col);
+}
+
+//--------------------------------------------------------------
+void Workspace::mouseDragged(float x, float y)
+{
+	if (mousePane < 0 || editors.find(mousePane) == editors.end() || mousePane != session.whichPane) return;
+	Editor& editor = editors[mousePane];
+	int row, col;
+	editor.cellAt(x, y, row, col);
+	if (editor.isTerminal()) {
+		Terminal* terminal = editor.getTerminal();
+		if (!mouseDragging) {
+			// dragging in a terminal starts its copy mode, with a selection from where the mouse was pressed
+			if (editor.terminalTakesKeys) {
+				editor.terminalTakesKeys = false;
+				terminal->enterCopyMode();
+			}
+			int pressRow, pressCol;
+			editor.cellAt(mousePressX, mousePressY, pressRow, pressCol);
+			terminal->copyCursorAt(pressRow, pressCol);
+			terminal->startSelection();
+		}
+		terminal->copyCursorAt(row, col);
+	}
+	else {
+		// dragging selects characters in visual mode, from where the mouse was pressed (where the cursor went)
+		if (!mouseDragging) editor.startMouseSelection();
+		editor.moveCursorToCell(row, col);
+	}
+	mouseDragging = true;
+}
+
+//--------------------------------------------------------------
+void Workspace::mouseReleased(float, float)
+{
+	// a selection stays, to be copied with y, as in Neovim
+	mousePane = -1;
+	mouseDragging = false;
+}
+
+//--------------------------------------------------------------
+void Workspace::mouseWheel(float x, float y, int lines)
+{
+	int pane = paneAt(x, y);
+	if (pane < 0 || lines == 0) return;
+	Editor& editor = editors[pane];
+	if (editor.isTerminal()) editor.getTerminal()->scroll(lines);
+	else editor.scrollLines(lines);
+}
+
+//--------------------------------------------------------------
 void Workspace::updateTerminals()
 {
 	std::vector<int> ended;

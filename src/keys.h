@@ -32,10 +32,17 @@ namespace Key {
 	constexpr int insert = 0xe014;
 }
 
+// a key pressed or released, or an event of the mouse in the test notation (see parseKeys()), at a point of the window
 struct KeyEvent
 {
 	int key = 0;
 	bool press = true;
+	enum class Kind { key, mouseDown, mouseDrag, mouseUp, wheel };
+	Kind kind = Kind::key;
+	int x = 0;
+	int y = 0;
+	// the lines the wheel scrolls, positive towards the top of the text
+	int lines = 0;
 };
 
 // key events from a notation like Vim's: a character is pressed and released, a capital letter or a symbol typed with Shift
@@ -43,6 +50,8 @@ struct KeyEvent
 // e.g. <Esc>, <CR> (or <Return>), <BS>, <Tab>, <Del>, <Space>, <Left>, <Right>, <Up>, <Down>, <PageUp>, <PageDown>, <Home>, <End>
 // <lt> for <, and <S-CR>, <C-v>, <A-x> or <C-S-Left> with Shift, Control or Alt
 // and <ShiftDown>, <ShiftUp>, <CtrlDown>, <CtrlUp>, <AltDown>, <AltUp> for a modifier held across keys (e.g. <CtrlDown>==<CtrlUp>)
+// and the mouse at a point of the window, in pixels: <MouseDown:x,y>, <MouseDrag:x,y>, <MouseUp:x,y>, <Click:x,y> (down and up)
+// and <Wheel:x,y,lines>, which scrolls by lines, towards the top of the text if they are positive
 // returns an empty vector and an error message for a key it doesn't know
 std::vector<KeyEvent> parseKeys(const std::string& notation, std::string& error);
 

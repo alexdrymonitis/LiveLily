@@ -208,6 +208,7 @@ struct TerminalCallbacks
 	{
 		Terminal* term = static_cast<Terminal*>(user);
 		if (prop == VTERM_PROP_CURSORVISIBLE) term->cursorVisible = value->boolean;
+		else if (prop == VTERM_PROP_CURSORSHAPE) term->cursorShape = value->number;
 		else if (prop == VTERM_PROP_TITLE) {
 			// the title can come in fragments
 			if (value->string.initial) term->termTitle.clear();
@@ -408,6 +409,8 @@ void Terminal::fill(CellGrid& grid, Color foreground, Color background, bool act
 			GridCell& gridCell = grid.at(r, c);
 			gridCell.ch = ch;
 			gridCell.color = fg;
+			gridCell.style = (uint8_t)((cell.attrs.bold ? CellStyle::bold : 0) | (cell.attrs.italic ? CellStyle::italic : 0) |
+					(cell.attrs.underline ? CellStyle::underline : 0) | (cell.attrs.strike ? CellStyle::strike : 0));
 		}
 		endRun(numCols);
 		// the selection in this line, in black on goldenrod, as the editor draws it
@@ -448,11 +451,14 @@ void Terminal::fill(CellGrid& grid, Color foreground, Color background, bool act
 	if (show && cursorRow >= 0 && cursorRow < numRows) {
 		GridCursor& cursor = grid.cursor;
 		cursor.shape = (active ? GridCursor::Shape::block : GridCursor::Shape::outline);
+		// the shape a program sets, while the terminal takes the keys (the copy mode has the block of the normal mode)
+		if (active && !copyMode && cursorShape == 2) cursor.shape = GridCursor::Shape::underline;
+		else if (active && !copyMode && cursorShape == 3) cursor.shape = GridCursor::Shape::bar;
 		cursor.row = cursorRow;
 		cursor.col = std::clamp(cursorCol, 0, std::max(0, numCols - 1));
 		cursor.color = foreground;
 		cursor.inRow = false;
-		if (active && grid.contains(cursor.row, cursor.col)) {
+		if (cursor.shape == GridCursor::Shape::block && grid.contains(cursor.row, cursor.col)) {
 			cursor.charOnTop = grid.at(cursor.row, cursor.col).ch;
 			cursor.charColor = background;
 		}
@@ -590,6 +596,26 @@ Terminal::NormalAction Terminal::normalKey(int key, bool ctrl, std::string& yank
 	}
 	followCopyCursor();
 	return NormalAction::handled;
+}
+
+//--------------------------------------------------------------
+void Terminal::copyCursorAt(int viewRow, int col)
+{
+	if (!copyMode) return;
+	copyRow = scrollbackSize() - scrollOffset + viewRow;
+	followCopyCursor();
+	// as far as the last character of the line, as the cursor of the editor goes
+	copyCol = std::min(col, TerminalCallbacks::lastColumn(*this, copyRow));
+	followCopyCursor();
+}
+
+//--------------------------------------------------------------
+void Terminal::startSelection()
+{
+	if (!copyMode) return;
+	anchorRow = copyRow;
+	anchorCol = copyCol;
+	selMode = 1;
 }
 
 //--------------------------------------------------------------
@@ -980,6 +1006,8 @@ void Terminal::scroll(int) {}
 void Terminal::enterCopyMode() {}
 void Terminal::leaveCopyMode() {}
 Terminal::NormalAction Terminal::normalKey(int, bool, std::string&) { return NormalAction::notHandled; }
+void Terminal::copyCursorAt(int, int) {}
+void Terminal::startSelection() {}
 void Terminal::paste(const std::string&) {}
 int Terminal::scrollbackSize() const { return 0; }
 void Terminal::followCopyCursor() {}

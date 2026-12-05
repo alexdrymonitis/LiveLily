@@ -39,6 +39,45 @@ std::vector<KeyEvent> parseKeys(const std::string& notation, std::string& error)
 			continue;
 		}
 		std::string inside = notation.substr(i + 1, close - i - 1);
+		// the mouse, e.g. <Click:100,200> or <Wheel:100,200,3>
+		size_t colon = inside.find(':');
+		if (colon != std::string::npos) {
+			std::string name;
+			for (char ch : inside.substr(0, colon)) name += (char)std::tolower((unsigned char)ch);
+			std::vector<int> numbers;
+			std::string number;
+			for (char ch : inside.substr(colon + 1) + ",") {
+				if (ch == ',') {
+					if (number.empty() || number == "-") break;
+					numbers.push_back(std::stoi(number));
+					number.clear();
+				}
+				else if (std::isdigit((unsigned char)ch) || (ch == '-' && number.empty())) number += ch;
+				else break;
+			}
+			KeyEvent event;
+			bool known = true;
+			if (name == "mousedown" || name == "click") event.kind = KeyEvent::Kind::mouseDown;
+			else if (name == "mousedrag") event.kind = KeyEvent::Kind::mouseDrag;
+			else if (name == "mouseup") event.kind = KeyEvent::Kind::mouseUp;
+			else if (name == "wheel") event.kind = KeyEvent::Kind::wheel;
+			else known = false;
+			size_t wanted = (event.kind == KeyEvent::Kind::wheel ? 3 : 2);
+			if (!known || numbers.size() != wanted) {
+				error = "unknown mouse event <" + inside + ">";
+				return {};
+			}
+			event.x = numbers[0];
+			event.y = numbers[1];
+			if (wanted == 3) event.lines = numbers[2];
+			events.push_back(event);
+			if (name == "click") {
+				event.kind = KeyEvent::Kind::mouseUp;
+				events.push_back(event);
+			}
+			i = close + 1;
+			continue;
+		}
 		std::vector<int> modifiers;
 		// the modifiers, e.g. C-S- in <C-S-Left>
 		while (inside.size() > 2 && inside[1] == '-') {

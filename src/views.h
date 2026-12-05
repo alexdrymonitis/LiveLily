@@ -120,6 +120,11 @@ class Views
 
 		// variables for the score (with values before setup(), as the panes are laid out before it, and ask whether the score is shown)
 		bool showScore = false;
+		// whether the score (or one of its views) is shown at a point of the window, where it covers the panes (see App::mousePressed())
+		bool scoreContains(float x, float y) const
+		{
+			return showScore && x >= scoreXOffset && x < scoreXOffset + scoreBackgroundWidth && y >= scoreYOffset && y < scoreYOffset + scoreBackgroundHeight;
+		}
 		int scoreType = 0;
 		// whether the oscilloscope is the view shown (see setShowScore()), which the audio thread reads to copy the output for it
 		std::atomic<bool> showScope{false};

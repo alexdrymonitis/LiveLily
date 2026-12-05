@@ -256,7 +256,14 @@ which also closes the panes whose shells have ended), so libvterm is only used o
 the keys, `Workspace::terminalKey()` sends them to it, apart from Alt with a digit, Ctrl+\ Ctrl+N, Shift+Page Up and Down
 (the scrollback) and Ctrl+Shift+V (paste). The lines that scroll off the screen are kept in the scrollback (libvterm's
 `sb_pushline`), numbered together with the lines of the screen, so a line keeps its number when it scrolls; after Ctrl+\
-Ctrl+N the terminal is in its copy mode (`Terminal::normalKey()`), with a cursor and a selection over both. libvterm is fetched
+Ctrl+N the terminal is in its copy mode (`Terminal::normalKey()`), with a cursor and a selection over both.
+
+The mouse works as in Neovim, in every pane: the front end sends the left button and the wheel to the `App`
+(`mousePressed()`, `mouseDragged()`, `mouseReleased()`, `mouseWheel()`), which leaves out the points the score covers, and
+the `Workspace` finds the pane under the pointer (`paneAt()`): a press makes it active and moves its cursor
+(`Editor::moveCursorToCell()`), a drag selects characters in visual mode (in a terminal, in its copy mode), and the wheel
+scrolls the pane under the pointer (`Editor::scrollLines()`, `Terminal::scroll()`). The test notation has mouse events too
+(`<Click:x,y>`, `<MouseDrag:x,y>`, `<Wheel:x,y,lines>`, see `keys.h`). libvterm is fetched
 and compiled by `CMakeLists.txt`. On Windows, the pipe from the pseudo-console stays open after the shell ends, so the end of
 the shell is found from its process (`processEnded()`), and closing a pane cancels the read the thread may still wait in.
 

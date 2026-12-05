@@ -156,6 +156,11 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		void keyReleasedOsc(int key, int thisEditor) override;
 		// the keys of the window (with the codes of keys.h)
 		void keyPressed(int key) override;
+		// the mouse, in the panes (see Workspace::mousePressed()), unless the score covers the point
+		void mousePressed(float x, float y);
+		void mouseDragged(float x, float y);
+		void mouseReleased(float x, float y);
+		void mouseWheel(float x, float y, int lines);
 		void keyReleased(int key) override;
 		// the following two functions are used to check for key modifiers received from a Python pane
 		pyStdoutStrKeyModifier checkPyStdoutKeyModifier(int ndx);

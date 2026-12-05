@@ -173,6 +173,7 @@ uint64_t gridFingerprint(const CellGrid& grid, uint64_t hash)
 		else {
 			hash = addColor(addString(hash, cell.ch), cell.color);
 		}
+		if (cell.style != 0) hash = addInt(hash, cell.style);
 	}
 	hash = addInt(hash, (int64_t)grid.backgrounds.size());
 	for (const GridRect& rect : grid.backgrounds) hash = addRect(hash, rect);

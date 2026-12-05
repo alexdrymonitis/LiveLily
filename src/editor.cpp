@@ -1242,6 +1242,91 @@ bool Editor::startTerminal(std::string& error)
 }
 
 //--------------------------------------------------------------
+bool Editor::containsPoint(float x, float y)
+{
+	return (x >= frameXOffset && x < frameXOffset + frameWidth && y >= frameYOffset && y < frameYOffset + (maxNumLines * cursorHeight));
+}
+
+//--------------------------------------------------------------
+void Editor::cellAt(float x, float y, int& row, int& col)
+{
+	// the text starts after the line numbers, and the screen of a terminal half a character from the edge of the pane
+	float textX = (terminal ? frameXOffset + halfCharacterWidth : lineNumberWidth + oneAndHalfCharacterWidth + frameXOffset);
+	row = (int)std::floor((y - frameYOffset) / cursorHeight);
+	col = std::max(0, (int)std::floor((x - textX) / std::max(1, oneCharacterWidth)));
+}
+
+//--------------------------------------------------------------
+void Editor::moveCursorToCell(int row, int col)
+{
+	if (terminal || lineCount <= 0) return;
+	int line, column;
+	if (!wrapLines) {
+		line = std::clamp(lineCountOffset + row, 0, lineCount - 1);
+		// only the line of the cursor scrolls horizontally, the others are shown from their start
+		int startPos = (line == cursorLineIndex ? allLines[line].startPos : 0);
+		column = startPos + col;
+	}
+	else if (row < 0) {
+		line = std::max(0, lineCountOffset - 1);
+		column = 0;
+	}
+	else {
+		// the line whose rows include the row, from the first line shown, which can start above the top of the pane
+		int first = -wrapRowSkip;
+		line = lineCountOffset;
+		while (line < lineCount - 1 && first + wrapRowsOf(line) <= row) {
+			first += wrapRowsOf(line);
+			line++;
+		}
+		column = ((row - first) * wrapWidth) + col;
+	}
+	// the line the cursor leaves is shown from its start again
+	if (line != cursorLineIndex && !wrapLines) allLines[cursorLineIndex].startPos = 0;
+	cursorLineIndex = line;
+	int length = (int)allLines[line].str.size();
+	// in normal mode the cursor is on a character, and in insert mode it can be after the last one
+	column = std::min(column, (inserting ? length : std::max(0, length - 1)));
+	setCursorColumn(column);
+	int tabIndex = didWeLandOnATab();
+	if (tabIndex >= 0) cursorPos = tabIndex;
+	arrowCursorPos = cursorPos;
+}
+
+//--------------------------------------------------------------
+void Editor::startMouseSelection()
+{
+	if (terminal) return;
+	if (inserting) {
+		// leaving insert mode moves the cursor back by one, so it is put back where it was
+		int line = cursorLineIndex, column = getCursorColumn();
+		setInserting(false);
+		cursorLineIndex = line;
+		setCursorColumn(std::min(column, std::max(0, (int)allLines[line].str.size() - 1)));
+	}
+	startVisualSelection(0);
+}
+
+//--------------------------------------------------------------
+void Editor::scrollLines(int lines)
+{
+	if (terminal || lineCount <= 0) return;
+	// as far as the last line at the bottom of the pane, as drawText() keeps it
+	lineCountOffset = std::clamp(lineCountOffset - lines, 0, std::max(0, lineCount - maxNumLines));
+	wrapRowSkip = 0;
+	// the cursor stays in the pane, in the same column, as in Neovim
+	int line = std::clamp(cursorLineIndex, lineCountOffset, std::max(lineCountOffset, lineCountOffset + maxNumLines - 1));
+	line = std::min(line, lineCount - 1);
+	if (line != cursorLineIndex) {
+		int column = getCursorColumn();
+		if (!wrapLines) allLines[cursorLineIndex].startPos = 0;
+		cursorLineIndex = line;
+		int length = (int)allLines[line].str.size();
+		setCursorColumn(std::min(column, (inserting ? length : std::max(0, length - 1))));
+	}
+}
+
+//--------------------------------------------------------------
 void Editor::drawTerminal()
 {
 	// the screen follows the size of the pane, which changes with the layout and with the area below the panes (see offsetMaxNumLines())

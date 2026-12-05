@@ -44,6 +44,11 @@ vertically and horizontally, and in normal mode Ctrl+W
 followed by h, j, k, or l moves to the pane on the left,
 below, above, or on the right.
 
+The mouse works as in Neovim: a click makes the pane under
+it active and moves the cursor there, dragging selects
+text (in visual mode, so y copies it), and the wheel
+scrolls the pane under the mouse.
+
 A pane can also be a terminal, with your shell in it
 (cmd.exe on Windows, Windows 10 1809 or later):
 type :vert term in normal mode for one beside the pane,
@@ -59,7 +64,11 @@ off the top of the terminal, and Ctrl+Shift+V pastes. After
 Ctrl+\ Ctrl+N, a cursor moves over the terminal and those
 lines as in normal mode (h, j, k, l, 0, $, gg, G, PageUp,
 PageDown, Ctrl+U, Ctrl+D), v or V selects, y copies to the
-clipboard, and p pastes it into the terminal.
+clipboard, and p pastes it into the terminal. With the
+mouse, dragging over a terminal selects in the same way,
+and the wheel scrolls through the lines that went off its
+top. A click on a terminal makes it active, so you can type
+in it.
 
 
 Help files

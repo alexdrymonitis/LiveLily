@@ -144,8 +144,16 @@ int main(int argc, char* argv[])
 	if (!TestRun::runFile(app.workspace, session, testFile, out, keys)) return 0;
 	app.draw();
 	for (const KeyEvent& event : keys) {
-		if (event.press) app.keyPressed(event.key);
-		else app.keyReleased(event.key);
+		switch (event.kind) {
+			case KeyEvent::Kind::mouseDown: app.mousePressed((float)event.x, (float)event.y); break;
+			case KeyEvent::Kind::mouseDrag: app.mouseDragged((float)event.x, (float)event.y); break;
+			case KeyEvent::Kind::mouseUp: app.mouseReleased((float)event.x, (float)event.y); break;
+			case KeyEvent::Kind::wheel: app.mouseWheel((float)event.x, (float)event.y, event.lines); break;
+			default:
+				if (event.press) app.keyPressed(event.key);
+				else app.keyReleased(event.key);
+				break;
+		}
 		app.draw();
 		if (window.quitting) break;
 	}
