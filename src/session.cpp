@@ -1836,7 +1836,7 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 
 	// the methods that concern only what is shown go to the front end (see scoreViewCommand())
 	// a command given as their argument (e.g. \score.movex \rand 1 10) is evaluated first, and the method gets its value
-	static const std::vector<std::string> viewMethods = {"colors", "show", "hide", "beattype", "movex", "movey", "recenter", "numbars", "update"};
+	static const std::vector<std::string> viewMethods = {"colors", "show", "hide", "beattype", "movex", "movey", "recenter", "numbars", "update", "view"};
 	if (std::find(viewMethods.begin(), viewMethods.end(), commands[0]) != viewMethods.end()) {
 		const std::string& method = commands[0];
 		if ((method == "movex" || method == "movey" || method == "numbars") && commands.size() >= 2 && !isNumber(commands[1])) {

@@ -2151,6 +2151,13 @@ std::string Views::scoreViewCommand(const std::vector<std::string>& commands)
 		}
 	}
 
+	else if (commands[0].compare("view") == 0) {
+		if (commands.size() != 2 || (commands[1] != "vert" && commands[1] != "horz")) {
+			return "\\score.view takes one argument, \"vert\" or \"horz\"";
+		}
+		swapScorePosition(commands[1] == "vert" ? 0 : 1);
+	}
+
 	else if (commands[0].compare("beattype") == 0) {
 		if (commands.size() < 2) {
 			return "\"beattype\" takes a 1 or a 2 as an argument";

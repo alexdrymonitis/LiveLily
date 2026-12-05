@@ -216,6 +216,7 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['v']["val"] = Colors::violet;
 	commandsMap[livelily]['v']["valndx"] = Colors::violet;
 	commandsMap[livelily]['v']["valthresh"] = Colors::violet;
+	commandsMap[livelily]['v']["view"] = Colors::violet;
 	commandsMap[livelily]['v']["volume"] = Colors::violet;
 
 	// arguments
@@ -228,7 +229,7 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['c']["char"] = Colors::skyBlue;
 	commandsMap[livelily]['f']["fr"] = Colors::skyBlue;
 	commandsMap[livelily]['f']["framerate"] = Colors::skyBlue;
-	commandsMap[livelily]['h']["hor"] = Colors::skyBlue;
+	commandsMap[livelily]['h']["horz"] = Colors::skyBlue;
 	commandsMap[livelily]['i']["immediately"] = Colors::skyBlue;
 	commandsMap[livelily]['i']["invert"] = Colors::skyBlue;
 	commandsMap[livelily]['l']["line"] = Colors::skyBlue;
