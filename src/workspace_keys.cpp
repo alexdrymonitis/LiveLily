@@ -5,6 +5,7 @@
 #include "session.h"
 #include "osc.h"
 #include "terminal.h"
+#include "keys.h"
 #include <algorithm>
 #include <string>
 
@@ -63,11 +64,13 @@ bool Workspace::terminalKey(int key)
 	if (pane.terminalTakesKeys) {
 		// Alt with a digit makes another pane active, as in any pane
 		if (altPressed && key >= '1' && key <= '9') return false;
-		// Ctrl+\ Ctrl+N makes the pane take the keys of the panes, as in Vim, and Ctrl+\ with any other key goes to the terminal
+		// Ctrl+\ Ctrl+N makes the pane take the keys of the panes (the copy mode of the terminal, see Terminal::enterCopyMode()), as in Vim
+		// and Ctrl+\ with any other key goes to the terminal
 		if (terminalEscapePending) {
 			terminalEscapePending = false;
 			if (ctrlPressed && (key == 'n' || key == 'N')) {
 				pane.terminalTakesKeys = false;
+				pane.getTerminal()->enterCopyMode();
 				return true;
 			}
 			pane.getTerminal()->key('\\', false, true, false);
@@ -76,14 +79,43 @@ bool Workspace::terminalKey(int key)
 			terminalEscapePending = true;
 			return true;
 		}
+		// Shift+Page Up and Shift+Page Down show the lines that scrolled off the top of the screen, as in most terminals
+		if (shiftPressed && !ctrlPressed && (key == Key::pageUp || key == Key::pageDown)) {
+			int page = std::max(1, pane.getTerminal()->getRows() - 1);
+			pane.getTerminal()->scroll(key == Key::pageUp ? page : -page);
+			return true;
+		}
+		// Ctrl+Shift+V pastes the clipboard, as in most terminals
+		if (ctrlPressed && key == 'V') {
+			pane.getTerminal()->paste(Editor::host->clipboard());
+			return true;
+		}
 		pane.getTerminal()->key(key, shiftPressed, ctrlPressed, altPressed);
 		return true;
 	}
-	// the keys of the panes: with Ctrl or Alt (e.g. Ctrl+w and the key after it, Ctrl+Shift+V, Alt with a digit), : and Esc
-	// and i, a, or Return give the keys to the terminal again, as in Vim; the pane has no text, so the other keys do nothing
-	if (ctrlPressed || altPressed || ctrlWPressed || key == ':' || key == 27) return false;
-	if (key == 'i' || key == 'a' || key == 'I' || key == 'A' || key == 13) pane.terminalTakesKeys = true;
-	return true;
+	// the copy mode: the keys of the panes with Alt (Alt with a digit) and after Ctrl+w, and : (a command of the shell of LiveLily)
+	// the keys that move the cursor over the screen and the scrollback, select (v, V), and copy (y) to the clipboard
+	// i, a, or Return give the keys to the terminal again, and p pastes the clipboard into it and gives them back, as in Vim
+	if (altPressed || ctrlWPressed || key == ':') return false;
+	std::string yanked;
+	switch (pane.getTerminal()->normalKey(key, ctrlPressed, yanked)) {
+		case Terminal::NormalAction::notHandled:
+			return false;
+		case Terminal::NormalAction::yanked:
+			Editor::host->setClipboard(yanked);
+			return true;
+		case Terminal::NormalAction::toInput:
+			pane.terminalTakesKeys = true;
+			pane.getTerminal()->leaveCopyMode();
+			return true;
+		case Terminal::NormalAction::paste:
+			pane.terminalTakesKeys = true;
+			pane.getTerminal()->leaveCopyMode();
+			pane.getTerminal()->paste(Editor::host->clipboard());
+			return true;
+		default:
+			return true;
+	}
 }
 
 //--------------------------------------------------------------

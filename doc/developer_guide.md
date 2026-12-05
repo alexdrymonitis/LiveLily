@@ -253,7 +253,10 @@ macOS, and ConPTY with `%COMSPEC%` on Windows 10 1809 or later, looked up when i
 older versions); a thread
 waits for what the shell writes, and the main thread gives it to libvterm in every frame (`Workspace::updateTerminals()`,
 which also closes the panes whose shells have ended), so libvterm is only used on the main thread. While the terminal takes
-the keys, `Workspace::terminalKey()` sends them to it, apart from Alt with a digit and Ctrl+\ Ctrl+N. libvterm is fetched
+the keys, `Workspace::terminalKey()` sends them to it, apart from Alt with a digit, Ctrl+\ Ctrl+N, Shift+Page Up and Down
+(the scrollback) and Ctrl+Shift+V (paste). The lines that scroll off the screen are kept in the scrollback (libvterm's
+`sb_pushline`), numbered together with the lines of the screen, so a line keeps its number when it scrolls; after Ctrl+\
+Ctrl+N the terminal is in its copy mode (`Terminal::normalKey()`), with a cursor and a selection over both. libvterm is fetched
 and compiled by `CMakeLists.txt`. On Windows, the pipe from the pseudo-console stays open after the shell ends, so the end of
 the shell is found from its process (`processEnded()`), and closing a pane cancels the read the thread may still wait in.
 

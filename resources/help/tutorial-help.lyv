@@ -54,6 +54,12 @@ them back to the panes, so that Ctrl+W, :, or Alt with a
 digit work as in any pane, and i or Enter gives them to
 the terminal again. Alt with a digit works from inside the
 terminal too.
+Shift+PageUp and Shift+PageDown show the lines that went
+off the top of the terminal, and Ctrl+Shift+V pastes. After
+Ctrl+\ Ctrl+N, a cursor moves over the terminal and those
+lines as in normal mode (h, j, k, l, 0, $, gg, G, PageUp,
+PageDown, Ctrl+U, Ctrl+D), v or V selects, y copies to the
+clipboard, and p pastes it into the terminal.
 
 
 Help files

@@ -1250,7 +1250,7 @@ void Editor::drawTerminal()
 	terminal->resize(termRows, termCols);
 	textGrid.resize(termRows, termCols);
 	gutterGrid.resize(0, 0);
-	terminal->fill(textGrid, host->editorForeground(), host->editorBackground(), activity && terminalTakesKeys && !typingShell);
+	terminal->fill(textGrid, host->editorForeground(), host->editorBackground(), activity && !typingShell);
 	float textX = frameXOffset + halfCharacterWidth;
 	// the position of the cursor on the screen, for moving between panes (see Workspace::moveToPane())
 	cursorScreenRow = textGrid.cursor.row;
@@ -1328,7 +1328,13 @@ void Editor::drawPaneSeparator()
 		if (fileEdited) fileName += "*";
 	}
 	std::string mode;
-	if (terminal) mode = (terminalTakesKeys ? "TERMINAL" : "");
+	if (terminal) {
+		// the copy mode shows its selection as visual mode, and the view of the scrollback how many lines it goes back
+		if (terminalTakesKeys) mode = "TERMINAL";
+		else if (terminal->selectionMode() == 1) mode = "VISUAL";
+		else if (terminal->selectionMode() == 2) mode = "VISUAL LINE";
+		if (terminal->scrolledBack() > 0) mode += (mode.empty() ? "" : " ") + std::string("-") + std::to_string(terminal->scrolledBack());
+	}
 	else if (inserting) mode = "INSERT";
 	else if (visualMode && selectionMode == 1) mode = "VISUAL LINE";
 	else if (visualMode && selectionMode == 2) mode = "VISUAL BLOCK";
