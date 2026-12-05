@@ -119,6 +119,12 @@ the playing beat of the current bar.
 
 \score.beattype 2
 
+\score.view sets the view of the score: vert shows it
+beside the panes (vertical view), and horz below or above
+them (horizontal view), as Ctrl+P and Ctrl+Shift+P do.
+
+\score.view horz
+
 \score.numbars sets how many bars are displayed (1 or more).
 \score.movex and \score.movey move the score by a number of
 pixels, and \score.recenter brings it back to its place.

@@ -9,13 +9,13 @@ Ctrl+W followed by q (Ctrl+W alone in insert mode, or
 :q) and the pane gets its text back.
 
 To open the help file in a new pane instead, add vert or
-hor as a second argument:
+horz as a second argument:
 
 \help \tempo vert
 
-\help \tempo hor
+\help \tempo horz
 
-vert splits the window vertically and hor splits it
+vert splits the window vertically and horz splits it
 horizontally, like the keyboard shortcuts for new panes.
 
 If no help file exists for the command, you get the error

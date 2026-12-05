@@ -56,7 +56,7 @@ The help file replaces the text of the pane, like this
 tutorial. Close it with Ctrl+W followed by q in normal
 mode (or Ctrl+W alone in insert mode, or :q), and the
 pane gets its text back. To open it in a new pane
-instead, add vert or hor:
+instead, add vert or horz:
 
 \help \bar vert
 
