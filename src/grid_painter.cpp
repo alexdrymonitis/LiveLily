@@ -1,5 +1,7 @@
 #include "grid_painter.h"
 #include <algorithm>
+#include <cmath>
+#include <vector>
 
 namespace {
 
@@ -33,6 +35,55 @@ void paintRect(const GridRect& rect, const GridGeometry& g, float brightness)
 	if (rect.outline) cv().setFill(true);
 }
 
+// the block elements of Unicode (U+2580 to U+259F, e.g. the half blocks of a QR code drawn in a terminal) are drawn as rectangles
+// of their cells, as terminals draw them, as the font of the editor has none, and those of another font don't fill the cells
+// and are as wide as their own font's characters, which distorted what they draw
+// returns false for any other character
+bool isBlockElement(const std::string& ch)
+{
+	return ch.size() == 3 && (uint8_t)ch[0] == 0xE2 && (uint8_t)ch[1] == 0x96 && (uint8_t)ch[2] >= 0x80 && (uint8_t)ch[2] <= 0x9F;
+}
+
+bool paintBlockElement(const std::string& ch, Color color, float brightness, float left, float top, float width, float height)
+{
+	if (!isBlockElement(ch)) return false;
+	int code = (uint8_t)ch[2] - 0x80;
+	// the parts of the cell to fill, as fractions of its width and height: left, top, right, bottom
+	struct Part { float x0, y0, x1, y1; };
+	std::vector<Part> parts;
+	float alpha = 1;
+	if (code == 0x00) parts.push_back({0, 0, 1, 0.5f});
+	// lower one to seven eighths, and the full block
+	else if (code <= 0x08) parts.push_back({0, 1 - (code / 8.0f), 1, 1});
+	// left seven eighths to one eighth
+	else if (code <= 0x0F) parts.push_back({0, 0, (16 - code) / 8.0f, 1});
+	else if (code == 0x10) parts.push_back({0.5f, 0, 1, 1});
+	// light, medium, and dark shade, as the full block with an alpha
+	else if (code <= 0x13) {
+		parts.push_back({0, 0, 1, 1});
+		alpha = (code - 0x10) * 0.25f;
+	}
+	else if (code == 0x14) parts.push_back({0, 0, 1, 0.125f});
+	else if (code == 0x15) parts.push_back({0.875f, 0, 1, 1});
+	else {
+		// the quadrants, by which of upper left, upper right, lower left, and lower right they fill
+		static const int quadrants[10] = {0b0010, 0b0001, 0b1000, 0b1011, 0b1001, 0b1110, 0b1101, 0b0100, 0b0110, 0b0111};
+		int q = quadrants[code - 0x16];
+		if (q & 0b1000) parts.push_back({0, 0, 0.5f, 0.5f});
+		if (q & 0b0100) parts.push_back({0.5f, 0, 1, 0.5f});
+		if (q & 0b0010) parts.push_back({0, 0.5f, 0.5f, 1});
+		if (q & 0b0001) parts.push_back({0.5f, 0.5f, 1, 1});
+	}
+	setColor(color, brightness, (int)(255 * alpha));
+	// the edges are whole pixels, so that the blocks of cells next to each other meet without a gap or an overlap
+	for (const Part& part : parts) {
+		float x0 = std::round(left + (part.x0 * width)), x1 = std::round(left + (part.x1 * width));
+		float y0 = std::round(top + (part.y0 * height)), y1 = std::round(top + (part.y1 * height));
+		if (x1 > x0 && y1 > y0) cv().rect(x0, y0, x1 - x0, y1 - y0);
+	}
+	return true;
+}
+
 // the text of the cells of a row from a column to another, in runs of the same color and style, as the editor drew it token by token
 // bold is drawn twice, one pixel apart, as the font of the editor has no bold face, and underline and strikethrough are lines
 void paintText(const CellGrid& grid, const GridGeometry& g, Font& font, float brightness, int row, int fromCol, int toCol)
@@ -45,9 +96,15 @@ void paintText(const CellGrid& grid, const GridGeometry& g, Font& font, float br
 			col++;
 			continue;
 		}
+		if (isBlockElement(first.ch)) {
+			paintBlockElement(first.ch, first.color, brightness, g.x + (col * g.cellWidth), rowTop(g, row, false), (float)g.cellWidth, g.cellHeight);
+			col++;
+			continue;
+		}
 		std::string run;
 		int start = col;
-		while (col < toCol && !grid.at(row, col).ch.empty() && grid.at(row, col).color == first.color && grid.at(row, col).style == first.style) {
+		while (col < toCol && !grid.at(row, col).ch.empty() && !isBlockElement(grid.at(row, col).ch) &&
+				grid.at(row, col).color == first.color && grid.at(row, col).style == first.style) {
 			run += grid.at(row, col).ch;
 			col++;
 		}
