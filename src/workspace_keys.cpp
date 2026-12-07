@@ -245,7 +245,7 @@ void Workspace::executeKeyPressed(int key)
 			bool dWasPressed = dPressed;
 			dPressed = false;
 			// after Ctrl+w in normal mode: h, j, k, and l move to the pane on the left, below, above, and on the right
-			// q and c close the pane, and any other key (e.g. Esc) cancels Ctrl+w
+			// q and c close the pane, o closes all other panes, and any other key (e.g. Esc) cancels Ctrl+w
 			bool ctrlWWasPressed = ctrlWPressed;
 			ctrlWPressed = false;
 			if (ctrlWWasPressed && !editors[session.whichPane].getInserting() && !editors[session.whichPane].isTypingShell()) {
@@ -258,6 +258,9 @@ void Workspace::executeKeyPressed(int key)
 					case 'c':
 						if (editors[session.whichPane].isHelpFileOpen()) editors[session.whichPane].closeHelpFile();
 						else requestClosePane();
+						break;
+					case 'o':
+						requestOnlyPane();
 						break;
 					default:
 						break;
@@ -599,6 +602,40 @@ void Workspace::requestClosePane()
 }
 
 //--------------------------------------------------------------
+void Workspace::requestOnlyPane()
+{
+	if (editors.size() <= 1) return;
+	onlyPane = session.whichPane;
+	quitPromptPanes.clear();
+	for (auto& editor : editors) {
+		if (editor.first == onlyPane) continue;
+		if (editor.second.isTerminal()) {
+			if (!editor.second.getTerminal()->runningProgram().empty()) quitPromptPanes.push_back(editor.first);
+		}
+		else if (editor.second.isFileEdited() && !editor.second.isHelpFileOpen()) quitPromptPanes.push_back(editor.first);
+	}
+	if (quitPromptPanes.empty()) {
+		closeOtherPanes();
+		return;
+	}
+	quitPromptFor = QuitPromptFor::otherPanes;
+	quitPromptNext();
+}
+
+//--------------------------------------------------------------
+void Workspace::closeOtherPanes()
+{
+	if (editors.find(onlyPane) == editors.end()) return;
+	if (onlyPane != session.whichPane) setActivePane(onlyPane);
+	// closePane() keeps the active pane active, whose key goes down when a pane before it closes
+	while (editors.size() > 1) {
+		int other = (editors.begin()->first != session.whichPane ? editors.begin()->first : std::next(editors.begin())->first);
+		closePane(other);
+	}
+	host.revealActivePane();
+}
+
+//--------------------------------------------------------------
 void Workspace::requestNewSession()
 {
 	quitPromptPanes.clear();
@@ -656,6 +693,7 @@ void Workspace::quitPromptNext()
 		editors[session.whichPane].setTypingShell(false);
 		editors[session.whichPane].setShowingShell(false);
 		if (what == QuitPromptFor::closePane) removePane();
+		else if (what == QuitPromptFor::otherPanes) closeOtherPanes();
 		else newSession();
 		return;
 	}
@@ -666,7 +704,11 @@ void Workspace::quitPromptNext()
 		editor.second.setShowingShell(false);
 	}
 	// the pane that is asked for becomes the active one, so it can be seen which file it is
-	if (pane != session.whichPane && editors.find(pane) != editors.end()) setActivePane(pane);
+	// and the score moves away from it, if it covers it
+	if (pane != session.whichPane && editors.find(pane) != editors.end()) {
+		setActivePane(pane);
+		host.revealActivePane();
+	}
 	quitPromptState = 1;
 	if (editors[session.whichPane].isTerminal()) {
 		shellStr = editors[session.whichPane].getTerminal()->runningProgram() + " runs in this terminal, end it? y/n";

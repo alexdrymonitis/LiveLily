@@ -42,7 +42,10 @@ Ctrl+S saves the pane, and Ctrl+O opens a file.
 Ctrl+Shift+V and Ctrl+Shift+H split the window into panes
 vertically and horizontally, and in normal mode Ctrl+W
 followed by h, j, k, or l moves to the pane on the left,
-below, above, or on the right.
+below, above, or on the right. Ctrl+W followed by o
+closes all panes but the active one, asking first about
+the panes with changes that are not saved, or with a
+program running in their terminal.
 
 The mouse works as in Neovim: a click makes the pane under
 it active and moves the cursor there, dragging selects

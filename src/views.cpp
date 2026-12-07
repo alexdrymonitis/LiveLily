@@ -1771,7 +1771,12 @@ void Views::swapScorePosition(int orientation)
 				}
 			}
 			// if we change from horizontal to vertical view, set the coordinates of the panes
-			if (setCoords) workspace->layout();
+			// and with any other layout of the panes, the panes it covers in part get the part it doesn't cover (see Workspace::fitPanesToScore())
+			// which changes when the score moves to the other side
+			if (setCoords || (!(paneSplitOrientation == 1 && numPanes.size() == 2) && !(paneSplitOrientation == 0 && numPanes.size() < 3 &&
+						(numPanes.size() == 1 || (numPanes[0] == 1 && numPanes[1] == 1))))) {
+				workspace->layout();
+			}
 			break;
 		case 1:
 			scoreXOffset = 0;
@@ -1834,6 +1839,8 @@ void Views::swapScorePosition(int orientation)
 				// as is the case with scoreXOffset and scoreBarckgroundWidth, in the case above
 				if (scoreYOffset == 0) scoreYOffset = (areaBottom() / 2);
 				else scoreYOffset = 0;
+				// the panes the score covers in part get the part it doesn't cover (see Workspace::fitPanesToScore())
+				workspace->layout();
 			}
 			view.pianoRollKeysWidth = scoreBackgroundWidth / view.pianoRollLength;
 			view.pianoRollKeysHeight = scoreBackgroundHeight / KEYSWIDTHCOEFF;
@@ -2454,7 +2461,7 @@ WorkspaceHost::ScorePlacement Views::scorePlacement()
 {
 	// at the start of the window: on the left when beside the panes (orientation 0), at the top when above or below them (1)
 	bool atStart = (scoreOrientation == 0 ? scoreXOffset == 0 : scoreYOffset == 0);
-	return {isScoreVisible(), scoreOrientation, atStart};
+	return {isScoreVisible(), scoreOrientation, atStart, scoreXOffset, scoreYOffset, scoreBackgroundWidth, scoreBackgroundHeight};
 }
 
 //--------------------------------------------------------------

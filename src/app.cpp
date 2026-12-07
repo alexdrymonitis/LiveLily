@@ -733,6 +733,19 @@ void App::draw()
 			paintVisible(it->second.takePaints());
 		}
 	}
+	// the places in the bottom row of the panes left by panes that are above the score, below them, as empty status lines
+	// so that the status lines of the other panes in that row don't look cut, if there are any (see Workspace::fitPanesToScore())
+	if (!workspace.statusGaps.empty() && placement.visible && placement.orientation == 1 && !placement.atStart) {
+		bool othersInRow = false;
+		for (auto& editor : editors) {
+			if (editor.second.getFrameYOffset() + editor.second.getFrameHeight() >= workspace.belowBase - 1) othersInRow = true;
+		}
+		if (othersInRow) {
+			float cellHeight = workspaceMetrics().cellHeight;
+			canvas.setColor(atBrightness(Colors::white, brightnessCoeff));
+			for (const auto& gap : workspace.statusGaps) canvas.rect(gap.first, workspace.panesBottom() - cellHeight, gap.second, cellHeight);
+		}
+	}
 	// the shell, or the messages of the lines, below the panes (see Workspace::fillBelowArea())
 	workspace.fillBelowArea();
 	paintBelowGrid();

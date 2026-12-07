@@ -133,11 +133,65 @@ void Workspace::layout()
 	// between the last line of an editor and that area
 	belowBase = (float)maxNumLines * m.cellHeight;
 	belowTop = belowBase;
+	// the panes the score covers in part, when the layout above doesn't arrange them around it (one pane, or two)
+	bool arranged = ((numPanes.size() == 1 && numPanes[0] == 1) || (numPanes.size() == 2 && numPanes[0] == 1 && numPanes[1] == 1));
+	statusGaps.clear();
+	if (score.visible && !arranged) fitPanesToScore(score, m.cellWidth, m.cellHeight);
 	// the panes have a new layout, which the shell makes shorter again if it needs to (see layoutPanesForShell())
 	paneBase.clear();
 	// the area below the panes is reset, so its size is calculated again in fillBelowArea()
 	// for the lines that are shown in it, which are broken again to fit the width of the window (e.g. after it is resized)
 	tracebackNumLinesShown = shellNumLinesShown = -1;
+}
+
+//--------------------------------------------------------------
+void Workspace::fitPanesToScore(const WorkspaceHost::ScorePlacement& score, float cellWidth, float cellHeight)
+{
+	if (score.width <= 0 || score.height <= 0 || cellHeight <= 0) return;
+	float scoreRight = score.x + score.width, scoreBottom = score.y + score.height;
+	for (auto& editor : editors) {
+		Editor& pane = editor.second;
+		float left = pane.getFrameXOffset(), top = pane.getFrameYOffset();
+		float right = left + pane.getFrameWidth();
+		int numLines = pane.getMaxNumLinesReset();
+		float bottom = top + ((float)numLines * cellHeight);
+		// a pane the score doesn't reach
+		if (score.x >= right - 1 || scoreRight <= left + 1 || score.y >= bottom - 1 || scoreBottom <= top + 1) continue;
+		if (score.orientation == 1) {
+			// the score is above or below all the width of the pane, so the pane keeps its whole lines above or below it
+			// (with its status line), and a pane the score leaves less than a line of text and the status line to stays as it is
+			// it is covered, as with two rows of panes, where the score covers one of them
+			if (score.y <= top + 1) {
+				int skipped = (int)std::ceil(((scoreBottom - top) / cellHeight) - 0.001f);
+				if (numLines - skipped < 2) continue;
+				pane.setFrameYOffset(top + ((float)skipped * cellHeight));
+				pane.setFrameHeight((float)(numLines - skipped) * cellHeight);
+				pane.setMaxNumLines(numLines - skipped);
+			}
+			else {
+				int kept = (int)std::floor(((score.y - top) / cellHeight) + 0.001f);
+				if (kept < 2) continue;
+				// a pane at the bottom of its column leaves its place in the bottom row
+				if (bottom >= belowBase - 1) statusGaps.push_back({left, right - left});
+				pane.setFrameHeight((float)kept * cellHeight);
+				pane.setMaxNumLines(kept);
+			}
+		}
+		else {
+			// the score is beside the pane, so the pane keeps the part on the other side, if it is at least two characters wide
+			float minWidth = cellWidth * 2;
+			if (score.x <= left + 1) {
+				if (right - scoreRight < minWidth) continue;
+				pane.setFrameXOffset(scoreRight);
+				pane.setFrameWidth(right - scoreRight);
+			}
+			else {
+				if (score.x - left < minWidth) continue;
+				pane.setFrameWidth(score.x - left);
+			}
+		}
+		pane.setMaxCharactersPerString();
+	}
 }
 
 //--------------------------------------------------------------

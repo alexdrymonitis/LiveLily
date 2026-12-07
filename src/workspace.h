@@ -50,6 +50,11 @@ class WorkspaceHost
 			bool visible;
 			int orientation;
 			bool atStart;
+			// the rectangle the score covers, in pixels
+			float x = 0;
+			float y = 0;
+			float width = 0;
+			float height = 0;
 		};
 		virtual ScorePlacement scorePlacement() = 0;
 		// moves the score to the other side of the window, in the same orientation (it lays out the panes again)
@@ -107,6 +112,14 @@ class Workspace
 		void setupFirstPane();
 		// sets the position and size of every pane, from the layout of the panes and the size of the window, leaving room to the score
 		void layout();
+		// a pane the score covers in part (e.g. a pane of a column, with the score above or below all columns) gets the part
+		// the score doesn't cover, so that it scrolls and its terminal is as large as that part, as if it were split there
+		// (see layout(), which arranges the panes around the score itself with one pane, or two)
+		void fitPanesToScore(const WorkspaceHost::ScorePlacement& score, float cellWidth, float cellHeight);
+		// the parts of the bottom row of the panes (their left edge and width) whose panes are above the score, below them
+		// (see fitPanesToScore()), where the status lines of those panes were, and which are drawn as empty status lines
+		// so that the status lines of the other panes in that row aren't cut (see App::drawPanes())
+		std::vector<std::pair<float, float>> statusGaps;
 		// sets the row and column of every pane from the layout of the panes
 		void setPanesRowsAndCols();
 		// adds a pane next to the active one, side by side (Ctrl+Shift+V, :vsplit) or one above the other (Ctrl+Shift+H, :split), as in Vim
@@ -241,9 +254,14 @@ class Workspace
 		int quitPromptState = 0;
 		// Ctrl+n asks the same about every pane, before it closes all panes but one and clears the session
 		void requestNewSession();
-		// what the question is asked for: quitting, closing the active pane, or a new session
-		enum class QuitPromptFor { quit, closePane, newSession };
+		// Ctrl+w o closes all panes but the active one, as in Vim, after asking the same about every other pane
+		void requestOnlyPane();
+		void closeOtherPanes();
+		// what the question is asked for: quitting, closing the active pane, a new session, or closing all other panes
+		enum class QuitPromptFor { quit, closePane, newSession, otherPanes };
 		QuitPromptFor quitPromptFor = QuitPromptFor::quit;
+		// the pane that stays with Ctrl+w o, as the questions make the pane they ask for active
+		int onlyPane = 0;
 		// the panes that are left to ask for
 		std::vector<int> quitPromptPanes;
 
