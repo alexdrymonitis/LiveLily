@@ -221,6 +221,8 @@ class Instrument
 		std::map<int, std::vector<uint64_t>> glissDursMs;
 		std::map<int, std::vector<int>> midiGlissDurs;
 		std::map<int, std::vector<std::vector<int>>> articulations;
+		// the articulations of every note as numbers, which were sent as MIDI program changes, which select another sound instead
+		// so they aren't sent, and are kept for the sequencer to play the articulations of MIDI instruments itself
 		std::map<int, std::vector<std::vector<int>>> midiArticulationVals;
 		std::map<int, std::vector<bool>> isSlurred;
 		std::map<int, std::vector<bool>> isCluster;
@@ -271,6 +273,11 @@ class Instrument
 		std::vector<int> glissVoices;
 		// the voice of every MIDI note that is on, so that its note off goes to the same channel
 		std::map<int, int> midiNoteVoices;
+		// the MIDI note a rhythmic instrument plays (\instname.note), instead of the one of its staff (59), -1 for that one
+		// e.g. 42 for a closed hi-hat of a General MIDI drum kit, so that several rhythmic instruments can play one kit
+		int rhythmNote = -1;
+		// the note that was sent for every MIDI note that is on, so that its note off is the same also if \instname.note changes
+		std::map<int, int> midiSentNotes;
 		// how many voices this instrument has used, to stop the sound of all of them
 		int numMidiVoices = 1;
 		int64_t glissTimeStamp;

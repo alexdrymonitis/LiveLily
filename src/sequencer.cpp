@@ -146,6 +146,10 @@ int Sequencer::midiVoiceChannel(Instrument& inst, int voice)
 void Sequencer::midiNoteOn(Instrument& inst, int note, int velocity, int voice)
 {
 	inst.midiNoteVoices[note] = voice;
+	// a rhythmic instrument plays the note set with \instname.note, if it has one
+	int sent = (inst.isRhythm() && inst.rhythmNote >= 0 ? inst.rhythmNote : note);
+	inst.midiSentNotes[note] = sent;
+	note = sent;
 	inst.numMidiVoices = std::max(inst.numMidiVoices, voice + 1);
 	int channel = midiVoiceChannel(inst, voice);
 	if (logged(midiText(inst, "note on", channel, note, velocity))) return;
@@ -163,6 +167,12 @@ void Sequencer::midiNoteOff(Instrument& inst, int note)
 		voice = it->second;
 		inst.midiNoteVoices.erase(it);
 	}
+	// the note that was sent for it (see midiNoteOn())
+	auto sentIt = inst.midiSentNotes.find(note);
+	if (sentIt != inst.midiSentNotes.end()) {
+		note = sentIt->second;
+		inst.midiSentNotes.erase(sentIt);
+	}
 	int channel = midiVoiceChannel(inst, voice);
 	if (logged(midiText(inst, "note off", channel, note))) return;
 	if (inst.getSoundFontChannel() >= 0) sharedData->soundFonts.noteOff(channel, note);
@@ -179,12 +189,16 @@ void Sequencer::midiPitchBend(Instrument& inst, int value, int voice)
 }
 
 //--------------------------------------------------------------
-void Sequencer::midiProgramChange(Instrument& inst, int program)
+bool Sequencer::sharesMidiChannel(Instrument& inst, int channel)
 {
-	// articulations are sent as program changes, which on a SoundFont would select another instrument, so they are not sent there
-	if (inst.getSoundFontChannel() >= 0) return;
-	if (logged(midiText(inst, "program change", inst.getMidiChan(), program))) return;
-	midi->programChange(inst.getMidiPort(), inst.getMidiChan(), program);
+	for (auto& other : sharedData->instruments) {
+		Instrument& o = other.second;
+		if (&o == &inst || !o.isMidi() || o.getSoundFontChannel() >= 0 || o.getMidiPort() != inst.getMidiPort()) continue;
+		for (int voice = 0; voice < std::max(1, o.numMidiVoices); voice++) {
+			if (midiVoiceChannel(o, voice) == channel) return true;
+		}
+	}
+	return false;
 }
 
 //--------------------------------------------------------------
@@ -193,7 +207,10 @@ void Sequencer::midiAllSoundOff(Instrument& inst)
 	// the sound stops on the channels of all voices of the instrument, which bend back to no bend
 	for (int voice = 0; voice < inst.numMidiVoices; voice++) {
 		int channel = midiVoiceChannel(inst, voice);
-		if (logged(midiText(inst, "all sound off", channel, 0))) {}
+		// not on a MIDI channel another instrument plays on too (e.g. a hi-hat, a snare, and a kick on one drum machine)
+		// whose sound it would stop, so this one stops with the note offs of its notes only (see silenceInstrument())
+		bool shared = (inst.getSoundFontChannel() < 0 && sharesMidiChannel(inst, channel));
+		if (shared || logged(midiText(inst, "all sound off", channel, 0))) {}
 		else if (inst.getSoundFontChannel() >= 0) {
 			sharedData->soundFonts.allSoundOff(channel);
 		}
@@ -204,6 +221,7 @@ void Sequencer::midiAllSoundOff(Instrument& inst)
 		if (voice > 0) midiPitchBend(inst, 0, voice);
 	}
 	inst.midiNoteVoices.clear();
+	inst.midiSentNotes.clear();
 	inst.lastPitchBendSent = INT_MIN;
 }
 
@@ -215,9 +233,11 @@ void Sequencer::silenceInstrument(Instrument& inst)
 	if (inst.isMidi()) {
 		for (auto& note : inst.midiNoteVoices) {
 			int channel = midiVoiceChannel(inst, note.second);
-			if (logged(midiText(inst, "note off", channel, note.first))) continue;
-			if (inst.getSoundFontChannel() >= 0) sharedData->soundFonts.noteOff(channel, note.first);
-			else midi->noteOff(inst.getMidiPort(), channel, note.first, 0);
+			auto sentIt = inst.midiSentNotes.find(note.first);
+			int sent = (sentIt != inst.midiSentNotes.end() ? sentIt->second : note.first);
+			if (logged(midiText(inst, "note off", channel, sent))) continue;
+			if (inst.getSoundFontChannel() >= 0) sharedData->soundFonts.noteOff(channel, sent);
+			else midi->noteOff(inst.getMidiPort(), channel, sent, 0);
 		}
 		midiAllSoundOff(inst);
 	}
@@ -906,8 +926,10 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 									s += std::to_string(midiToFreq(*it));
 								}
 								else {
-									if (instMapIt->second.sendMIDI()) m.addFloatArg(*it);
-									else m.addFloatArg(midiToFreq(*it));
+									// a rhythmic instrument sends the note set with \instname.note, if it has one
+									float note = (instMapIt->second.isRhythm() && instMapIt->second.rhythmNote >= 0 ? (float)instMapIt->second.rhythmNote : *it);
+									if (instMapIt->second.sendMIDI()) m.addFloatArg(note);
+									else m.addFloatArg(midiToFreq(note));
 								}
 								i++;
 							}
@@ -1005,9 +1027,6 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 						if (sendData) {
 							//std::cout << "bar: " << bar << ", barLocal: " << barLocal << ", prevNoteNdx: " << prevNoteNdx << std::endl;
 							//midiOuts[midiPortsMap[instMapIt->second.getMidiPort()]].sendPitchBend(instMapIt->second.getMidiChan(), instMapIt->second.getPitchBendVal(bar));
-							for (auto it = instMapIt->second.midiArticulationVals[bar][instMapIt->second.barDataCounter].begin(); it != instMapIt->second.midiArticulationVals[bar][instMapIt->second.barDataCounter].end(); ++it) {
-								midiProgramChange(instMapIt->second, *it);
-							}
 							// check here if we have 100% duration and a different previous note
 							// in this case, we must send a note off message for this previous note
 							// together with the note on messsage for the current note

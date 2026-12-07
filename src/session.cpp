@@ -253,7 +253,7 @@ void Session::sendToParts(OscMessage m, bool delay)
 const std::vector<std::string>& Session::instrumentMethodNames()
 {
 	static const std::vector<std::string> names = {"accoffset", "ahead", "beatcolor", "brightness", "buffersize", "clicktrack", "cursor",
-		"fullscreen", "listaudiodev", "midichan", "midiport", "numbars", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
+		"fullscreen", "listaudiodev", "midichan", "midiport", "note", "numbars", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
 		"setoutaudiodev", "size", "sndfont", "stack", "transpose", "update", "volume", "pan", "xnote"};
 	return names;
 }

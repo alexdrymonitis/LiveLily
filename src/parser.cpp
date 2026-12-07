@@ -6288,6 +6288,30 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					}
 					return std::make_pair(instrumentExists, stackPyo(lastInstrumentIndex, {commands.begin() + 2, commands.end()}));
 				}
+				else if (commands[1].compare("note") == 0) {
+					// the MIDI note a rhythmic instrument plays, instead of the one of its staff, e.g. 42 for a closed hi-hat
+					// so that several rhythmic instruments can play one drum kit, of a SoundFont or on one MIDI port and channel
+					// with off for the note of its staff again
+					if (!hasDot) {
+						return std::make_pair(instrumentExists, genError("\"note\" is a method, must be concatenated to instrument name with a dot"));
+					}
+					Instrument& inst = sharedData.instruments[lastInstrumentIndex];
+					if (!inst.isRhythm()) {
+						return std::make_pair(instrumentExists, genError("\"note\" is for rhythmic instruments, see \\" + inst.getName() + " rhythm"));
+					}
+					if (commands.size() != 3) {
+						return std::make_pair(instrumentExists, genError("\"note\" takes one argument, a MIDI note from 0 to 127, or off"));
+					}
+					if (commands[2] == "off") {
+						inst.rhythmNote = -1;
+					}
+					else {
+						if (!isNumber(commands[2]) || stoi(commands[2]) < 0 || stoi(commands[2]) > 127) {
+							return std::make_pair(instrumentExists, genError(commands[2] + ": the note must be a MIDI note from 0 to 127, or off"));
+						}
+						inst.rhythmNote = stoi(commands[2]);
+					}
+				}
 				else if (commands[1].compare("xnote") == 0) {
 					// x noteheads for all the notes of the instrument (e.g. for a drum staff), also in its part (LiveLily-part), if it has one
 					if (!hasDot) {

@@ -66,6 +66,8 @@ class Sequencer
 
 		// stops the sound of an instrument, before it is removed (see Session::removeInstrument())
 		void silenceInstrument(Instrument& inst);
+		// whether another MIDI instrument plays on the port of an instrument and on one of its channels, whose sound all sound off would stop
+		bool sharesMidiChannel(Instrument& inst, int channel);
 		// drops the highlights of instruments with a delay that haven't been shown yet (e.g. before an instrument is removed)
 		void clearDelayedVisuals();
 		// test mode: plays from the current state on a simulated clock (see clock.h), without sending anything, and returns what it would
@@ -133,7 +135,6 @@ class Sequencer
 		void midiNoteOn(Instrument& inst, int note, int velocity, int voice = 0);
 		void midiNoteOff(Instrument& inst, int note);
 		void midiPitchBend(Instrument& inst, int value, int voice = 0);
-		void midiProgramChange(Instrument& inst, int program);
 		void midiAllSoundOff(Instrument& inst);
 		void sendBeatVizInfo(int bar);
 		float midiToFreq(float midiNote);

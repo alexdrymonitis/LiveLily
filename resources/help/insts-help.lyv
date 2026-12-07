@@ -77,6 +77,38 @@ instrument sends its part to LiveLily-part (with
 \inst1.sendto and the part's address and port), the part
 draws them too.
 
+A rhythmic instrument plays the MIDI note 59 (the b of its
+staff). To make it play another note, e.g. a sound of a
+drum kit, call:
+
+\inst1.note 42
+
+with a MIDI note from 0 to 127 (42 is a closed hi-hat in
+General MIDI), and \inst1.note off for 59 again. This way
+several rhythmic instruments can play one drum kit, each
+its own sound of it. With a SoundFont, load the same kit
+for all of them (it is loaded once), and with MIDI, give
+them all the same port and channel:
+
+\insts.init hihat snare kick
+\hihat rhythm
+\snare rhythm
+\kick rhythm
+\hihat.note 42
+\snare.note 38
+\kick.note 36
+\hihat.sndfont "drums.sf2" 0 128
+\snare.sndfont "drums.sf2" 0 128
+\kick.sndfont "drums.sf2" 0 128
+
+where 0 is the preset of the kit and 128 its bank, as
+General MIDI SoundFonts keep their kits in bank 128. For
+MIDI, call .midiport and .midichan with the same port and
+channel (usually 10 for drums) for every instrument
+instead of .sndfont. An instrument that shares a MIDI
+channel stops only its own notes when it is muted or
+stopped, not the sound of the others.
+
 A note is a harmonic, drawn with a diamond notehead, with
 \harmonic, or its short form \harm, after its duration,
 before or after a dynamic:
