@@ -65,15 +65,19 @@ Add one line to `commandTable()` in `src/parser.cpp`, in the group it belongs to
 		{"\\numloops", {&Session::cmdNumloops, {ArgsMode::values, true}}},
 ```
 
-The entry is `{handler, {mode, noArgs}, takesMethods}`:
+The entry is `{handler, {mode, noArgs, takesNothing}, takesMethods}` (the fields after the mode are optional, false by default):
 
 - **mode**, how the arguments arrive (see `CommandSpec` in `src/session.h`):
   - `ArgsMode::values`: all evaluated before the handler runs, so `\mycmd \rand 1 4` gets a number. Most commands are this.
-  - `ArgsMode::names`: instrument names (or `\all`) taken as written, other commands evaluated, as `\mute \violin \viola` needs.
+    A name that has no value of its own (an instrument, a group, an OSC client or server, and `\all`) stands for itself
+    inside a line, as a variable stands for its value, so `\mute \violin \viola` gets the two names, and
+    `\mute \random {\violin \viola}` one of them. A command that takes instrument names needs nothing else.
   - `ArgsMode::raw`: as written; the handler evaluates what it needs with `evalArgs()`. For definitions that store their lines,
-    such as `\bar`, `\loop` and `\function`.
+    such as `\bar`, `\loop` and `\function`, and for arguments that are evaluated later, every time they are used.
 - **noArgs**: `true` if the command takes no arguments, so that inside a line a command after it is not taken as its argument,
   as in `\print \mousex \mousey`.
+- **takesNothing**: `true` if the command takes nothing written after it inside a line, which stays in the line after its
+  output, as `\all` does (its handler returns its own name).
 - **takesMethods**: `true` if the command has methods, e.g. `\insts.init`. The handler then also gets `\insts.init` etc., see below.
 
 Two names can share a handler (`\tuplet` and `\tup`), which tells them apart by `inputVec[0]`.
@@ -107,11 +111,27 @@ Then:
   ```
 
   The key is the word's first character. The map colours a word wherever it appears, so a word added here also colours
-  an instrument or bar of the same name (as `bass`, `left` and `right` do).
+  an instrument or bar of the same name (as `bass`, `left` and `right` do). The words without a backslash are also offered
+  by autocompletion as arguments (`Workspace::getArgumentCompletions()`), so a word a command or method takes as an argument
+  (e.g. `every` and `times` of `\myfunc.bind`) is coloured and completed with this one line.
 
 ### 5. Help file (optional)
 
 `\help mycmd` opens `resources/help/mycmd-help.lyv`. Add one in the style of the others, e.g. `resources/help/instorder-help.lyv`.
+
+## The modes of the methods of names
+
+The names defined in a session (instruments, groups, bars and loops, lists, functions, variables, OSC clients and servers)
+are not in `commandTable()`, and the modes of their methods are in `methodSpecs` (`src/session.h`), by the kind of the name
+and the method: `""` for the name without a method, and `"*"` for any method that has no line of its own. E.g. the methods of
+functions are raw (`\myfunc.setargs` stores its arguments as written, and arguments are passed to the body as written), but
+`bind` takes values, so that `\myfunc.bind \random {\violin beat}` gets an evaluated name:
+
+```cpp
+			{{NameKind::function, "*"}, {ArgsMode::raw}}, {{NameKind::function, "bind"}, {ArgsMode::values}},
+```
+
+A new method of a name needs a line here only if its mode differs from the one of `"*"` for its kind.
 
 ## Adding a method of an instrument
 
@@ -195,6 +215,7 @@ For a command:
 - [ ] its declaration in `src/session.h`
 - [ ] its line in `commandTable()`
 - [ ] with methods: `commandMethods` in `src/workspace_editors.cpp`, and their colours in `src/session_setup.cpp`
+- [ ] words it takes as arguments: their colours in `src/session_setup.cpp` (which also completes them)
 - [ ] a help file, if useful
 - [ ] tests
 
@@ -202,6 +223,7 @@ For a method of an instrument:
 
 - [ ] its branch in `Session::isInstrument()`
 - [ ] its name in `Session::instrumentMethodNames()`
+- [ ] a line in `methodSpecs` (`src/session.h`), if its arguments aren't evaluated as values
 - [ ] its colour (and its arguments') in `src/session_setup.cpp`
 - [ ] for the part: the OSC message, its handling in LiveLily-part, and the `GIT_TAG`
 - [ ] tests
