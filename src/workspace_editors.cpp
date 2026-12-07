@@ -427,7 +427,7 @@ std::vector<std::string> Workspace::getMethodCompletions(const std::string& name
 {
 	static const std::map<std::string, std::vector<std::string>> commandMethods = {
 		{"\\score", {"animation", "beatsin", "beattype", "colors", "correct", "finish", "hide", "movex", "movey",
-					 "numbars", "play", "recenter", "reset", "seqres", "show", "stop", "stopnow", "update",
+					 "numbars", "play", "recenter", "reset", "seqres", "seqstep", "show", "stop", "stopnow", "update",
 					 "volume", "view"}},
 		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},

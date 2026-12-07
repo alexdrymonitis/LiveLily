@@ -142,11 +142,23 @@ The keywords invert and reset invert or reset all colors.
 \score.colors 30 30 30 200 200 200
 \score.colors reset
 
-\score.seqres sets the resolution of the sequencer view, and
-the length of a step of the x - notation of rhythm staffs,
-one of 1, 2, 4, 8, 16 (default), 32, or 64.
+\score.seqres sets the resolution of the sequencer view, the
+length of a step of the x - notation of rhythm staffs, and of
+the steps that functions bound to step are called at (see
+\help \function), one of 1, 2, 4, 8, 16 (default), 32, or 64.
 
 \score.seqres 8
+
+\score.seqstep gives the step of the bar the sequencer is at,
+in steps of \score.seqres, from 1, starting again at every
+bar (1 to 16 in 4/4 with 16ths, 1 to 6 in 3/8). It takes no
+arguments, e.g. in a function bound to step, to send the step
+to an OSC client:
+
+\function sendstep {
+    \client.send "/step" \score.seqstep
+}
+\sendstep.bind step
 
 \score.update sets when the displayed bars change when a
 new loop is called, onlast (on the last bar of the current

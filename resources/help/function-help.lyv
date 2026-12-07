@@ -45,8 +45,8 @@ called with, without executing the function.
 
 calls the function at every note of \inst1, when the note
 starts, while the sequencer plays. Instead of an instrument,
-it can be bound to beat, barstart, loopstart, or framerate
-(or fr). With an instrument, a number sets the note of
+it can be bound to beat, barstart, loopstart, step (every
+step of \score.seqres, e.g. every 16th), or framerate (or fr). With an instrument, a number sets the note of
 the bar it is called at, every sets the notes between
 calls, and times sets after how many calls it is unbound.
 Only the notes count, not the rests, nor a note tied from

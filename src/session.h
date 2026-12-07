@@ -161,6 +161,11 @@ class Session
 			{{NameKind::instrument, ""}, {ArgsMode::values, false, true}}, {{NameKind::group, ""}, {ArgsMode::values, false, true}},
 			{{NameKind::oscClient, ""}, {ArgsMode::values, false, true}}, {{NameKind::oscServer, ""}, {ArgsMode::values, false, true}}
 		};
+		// the methods of commands whose arguments differ from those of their command (see commandTable()), by the command with its method
+		// e.g. \score.seqstep takes no arguments, so inside a line a command after it is not its argument
+		const std::map<std::string, CommandSpec> commandMethodSpecs = {
+			{"\\score.seqstep", {ArgsMode::values, true}},
+		};
 		NameKind nameKind(const std::string& name);
 
 		// the engine functions of session.cpp: helpers of the commands, storing bars, loops, lists and instruments, score parts, pyo and audio

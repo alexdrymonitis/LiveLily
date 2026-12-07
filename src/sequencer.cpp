@@ -1165,6 +1165,34 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 }
 
 //--------------------------------------------------------------
+void Sequencer::callStepFunctions(int bar, uint64_t timeStamp)
+{
+	if (sharedData->beatCounter < 0 || !sharedData->tempoMs.count(bar) || !sharedData->denominator.count(bar)) return;
+	double beatUs = sharedData->tempoMs[bar] * 1000.0;
+	if (beatUs <= 0) return;
+	// where the sequencer is in the bar, in whole notes: the beats before the one it is in, and how far into it
+	double fraction = std::clamp((double)((int64_t)timeStamp - (int64_t)tickCounter) / beatUs, 0.0, 0.999999);
+	double position = ((double)sharedData->beatCounter + fraction) / (double)std::max(1, sharedData->denominator[bar]);
+	int step = (int)std::floor((position * (double)std::max(1, sharedData->seqResolution)) + 1e-9);
+	if (step <= lastStepInBar) return;
+	// the names of the functions are collected while holding the lock, and they are called after it is released (see fireNote())
+	std::vector<std::string> funcsToCall;
+	{
+		std::lock_guard<std::mutex> lock(sharedData->functionsMutex);
+		for (auto func = sharedData->functions.begin(); func != sharedData->functions.end(); ++func) {
+			// binding to the number of instruments + 4, binds a function to the steps of \score.seqres
+			if (func->second.getBoundInst() == (int)sharedData->instruments.size() + 4) funcsToCall.push_back(func->second.getName());
+		}
+	}
+	while (lastStepInBar < step) {
+		lastStepInBar++;
+		// the step of the bar, from 1 (\score.seqstep), which starts again at every bar
+		sharedData->seqStep = lastStepInBar + 1;
+		for (const std::string& funcName : funcsToCall) callBoundFunction(funcName);
+	}
+}
+
+//--------------------------------------------------------------
 void Sequencer::clearDelayedVisuals()
 {
 	delayedVisuals.clear();
@@ -1398,6 +1426,9 @@ bool Sequencer::step()
 			if (sendMidiClock) sendMidiByte(onNextStartMidiByte);
 			firstIter = true;
 			endOfBar = false;
+			// no step has been played yet (see callStepFunctions())
+			sharedData->seqStep = 0;
+			lastStepInBar = -1;
 			sendBeatVizInfoCounter = 0;
 			for (auto instMapIt = sharedData->instruments.begin(); instMapIt != sharedData->instruments.end(); ++instMapIt) {
 				instMapIt->second.initSeqToggle();
@@ -1623,6 +1654,8 @@ bool Sequencer::step()
 				}
 				else {
 					sharedData->beatCounter = beatCounter;
+					// a bar starts with its first step (see callStepFunctions())
+					if (sharedData->beatCounter == 0) lastStepInBar = -1;
 					beatCounter++;
 					if (beatCounter >= sharedData->numerator[bar]) {
 						beatCounter = 0;
@@ -1706,6 +1739,8 @@ bool Sequencer::step()
 				}
 			}
 			if (!countdown) {
+				// the functions bound to the steps of \score.seqres
+				callStepFunctions(bar, timeStamp);
 				// send MIDI clock, if set
 				// need to calculate the number of steps
 				uint64_t midiClockTimeStamp = Clock::micros();

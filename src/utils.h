@@ -169,6 +169,11 @@ struct SharedData
 	int loopIndex{};
 	int tempLoopIndex{};
 	int barCounter{}; // used for visualization on the score
+	// the duration of a step of the sequencer, as a fraction of a whole note (\score.seqres), which the sequencer counts steps of
+	// and the step of the bar it is at, from 1, which starts again at every bar (\score.seqstep, and the functions bound to step
+	// see Sequencer::callStepFunctions()), 0 before it has played a step
+	int seqResolution = 16;
+	int64_t seqStep{};
 	// two different tempo placeholders
 	// one for the running sequencer (tempo)
 	// and one to hold the tempo in ms without the conversion to the global minimum duration

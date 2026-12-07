@@ -1230,7 +1230,10 @@ Session::CommandSpec Session::commandSpec(const std::string& token)
 	std::string name = token.substr(0, dot);
 	std::string method = (dot == std::string::npos ? "" : token.substr(dot + 1));
 	auto commandIt = commandTable().find(name);
-	if (commandIt != commandTable().end()) return commandIt->second.spec;
+	if (commandIt != commandTable().end()) {
+		auto methodIt = commandMethodSpecs.find(token);
+		return (methodIt != commandMethodSpecs.end() ? methodIt->second : commandIt->second.spec);
+	}
 	NameKind kind = nameKind(name);
 	if (kind == NameKind::none) return CommandSpec();
 	// a function called without a method takes as many arguments as its body uses, which can be none

@@ -68,6 +68,7 @@ void Session::setup(Color foreground)
 	sharedData.barCounter = 0; // also controlled by the sequencer
 
 	seqResolution = 16;
+	sharedData.seqResolution = seqResolution;
 
 	sharedData.animate = false;
 	sharedData.setAnimation = false;
@@ -202,6 +203,7 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['s']["setup"] = Colors::violet;
 	commandsMap[livelily]['s']["sendto"] = Colors::violet;
 	commandsMap[livelily]['s']["seqres"] = Colors::violet;
+	commandsMap[livelily]['s']["seqstep"] = Colors::violet;
 	commandsMap[livelily]['s']["show"] = Colors::violet;
 	commandsMap[livelily]['s']["showbeat"] = Colors::violet;
 	commandsMap[livelily]['s']["sndfont"] = Colors::violet;
@@ -237,6 +239,7 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['l']["loopstart"] = Colors::skyBlue;
 	// the options of \funcname.bind (e.g. \funcname.bind \inst 1 every 2 times 4)
 	commandsMap[livelily]['e']["every"] = Colors::skyBlue;
+	commandsMap[livelily]['s']["step"] = Colors::skyBlue;
 	commandsMap[livelily]['t']["times"] = Colors::skyBlue;
 	commandsMap[livelily]['n']["notes"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["off"] = Colors::skyBlue;

@@ -177,6 +177,12 @@ class Sequencer
 		void sendFinishToParts(bool finishState);
 		std::string setSeqOscAddress(std::string instName, std::string s, bool checking);
 		void fireNote(std::map<int, Instrument>::iterator instMapIt, int bar, uint64_t timeStamp, bool checking);
+		// the steps of \score.seqres: the step of the bar the sequencer is at, from the beat it is in and how far into it
+		// and the functions bound to step are called at every step it has passed since it was called last, with the step of the bar
+		// from 1 in sharedData->seqStep (see \score.seqstep), so they are called on time also when the steps are shorter than a tick of the thread
+		void callStepFunctions(int bar, uint64_t timeStamp);
+		// the last step of the bar the functions bound to step were called at, -1 at the start of a bar
+		int lastStepInBar = -1;
 		void threadedFunction();
 
 		SharedData *sharedData;

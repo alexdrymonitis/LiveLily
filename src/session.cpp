@@ -1415,7 +1415,7 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 			if (sharedData.instrumentIndexes.find(commands[i+1]) == sharedData.instrumentIndexes.end() && \
 				!(commands[i+1].compare("beat") == 0 || commands[i+1].compare("barstart") == 0 || \
 				  commands[i+1].compare("framerate") == 0 || commands[i+1].compare("fr") == 0 || \
-				  commands[i+1].compare("loopstart") == 0)) {
+				  commands[i+1].compare("loopstart") == 0 || commands[i+1].compare("step") == 0)) {
 				return genError(commands[i+1] + (std::string)" is not a defined instrument");
 			}
 			int instNdx = -1;
@@ -1438,6 +1438,10 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 				}
 				else if (commands[i+1].compare("loopstart") == 0) {
 					instNdx = (int)sharedData.instruments.size() + 3;
+				}
+				// every step of the sequencer, of \score.seqres (see Sequencer::callStepFunctions())
+				else if (commands[i+1].compare("step") == 0) {
+					instNdx = (int)sharedData.instruments.size() + 4;
 				}
 				// an instrument, whatever follows it (see below for its step, every, and times)
 				else {
@@ -1988,6 +1992,15 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 			return genError(std::to_string(res) + " is not a valid resolutions");
 		}
 		seqResolution = res;
+		sharedData.seqResolution = res;
+	}
+
+	else if (commands[0].compare("seqstep") == 0) {
+		// the step of the bar the sequencer is at, from 1, which starts again at every bar (see Sequencer::callStepFunctions())
+		if (commands.size() > 1) {
+			return genError("\"seqstep\" takes no arguments");
+		}
+		return genOutput(std::to_string(sharedData.seqStep));
 	}
 
 	else if (commands[0].compare("correct") == 0) {
