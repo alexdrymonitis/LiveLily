@@ -109,6 +109,19 @@ instead of .sndfont. An instrument that shares a MIDI
 channel stops only its own notes when it is muted or
 stopped, not the sound of the others.
 
+The notes of some sounds of a General MIDI drum kit:
+
+kick drum       36 (or 35)
+snare drum      38 (or 40 for an electric snare)
+closed hi-hat   42
+pedal hi-hat    44
+open hi-hat     46
+
+In most General MIDI kits, a closed or pedal hi-hat cuts
+off an open hi-hat that still rings, as on a real drum
+kit, also when they are different instruments of
+LiveLily, each on its own channel.
+
 A note is a harmonic, drawn with a diamond notehead, with
 \harmonic, or its short form \harm, after its duration,
 before or after a dynamic:
