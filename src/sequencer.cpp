@@ -1115,7 +1115,24 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 			if (sharedData->animate && !instMapIt->second.getSeqToggle()) {
 				visualActiveNote(instMapIt);
 			}
-			if (instMapIt->second.getSeqToggle()) {
+			// the functions bound to the instrument, at the start of a step (with its note on, not its note off)
+			// the steps of a binding are the notes of the instrument (see Function::setBind()), so rests and notes tied from the note
+			// before don't count, and a function is called only at a step that starts a note
+			if (!instMapIt->second.getSeqToggle()) {
+				int step = instMapIt->second.getBarDataCounter();
+				Instrument& inst = instMapIt->second;
+				auto startsNoteAt = [&](int i) {
+					return (i < (int)inst.midiNotes[bar].size() && !inst.midiNotes[bar][i].empty() && inst.midiNotes[bar][i][0] >= 0 &&
+							!(i > 0 && inst.isNoteTied(bar, i - 1)));
+				};
+				bool startsNote = startsNoteAt(step);
+				// the number of the note in the bar, and the notes of the bar
+				int noteNdx = 0, numNotes = 0;
+				for (int i = 0; i < (int)inst.midiNotes[bar].size(); i++) {
+					if (!startsNoteAt(i)) continue;
+					if (i < step) noteNdx++;
+					numNotes++;
+				}
 				// collect the names of the functions to call while holding the lock
 				// and call them after releasing it, as calling a function locks it again
 				std::vector<std::string> funcsToCall;
@@ -1123,15 +1140,11 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 					std::lock_guard<std::mutex> lock(sharedData->functionsMutex);
 					for (auto func = sharedData->functions.begin(); func != sharedData->functions.end(); ++func) {
 						if (func->second.getBoundInst() == instMapIt->first) {
-							if (instMapIt->second.getBarDataCounter() == 0) {
-								// this will not reset the first time a function is bound to an instrument
-								// so that we can set a calling step to not be the first one
-								// and when we bind the function, the first time it will be triggered at the
-								// desired step, then it will wrap around the number of steps of the instrument
-								func->second.resetCallingStep();
-							}
-							if (func->second.getCallingStep() == instMapIt->second.getBarDataCounter()) {
-								func->second.addStepIncrement(instMapIt->second.getBarDataCounter());
+							// at the start of a bar, the calling step goes on from the bar that ended (see Function::resetCallingStep())
+							if (step == 0) func->second.resetCallingStep();
+							func->second.setBarSteps(numNotes);
+							if (startsNote && func->second.getCallingStep() == noteNdx) {
+								func->second.addStepIncrement();
 								funcsToCall.push_back(func->second.getName());
 							}
 						}

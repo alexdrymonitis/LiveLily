@@ -155,19 +155,17 @@ int Function::getCallingStep()
 }
 
 //--------------------------------------------------------------
-void Function::addStepIncrement(int seqStep)
+void Function::addStepIncrement()
 {
 	callingStep += stepIncrement;
-	sequencerStep = seqStep + 1; // + 1 so that the modulo in resetCallingStep() works properly
 }
 
 //--------------------------------------------------------------
 void Function::resetCallingStep()
 {
-	if (initCallingStep != callingStep && callingStep > 0) {
-		callingStep %= sequencerStep;
-		initCallingStep = callingStep;
-	}
+	// at the start of a bar, by the steps of the bar that ended (a step further than a bar is in a later bar)
+	// a calling step within the bar (e.g. a step set with bind, without every) stays, so the function is called at it in every bar
+	if (sequencerStep > 0 && callingStep >= sequencerStep) callingStep -= sequencerStep;
 }
 
 //--------------------------------------------------------------

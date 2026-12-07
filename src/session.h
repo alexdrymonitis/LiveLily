@@ -109,15 +109,15 @@ class Session
 		   evaluating an argument replaces the commands in it by their outputs (e.g. \rand in \myloop.goto {\rand 1 4}, or a bar name, by the lines of the bar)
 		   a command gets its arguments as they are written, and they are evaluated when it runs:
 		   - with values, all of them are evaluated before its code runs (see parseCommand()), which is what most commands need
-		   - with names, its arguments are instrument names (or \all), which are taken as they are written, and any other command among them
-		     is evaluated before its code runs (e.g. \mute \one \two, where \one would otherwise take \two as its melodic line)
+		     a name that has no value of its own (an instrument, a group, an OSC client or server, and \all) stands for itself
+		     inside a line (see methodSpecs), so e.g. \mute \one \two gets the two names, and \mute \random {\one \two} one of them
 		   - with raw, its code evaluates the ones it needs itself, with evalArgs()
 		     e.g. definitions store their lines as they are written (\bar, \loop, \function), \list.traverse runs its lines later
 		     and \apply reads the name of its bar and evaluates its notes
 		   the command at the start of a line gets the whole line as it is written (see parseCommand()), and a command inside a line
 		   gets its arguments as they are written, and they are evaluated where they are, before it runs (see evaluateTokens())
 		   values is the mode of any command that is not in the tables below (e.g. the name of a variable in its definition, x = 5) */
-		enum class ArgsMode { values, names, raw };
+		enum class ArgsMode { values, raw };
 		struct CommandSpec {
 			ArgsMode args = ArgsMode::values;
 			// the command takes no arguments, so inside a line, a command written after it is not its argument (e.g. \print \mousex \mousey)
@@ -147,13 +147,19 @@ class Session
 			// an item of a list takes no arguments, and traverse runs its lines later
 			{{NameKind::list, ""}, {ArgsMode::values, true}}, {{NameKind::list, "*"}, {ArgsMode::values, true}},
 			{{NameKind::list, "traverse"}, {ArgsMode::raw}},
-			// the lines of a function name store their data (e.g. \myfunc.bind 2), and its arguments are passed to its body
-			{{NameKind::function, "*"}, {ArgsMode::raw}},
+			// the lines of a function name store their data (e.g. \myfunc.setargs 2), and its arguments are passed to its body
+			// bind takes its arguments evaluated (e.g. \myfunc.bind \random {\kick beat}, where an instrument name stands for itself)
+			{{NameKind::function, "*"}, {ArgsMode::raw}}, {{NameKind::function, "bind"}, {ArgsMode::values}},
 			// a variable gives its value, and takes no arguments, other than an assignment or an operation (e.g. \x = 5, or \x += 2)
 			{{NameKind::variable, ""}, {ArgsMode::values, true}}, {{NameKind::variable, "*"}, {ArgsMode::values}},
 			// instruments and groups take melodic lines (inside bars, which are not evaluated, see parseCommand()) and methods with values
 			{{NameKind::instrument, "*"}, {ArgsMode::values}}, {{NameKind::group, "*"}, {ArgsMode::values}},
-			{{NameKind::oscClient, "*"}, {ArgsMode::values}}, {{NameKind::oscServer, "*"}, {ArgsMode::values}}
+			{{NameKind::oscClient, "*"}, {ArgsMode::values}}, {{NameKind::oscServer, "*"}, {ArgsMode::values}},
+			// the names that have no value of their own, inside a line and without a method, take nothing and stand for themselves
+			// (e.g. \random {\kick \snare} gives \kick or \snare), as a variable stands for its value (see parseCommand())
+			// at the start of a line, an instrument still takes its melodic line, and with a method, the arguments of the method
+			{{NameKind::instrument, ""}, {ArgsMode::values, false, true}}, {{NameKind::group, ""}, {ArgsMode::values, false, true}},
+			{{NameKind::oscClient, ""}, {ArgsMode::values, false, true}}, {{NameKind::oscServer, ""}, {ArgsMode::values, false, true}}
 		};
 		NameKind nameKind(const std::string& name);
 
@@ -360,6 +366,8 @@ class Session
 		CmdOutput cmdSolo(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdSolonow(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdMute(CmdInput& cmdInput, int lineNum, int numLines);
+		// \all, all the instruments, for \mute, \unmute, \solo, and their versions that apply at once, stands for itself
+		CmdOutput cmdAll(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdUnmute(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdMutenow(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdUnmutenow(CmdInput& cmdInput, int lineNum, int numLines);
@@ -439,7 +447,6 @@ class Session
 		// evaluates the arguments of a command (see CommandSpec): the commands in them are replaced by their outputs
 		CmdOutput evalArgs(const std::vector<std::string>& args, int lineNum, int numLines);
 		// evaluates the arguments of a command with names: instrument names are taken as written, and other commands are evaluated
-		CmdOutput evalNames(const std::vector<std::string>& args, int lineNum, int numLines);
 
 		// the data the sequencer plays (instruments, bars, loops, tempi, functions), which it shares with the parser (see utils.h)
 		SharedData sharedData;

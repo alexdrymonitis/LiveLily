@@ -852,9 +852,9 @@ CmdOutput Session::evaluateTokens(const std::vector<std::string>& tokens, int li
 				// only its own arguments are evaluated, once, so nothing is evaluated twice
 				ArgsMode argsMode = commandSpec(token).args;
 				bool argsEvaluated = false;
-				if (argsMode == ArgsMode::values || argsMode == ArgsMode::names) {
+				if (argsMode == ArgsMode::values) {
 					std::vector<std::string> written(outputDeque.begin(), outputDeque.begin() + dequeNdx);
-					CmdOutput evaluated = (argsMode == ArgsMode::values ? evalArgs(written, lineNum, numLines) : evalNames(written, lineNum, numLines));
+					CmdOutput evaluated = evalArgs(written, lineNum, numLines);
 					if (evaluated.errorCode == 3) return evaluated;
 					outputDeque.erase(outputDeque.begin(), outputDeque.begin() + dequeNdx);
 					outputDeque.insert(outputDeque.begin(), evaluated.outputVec.begin(), evaluated.outputVec.end());
@@ -1190,23 +1190,6 @@ CmdOutput Session::evalArgs(const std::vector<std::string>& args, int lineNum, i
 }
 
 //--------------------------------------------------------------
-CmdOutput Session::evalNames(const std::vector<std::string>& args, int lineNum, int numLines)
-{
-	// the instrument names (and \all) are taken as they are written, and any other command is evaluated on its own (see ArgsMode::names)
-	CmdOutput result = CmdOutput();
-	for (const std::string& arg : args) {
-		if (arg == "\\all" || sharedData.instrumentIndexes.find(arg) != sharedData.instrumentIndexes.end() || arg.empty() || arg[0] != '\\') {
-			result.outputVec.push_back(arg);
-			continue;
-		}
-		CmdOutput evaluated = evalArgs({arg}, lineNum, numLines);
-		if (evaluated.errorCode == 3) return evaluated;
-		result.outputVec.insert(result.outputVec.end(), evaluated.outputVec.begin(), evaluated.outputVec.end());
-	}
-	return result;
-}
-
-//--------------------------------------------------------------
 std::string Session::nameTakenError(const std::string& name, NameKind kind)
 {
 	// a name can be defined as one kind only (e.g. a list and a bar can't have the same name), as it is called the same way for every kind
@@ -1296,9 +1279,9 @@ CmdOutput Session::prepareArgs(CmdInput& cmdInput, int lineNum, int numLines)
 	if (cmdInput.argsEvaluated || cmdInput.inputVec.size() < 2 || (cmdInput.isMainCmd && parsingBar)) return CmdOutput();
 	ArgsMode argsMode = commandSpec(cmdInput.inputVec[0]).args;
 	if (argsMode == ArgsMode::raw) return CmdOutput();
-	// with values, all the arguments are evaluated, and with names, instrument names (and \all) are taken as written, and other commands are evaluated
+	// with values, all the arguments are evaluated (a name that has no value of its own stands for itself, see methodSpecs)
 	std::vector<std::string> args = {cmdInput.inputVec.begin()+1, cmdInput.inputVec.end()};
-	CmdOutput evaluated = (argsMode == ArgsMode::values ? evalArgs(args, lineNum, numLines) : evalNames(args, lineNum, numLines));
+	CmdOutput evaluated = evalArgs(args, lineNum, numLines);
 	if (evaluated.errorCode == 3) return evaluated;
 	cmdInput.inputVec.resize(1);
 	cmdInput.inputVec.insert(cmdInput.inputVec.end(), evaluated.outputVec.begin(), evaluated.outputVec.end());
@@ -1324,6 +1307,14 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 	}
 	// a name defined in a session goes to the dispatcher of its kind (see nameKind()), which returns a pair of whether it handled it and its output
 	std::string name = cmdInput.inputVec[0].substr(0, cmdInput.inputVec[0].find('.'));
+	// a name that has no value of its own (an instrument, a group, an OSC client or server), inside a line, without a method
+	// and with nothing after it, stands for itself, as a variable stands for its value (see methodSpecs)
+	if (!cmdInput.isMainCmd && cmdInput.inputVec.size() == 1 && cmdInput.inputVec[0].find('.') == std::string::npos) {
+		NameKind kind = nameKind(name);
+		if (kind == NameKind::instrument || kind == NameKind::group || kind == NameKind::oscClient || kind == NameKind::oscServer) {
+			return genOutput(cmdInput.inputVec[0]);
+		}
+	}
 	std::pair<bool, CmdOutput> p = std::make_pair(false, CmdOutput());
 	switch (nameKind(name)) {
 		case NameKind::variable: p = isVariable(cmdInput.inputVec, cmdInput.isMainCmd, lineNum, numLines); break;
@@ -1406,13 +1397,14 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\tup", {&Session::cmdTuplet, {ArgsMode::values}}},
 		{"\\cluster", {&Session::cmdCluster, {ArgsMode::values}}},
 		// commands of playback and state, with instrument names, or values
-		{"\\mute", {&Session::cmdMute, {ArgsMode::names}}},
-		{"\\unmute", {&Session::cmdUnmute, {ArgsMode::names}}},
-		{"\\solo", {&Session::cmdSolo, {ArgsMode::names}}},
-		{"\\mutenow", {&Session::cmdMutenow, {ArgsMode::names}}},
-		{"\\unmutenow", {&Session::cmdUnmutenow, {ArgsMode::names}}},
-		{"\\solonow", {&Session::cmdSolonow, {ArgsMode::names}}},
-		{"\\instorder", {&Session::cmdInstorder, {ArgsMode::names}}},
+		{"\\mute", {&Session::cmdMute, {ArgsMode::values}}},
+		{"\\all", {&Session::cmdAll, {ArgsMode::values, false, true}}},
+		{"\\unmute", {&Session::cmdUnmute, {ArgsMode::values}}},
+		{"\\solo", {&Session::cmdSolo, {ArgsMode::values}}},
+		{"\\mutenow", {&Session::cmdMutenow, {ArgsMode::values}}},
+		{"\\unmutenow", {&Session::cmdUnmutenow, {ArgsMode::values}}},
+		{"\\solonow", {&Session::cmdSolonow, {ArgsMode::values}}},
+		{"\\instorder", {&Session::cmdInstorder, {ArgsMode::values}}},
 		{"\\score", {&Session::cmdScore, {ArgsMode::values}, true}},
 		{"\\editor", {&Session::cmdEditor, {ArgsMode::values}, true}},
 		{"\\notedur", {&Session::cmdNotedur, {ArgsMode::values}, true}},
@@ -2950,6 +2942,13 @@ CmdOutput Session::cmdSolonow(CmdInput& cmdInput, int lineNum, int numLines)
 		}
 	}
 	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdAll(CmdInput&, int, int)
+{
+	// all the instruments, which the commands that take it check for by its name (e.g. \mute \all), so it stands for itself
+	return genOutput("\\all");
 }
 
 //--------------------------------------------------------------

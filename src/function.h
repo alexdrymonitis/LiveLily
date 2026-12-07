@@ -27,7 +27,13 @@ class Function
 		// changes the instrument (or other target) a function is bound to, when instruments are added or removed (-1 unbinds it)
 		void setBoundInst(int ndx) { boundInstNdx = ndx; }
 		int getCallingStep();
-		void addStepIncrement(int seqStep);
+		// a function bound to an instrument is called at a note of the bar, and then every stepIncrement notes (see setBind())
+		// (its steps are the notes of the instrument, without its rests and the notes tied from the notes before them)
+		// the steps go on into the next bar: the bar's number of notes is set at every step (setBarSteps()), and at the start of
+		// the next bar, the calling step goes back by that number (resetCallingStep()), so that every 6 in bars of 4 notes
+		// calls at the notes 1 and 7, which is 3 of the second bar, and a bar without notes doesn't count
+		void addStepIncrement();
+		void setBarSteps(int steps) { sequencerStep = steps; }
 		void resetCallingStep();
 		int incrementCallCounter();
 		void setStepCounter(int num);

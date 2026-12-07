@@ -1439,13 +1439,12 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 				else if (commands[i+1].compare("loopstart") == 0) {
 					instNdx = (int)sharedData.instruments.size() + 3;
 				}
-				// if only a function and an instrument are defined
-				// then we trigger the function at every step
-				else if (commands.size() == i+2){
+				// an instrument, whatever follows it (see below for its step, every, and times)
+				else {
 					instNdx = sharedData.instrumentIndexes[commands[i+1]];
-					everyOtherStep = 1;
 				}
 			}
+			bool boundToInstrument = (sharedData.instrumentIndexes.find(commands[i+1]) != sharedData.instrumentIndexes.end());
 			if (commands.size() > i+2) {
 				for (unsigned j = i+2; j < commands.size(); j++) {
 					if (isNumber(commands[j])) {
@@ -1490,6 +1489,9 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 					}
 				}
 			}
+			// bound to an instrument, the function is called at every note of it, unless a step or every is given
+			// (e.g. \name.bind \inst1 times 2 calls it at the first two notes, and \name.bind \inst1 1 times 2 at the first note of two bars)
+			if (boundToInstrument && !callingStepSet && everyOtherStep == 0) everyOtherStep = 1;
 			sharedData.functions[lastFunctionIndex].setBind(instNdx, callingStep, everyOtherStep, numTimes);
 			if (sendValWarning) {
 				return genWarning("starting step must be 1 or greater, setting to 1");
