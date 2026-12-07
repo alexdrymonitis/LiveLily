@@ -67,6 +67,19 @@ Add one line to `commandTable()` in `src/parser.cpp`, in the group it belongs to
 
 The entry is `{handler, {mode, noArgs, takesNothing}, takesMethods}` (the fields after the mode are optional, false by default):
 
+For example, from `commandTable()`:
+
+```cpp
+		{"\\print", {&Session::cmdPrint, {ArgsMode::values}}},                // values, nothing set to true
+		{"\\bar", {&Session::cmdBar, {ArgsMode::raw}}},                       // raw, nothing set to true
+		{"\\mousex", {&Session::cmdMousex, {ArgsMode::values, true}}},        // noArgs is true
+		{"\\all", {&Session::cmdAll, {ArgsMode::values, false, true}}},       // takesNothing is true (noArgs is false)
+		{"\\clicktrack", {&Session::cmdClicktrack, {ArgsMode::values}, true}}, // takesMethods is true (outside the inner brackets)
+		{"\\insts", {&Session::cmdInsts, {ArgsMode::raw}, true}},             // raw, and takesMethods is true
+```
+
+The inner brackets are the `CommandSpec` (mode, noArgs, takesNothing), and `takesMethods` comes after them.
+
 - **mode**, how the arguments arrive (see `CommandSpec` in `src/session.h`):
   - `ArgsMode::values`: all evaluated before the handler runs, so `\mycmd \rand 1 4` gets a number. Most commands are this.
     A name that has no value of its own (an instrument, a group, an OSC client or server, and `\all`) stands for itself
