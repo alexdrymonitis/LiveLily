@@ -698,6 +698,19 @@ void Editor::drawText()
 	/*******************************************************************/
 	// get the number of digits of the line count
 	int numDigits = getNumDigitsOfLineCount();
+	// when the line count gets a digit more or less (e.g. from 99 to 100 lines), the line numbers get wider or narrower
+	// so the text of the lines gets fewer or more characters, which otherwise would reach into the pane on the right
+	// the line of the cursor stays where it was, and scrolls only if the cursor would be past the last character it shows
+	if (numDigits * oneCharacterWidth != lineNumberWidth) {
+		int start = allLines[cursorLineIndex].startPos;
+		int posInLine = cursorPos + start;
+		setMaxCharactersPerString();
+		if (!wrapLines) {
+			if (posInLine - start > maxCharactersPerString) start = posInLine - maxCharactersPerString;
+			allLines[cursorLineIndex].startPos = std::max(0, start);
+			cursorPos = posInLine - allLines[cursorLineIndex].startPos;
+		}
+	}
 	lineNumberWidth = numDigits * oneCharacterWidth;
 
 	/*******************************************************************/
