@@ -150,6 +150,12 @@ class Views
 		bool externallyPlaying = false;
 		bool scoreUpdated = false;
 		bool scoreChangeOnLastBar = false;
+		// LiveLily-part's \instname.update below: in horizontal view, the bars that play in a row at the top of the score
+		// and what comes after them (the next group of the loop, or the loop that is called) in a row below it, each row in half
+		// of the score (see drawScore() and calculateStaffPositions()); LiveLily itself never sets it
+		bool scoreBelow = false;
+		// the distance of the row below from the row of the bars that play, with scoreBelow
+		float scoreRowHeight = 0;
 		std::map<int, int> instNameWidths;
 		bool showBarCount = false;
 		bool showTempo = false;

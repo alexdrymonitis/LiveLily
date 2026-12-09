@@ -228,6 +228,7 @@ class Session
 		void sendAccOffsetToPart(int instNdx, float accOffset);
 		void sendLoopIndexToParts();
 		void sendScoreChangeToPart(int instNdx, bool scoreChange);
+		void sendScoreBelowToPart(int instNdx, bool below);
 		void sendChangeBeatColorToPart(int instNdx, bool changeBeatColor);
 		void sendFullscreenToPart(int instNdx, bool fullscreen);
 		void sendCursorToPart(int instNdx, bool cursor);

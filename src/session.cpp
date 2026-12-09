@@ -629,6 +629,17 @@ void Session::sendScoreChangeToPart(int instNdx, bool scoreChange)
 }
 
 //--------------------------------------------------------------
+void Session::sendScoreBelowToPart(int instNdx, bool below)
+{
+	// whether the part shows what comes in a row below the bars that play (\instname.update below, see Views::scoreBelow)
+	OscMessage m;
+	m.setAddress("/scorebelow");
+	m.addBoolArg(below);
+	sharedData.instruments[instNdx].scorePartSender->send(m);
+	m.clear();
+}
+
+//--------------------------------------------------------------
 void Session::sendChangeBeatColorToPart(int instNdx, bool changeBeatColor)
 {
 	OscMessage m;

@@ -158,7 +158,9 @@ void Views::drawScore()
 	std::vector<ScorePlace> singlePlaces;
 	int singleSlot = 0;
 	const SharedData& data = session.sharedData;
-	bool singleMode = (scoreOrientation > 0 && data.loopData.at(data.loopIndex).size() == 1);
+	// LiveLily-part's \instname.update below: the bars that play in a row at the top, and what comes in a row below (see below)
+	bool belowMode = (scoreBelow && scoreOrientation > 0);
+	bool singleMode = (scoreOrientation > 0 && data.loopData.at(data.loopIndex).size() == 1 && !belowMode);
 	if (singleMode) {
 		singleSlot = currentSingleBarSlot();
 		auto place = [&](int pos) -> ScorePlace& {
@@ -204,7 +206,7 @@ void Views::drawScore()
 	bool multiComingInLastGroup = false;
 	// a loop is called in the last group of the loop that plays, which then doesn't show its own first group (it doesn't play again)
 	bool comingInLastGroup = false;
-	if (!singleMode && scoreOrientation > 0) {
+	if (!singleMode && !belowMode && scoreOrientation > 0) {
 		int loopSize = (int)data.loopData.at(data.loopIndex).size();
 		int playingPlace = (int)data.thisBarIndex - ndx;
 		auto comingIt = data.loopData.find(data.tempLoopIndex);
@@ -231,6 +233,38 @@ void Views::drawScore()
 			}
 		}
 	}
+	// with \instname.update below, the row at the top has the group of bars that plays, as it plays, and the row below what comes
+	// after it: the next group of the loop, or, from the last group of the loop on, the loop that is called (its first group)
+	// or the first group of the loop again, if it doesn't fit in one row, and nothing for a loop that fits in one row and plays again
+	// when what comes plays, it is the group of bars that plays, at the top
+	std::vector<std::vector<ScorePlace>> belowRows;
+	if (belowMode) {
+		const std::vector<int>& loop = data.loopData.at(data.loopIndex);
+		int loopSize = (int)loop.size();
+		int groupSize = std::min(numBarsToDisplay, loopSize);
+		std::vector<ScorePlace> playingRow, comingRow;
+		for (int k = 0; k < view.numBars; k++) playingRow.push_back({true, loop[ndx + k], data.loopIndex, ndx + k, loopSize, true});
+		auto comingIt = data.loopData.find(data.tempLoopIndex);
+		bool loopComes = (mustUpdateScore && data.tempLoopIndex != data.loopIndex && comingIt != data.loopData.end() && !comingIt->second.empty());
+		if (ndx + groupSize < loopSize) {
+			for (int k = ndx + groupSize; k < std::min(loopSize, ndx + (2 * groupSize)); k++) comingRow.push_back({true, loop[k], data.loopIndex, k, loopSize, false});
+		}
+		else if (loopComes) {
+			const std::vector<int>& coming = comingIt->second;
+			int comingSize = (int)coming.size();
+			for (int k = 0; k < std::min(numBarsToDisplay, comingSize); k++) comingRow.push_back({true, coming[k], data.tempLoopIndex, k, comingSize, false});
+			scoreUpdated = true;
+		}
+		else if (loopSize > groupSize) {
+			for (int k = 0; k < groupSize; k++) comingRow.push_back({true, loop[k], data.loopIndex, k, loopSize, false});
+		}
+		// the loop that came plays now
+		if (mustUpdateScore && data.tempLoopIndex == data.loopIndex) mustUpdateScore = scoreUpdated = false;
+		belowRows.push_back(playingRow);
+		if (!comingRow.empty()) belowRows.push_back(comingRow);
+	}
+	// the places of the bars of a row are given (singlePlaces) with a single bar, and in every row with \instname.update below
+	bool explicitPlaces = (singleMode || belowMode);
 	//--------------- end of horizontal score view variables --------------
 	//---------------- variables for the beat visualization ---------------
 	float beatPulseStartX = 0, beatPulseEndX = 0, noteSize, beatPulseSizeX;
@@ -285,342 +319,357 @@ void Views::drawScore()
 				updateBeatVizDegrade();
 			}
 		}
-		// then we display the score
-		float staffOffsetX = scoreXStartPnt + scoreXOffset;
-		float notesOffsetX = staffOffsetX;
-		//notesOffsetX += sharedData.instruments.begin()->second.getClefXOffset();
-		//notesOffsetX += sharedData.instruments.begin()->second.getMeterXOffset();
-		notesOffsetX += (view.staffLinesDist * NOTESXOFFSETCOEF);
-		//float prevNotesOffsetX = notesOffsetX;
-		//float notesXCoef = (sharedData.instruments.begin()->second.getStaffXLength() + staffOffsetX - notesOffsetX) / notesLength;
-		if (showBarCount && session.sharedData.instruments.size() > 0) {
-			Color color = session.sharedData.instruments[0].displayAs<ScoreView>().getStaffColor();
-			cv().setColor(rgba(color.r*brightnessCoeff, color.g*brightnessCoeff, color.b*brightnessCoeff));
-			std::string barCountStr = "(" + std::to_string(session.sharedData.thisBarIndex+1) + "/" + std::to_string(session.sharedData.loopData[session.sharedData.loopIndex].size()) + ") " + std::to_string(session.sharedData.barCounter);
-			barCountFont->draw(barCountStr, scoreXOffset+scoreBackgroundWidth-barCountFont->width(barCountStr)-20, scoreYOffset+10+barCountFont->height("0"));
-		}
-		std::pair prevMeter = std::make_pair(4, 4);
-		std::pair prevTempo = std::make_pair(0, 0);
-		std::vector<int> prevClefs (session.sharedData.instruments.size(), 0);
-		bool prevDrawClef = false, prevDrawMeter = false;
-		bool prevShown = false;
-		// whether a place before this one has shown a bar, as the names of the instruments and the line on the left of the staves
-		// are drawn next to the first bar shown (which isn't at the start of the score with a single bar in the second or third place)
-		bool barShownBefore = false;
-		// whether the place shows a bar of the next group of the loop (see below)
-		auto nextGroupShown = [&](int place) {
-			int loopSize = (int)session.sharedData.loopData[session.sharedData.loopIndex].size();
-			int nextGroupStart = (ndx + groupBars >= loopSize ? 0 : ndx + groupBars);
-			int nextGroupBars = std::min(std::min(numBarsToDisplay, loopSize), loopSize - nextGroupStart);
-			int playingPlace = (int)session.sharedData.thisBarIndex - ndx;
-			if (scoreChangeOnLastBar && playingPlace < groupBars - 1) return false;
-			return place < nextGroupBars && place < playingPlace;
-		};
-		// whether the place shows a bar of the loop of more bars that comes (see multiComingInLastGroup below)
-		auto comingShown = [&](int place) {
-			const std::vector<int>& coming = session.sharedData.loopData[session.sharedData.tempLoopIndex];
-			int loopSize = (int)session.sharedData.loopData[session.sharedData.loopIndex].size();
-			int playingPlace = (int)session.sharedData.thisBarIndex - ndx;
-			if (scoreChangeOnLastBar && (int)session.sharedData.thisBarIndex < loopSize - 1) return false;
-			return place < (int)coming.size() && place < playingPlace;
-		};
-		for (int i = 0; i < view.numBars; i++) {
-			bool drawClef = false, drawMeter = false, animate = false;
-			bool drawTempo = false;
-			bool showBar = true;
-			// safety test to avoid division by zero, in case something went wrong when setting a loop
-			if (session.sharedData.loopData[session.sharedData.loopIndex].size() == 0) break;
-			int barNdx = (ndx + i) % (int)session.sharedData.loopData[session.sharedData.loopIndex].size();
-			bar = session.sharedData.loopData[session.sharedData.loopIndex][barNdx];
-			// the bar of this place with a single bar (see singlePlaces above), and the place of the bar in its loop, for its repeat signs
-			bool currentPlace = true;
-			// the place of the bar among the bars of its loop shown before it, for the natural signs after accidentals of those bars
-			// and the slurs and ties from them (see Notes::drawNotes()), which is its place in the row, except for a single bar
-			// and the loop that comes after it, whose places in the row aren't the bars of one loop
-			int naturalsPlace = i;
-			int signsBarOfLoop = barNdx;
-			int signsLoopLength = (int)session.sharedData.loopData[session.sharedData.loopIndex].size();
-			if (singleMode) {
-				const ScorePlace& place = singlePlaces[i];
-				showBar = place.show;
-				currentPlace = place.current;
-				naturalsPlace = place.barOfLoop;
-				if (place.show) {
-					bar = place.bar;
-					barNdx = place.barOfLoop;
-					signsBarOfLoop = place.barOfLoop;
-					signsLoopLength = place.loopLength;
+		// the rows of the score: one, or with \instname.update below, the row of the bars that play and the row of what comes below it
+		// which is the same row moved down by half of the score (in the units of the scale of the score, see calculateStaffPositions())
+		int numRows = (belowMode ? (int)belowRows.size() : 1);
+		for (int row = 0; row < numRows; row++) {
+			if (belowMode) {
+				singlePlaces = belowRows[row];
+				view.numBars = (int)singlePlaces.size();
+				if (row > 0) {
+					cv().push();
+					cv().translate(0, scoreRowHeight / (scale > 0 ? scale : 1));
 				}
 			}
-			if (i == 0) {
-				drawClef = true;
-				for (auto it = session.sharedData.instruments.begin(); it != session.sharedData.instruments.end(); ++it) {
-					prevClefs[it->first] = it->second.getClef(bar);
-				}
+			// then we display the score
+			float staffOffsetX = scoreXStartPnt + scoreXOffset;
+			float notesOffsetX = staffOffsetX;
+			//notesOffsetX += sharedData.instruments.begin()->second.getClefXOffset();
+			//notesOffsetX += sharedData.instruments.begin()->second.getMeterXOffset();
+			notesOffsetX += (view.staffLinesDist * NOTESXOFFSETCOEF);
+			//float prevNotesOffsetX = notesOffsetX;
+			//float notesXCoef = (sharedData.instruments.begin()->second.getStaffXLength() + staffOffsetX - notesOffsetX) / notesLength;
+			if (showBarCount && session.sharedData.instruments.size() > 0 && row == 0) {
+				Color color = session.sharedData.instruments[0].displayAs<ScoreView>().getStaffColor();
+				cv().setColor(rgba(color.r*brightnessCoeff, color.g*brightnessCoeff, color.b*brightnessCoeff));
+				std::string barCountStr = "(" + std::to_string(session.sharedData.thisBarIndex+1) + "/" + std::to_string(session.sharedData.loopData[session.sharedData.loopIndex].size()) + ") " + std::to_string(session.sharedData.barCounter);
+				barCountFont->draw(barCountStr, scoreXOffset+scoreBackgroundWidth-barCountFont->width(barCountStr)-20, scoreYOffset+10+barCountFont->height("0"));
 			}
-			else {
-				drawClef = false;
-				for (auto it = session.sharedData.instruments.begin(); it != session.sharedData.instruments.end(); ++it) {
-					if (prevClefs[it->first] != it->second.getClef(bar)) {
-						drawClef = true;
-						break;
-					}
-				}
-				for (auto it = session.sharedData.instruments.begin(); it != session.sharedData.instruments.end(); ++it) {
-					prevClefs[it->first] = it->second.getClef(bar);
-				}
-			}
-			// get the meter of this bar to determine if it has changed and thus it has be to written
-			std::pair<int, int> thisMeter = session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getMeter(bar);
-			std::pair<int, int> thisTempo = std::make_pair(session.sharedData.tempoBaseForScore[bar], session.sharedData.BPMTempi[bar]);
-			if (i > 0 && scoreOrientation > 0) {
-				if (prevMeter.first != thisMeter.first || prevMeter.second != thisMeter.second) {
-					drawMeter = true;
-				}
-				else {
-					drawMeter = false;
-				}
-			}
-			else if (i == 0) {
-				drawMeter = true;
-			}
-			if (showTempo) {
-				if (prevTempo.first != thisTempo.first || prevTempo.second != thisTempo.second) {
-					drawTempo = true;
-				}
-			}
-			if (barNdx == (int)session.sharedData.thisBarIndex && currentPlace) animate = true;
-			// the index below is used in insertNaturalSigns() in Notes() in score.cpp to deterimine if we must
-			// insert a natural sign at the beginning of a bar in case the same note appears
-			// in a previous bar with an accidental (this concerns only the visible bars, e.g. 4 bars in one row)
-			// mainly used in LiveLily Part
-			int insertNaturalsNdx = (singleMode && showBar ? singlePlaces[i].loop : session.sharedData.loopIndex);
-			const std::vector<int>& comingLoop = session.sharedData.loopData[session.sharedData.tempLoopIndex];
-			if (singleMode) {
-				// the places of a single bar and the loop that comes are set above
-			}
-			else if (singleComingInLastGroup) {
-				// a single bar that comes, in the last group of the loop (see singlePreviewPlace above), and the other places keep their bars
-				if (i == singlePreviewPlace) {
-					bar = comingLoop.front();
-					insertNaturalsNdx = session.sharedData.tempLoopIndex;
-					signsBarOfLoop = 0;
-					signsLoopLength = 1;
-					naturalsPlace = 0;
-					currentPlace = false;
-					showBar = true;
-				}
-				else if (i >= groupBars) {
-					showBar = false;
-				}
-				// shown at a place that has played, left of the bar that plays, the bars on its left go, as they don't play again
-				// (not when it is shown right of the group, whose bars on its left play)
-				else if (i < singlePreviewPlace && singlePreviewPlace < (int)session.sharedData.thisBarIndex - ndx) {
-					showBar = false;
-				}
-			}
-			else if (multiComingInLastGroup) {
-				// the bars of a loop of more bars that comes, in the last group of the loop that plays, so that performers following the score
-				// see on the left what comes after the bar that plays: with \score.update immediately (the default), every place that has played
-				// shows the bar of the loop that comes at it, and with onlast, all of them once the last bar of the loop plays
-				// the places it has no bars for keep theirs
-				if (comingShown(i)) {
-					bar = comingLoop[i];
-					insertNaturalsNdx = session.sharedData.tempLoopIndex;
-					// the repeat signs of the bar by its place in the loop that comes
-					signsBarOfLoop = i;
-					signsLoopLength = (int)comingLoop.size();
-					naturalsPlace = i;
-					scoreUpdated = true;
-				}
-			}
-			else if (mustUpdateScore && scoreUpdated && session.sharedData.thisBarIndex == 0) {
-				mustUpdateScore = scoreUpdated = false;
-			}
-			else if (comingInLastGroup) {
-				// a single bar that comes with onlast, before the last bar of the loop plays: the places keep their bars
-			}
-			// if we're staying in the same loop, the next group of its bars (or its first group, after its last) is shown on the left
-			// with \score.update immediately (the default), at every place that has played: e.g. with four bars shown, the fifth bar
-			// of a six-bar loop once its second bar plays, and its sixth once its third plays; with onlast, all of them once the last bar of the group plays
-			// the other places keep the bars that have played, so that the bar that plays doesn't come after an empty place
-			// (where it would start with a clef, which would move its notes closer together)
-			else if (nextGroupShown(i)) {
+			std::pair prevMeter = std::make_pair(4, 4);
+			std::pair prevTempo = std::make_pair(0, 0);
+			std::vector<int> prevClefs (session.sharedData.instruments.size(), 0);
+			bool prevDrawClef = false, prevDrawMeter = false;
+			bool prevShown = false;
+			// whether a place before this one has shown a bar, as the names of the instruments and the line on the left of the staves
+			// are drawn next to the first bar shown (which isn't at the start of the score with a single bar in the second or third place)
+			bool barShownBefore = false;
+			// whether the place shows a bar of the next group of the loop (see below)
+			auto nextGroupShown = [&](int place) {
 				int loopSize = (int)session.sharedData.loopData[session.sharedData.loopIndex].size();
 				int nextGroupStart = (ndx + groupBars >= loopSize ? 0 : ndx + groupBars);
-				bar = session.sharedData.loopData[session.sharedData.loopIndex][nextGroupStart + i];
-				// the repeat signs of the bar by its own place in the loop (e.g. the end of a six-bar loop)
-				signsBarOfLoop = nextGroupStart + i;
-				showBar = true;
-			}
-			if (scoreOrientation > 0) {
-				// an empty place leaves the clef and the meter as they were, and a bar after an empty place starts with them
-				// (a single bar, the loop that comes after a single bar or a longer loop, or the last bars of a loop that don't fill the row)
-				// as does a bar of another loop than the bar before it, with a single bar and the loop that comes after it
-				// so that a bar looks the same when it is shown before it plays and when it plays, and the change of the loop is clear
-				if (!showBar) {
-					drawClef = prevDrawClef;
-					drawMeter = prevDrawMeter;
-				}
-				// a single bar that comes, shown in the last group of a loop of more bars, starts with them too, as it does when it plays
-				// (but not the bars of the loop that plays, which would move their notes while they play)
-				else if (!prevShown || (singleMode && singlePlaces[i].loop != singlePlaces[i-1].loop) ||
-						(singleComingInLastGroup && i == singlePreviewPlace)) {
-					drawClef = drawMeter = true;
-				}
-			}
-			// like with the beat visualization, accumulate X offsets for all bars but the first
-			if (i > 0) {
-				// only the notes need to go back some pixels, in case the clef or meter is not drawn
-				// so we use a separate value for the X coordinate
-				staffOffsetX += session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getStaffXLength();
-				notesOffsetX += session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getStaffXLength();
-			}
-			if (prevDrawClef != drawClef) {
-				if (drawClef) notesOffsetX += session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getClefXOffset();
-				else notesOffsetX -= session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getClefXOffset();
-			}
-			if (prevDrawMeter != drawMeter) {
-				if (drawMeter) notesOffsetX += session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getMeterXOffset();
-				else notesOffsetX -= session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getMeterXOffset();
-			}
-			float notesXCoef = notesLength * session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getXCoef(); // sharedData.instruments.begin()->second.getStaffXLength();
-			if (drawClef) notesXCoef -= session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getClefXOffset();
-			if (drawMeter) notesXCoef -= session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getMeterXOffset();
-			notesXCoef /= notesLength; // (notesLength * sharedData.instruments.begin()->second.getXCoef());
-			// if we're displaying the beat pulse on each beat instead of a rectangle that encloses the whole score
-			// we need to display it here, in case we display the score horizontally, where we need to give
-			// an offset to the pulse so it is displayed on top of the currently playing bar
-			if (view.beatAnimate && view.beatViz && view.beatVizType == 2) {
-				// draw only for the currenlty playing bar, whichever that is in the horizontal line
-				if (barNdx == (int)session.sharedData.thisBarIndex && currentPlace) {
-					beatPulseStartX = notesOffsetX + ((notesLength  / session.sharedData.numerator[session.getPlayingBarIndex()]) * session.sharedData.beatCounter) * notesXCoef;
-					//beatPulseStartX = ((notesLength * notesXCoef)  / sharedData.numerator[getPlayingBarIndex()]) * sharedData.beatCounter;
-					//beatPulseStartX *= notesXCoef;
-					//beatPulseStartX += notesOffsetX;
-					if (session.sharedData.beatCounter == -1) beatPulseStartX = notesOffsetX - session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getClefXOffset();
-					noteSize = session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getNoteWidth();
-					beatPulsePosX = beatPulseStartX - noteSize;
-					beatPulseSizeX = noteSize * 2;
-					beatPulseMinPosY += scoreYOffset;
-					cv().setColor(rgba(beatColor.r*brightnessCoeff, beatColor.g*brightnessCoeff, beatColor.b*brightnessCoeff, view.beatVizCosTab[view.beatVizDegrade] * BEATVIZCOEFF));
-					cv().rect(beatPulsePosX, beatPulseMinPosY, beatPulseSizeX, beatPulseSizeY);
-				}
-			}
-			// the bar that is played after this one, towards which glissandi, ties, slurs, and crescendi or diminuendi at its end go
-			// it is the next bar of the loop this bar is shown from, or the first bar of a loop that has been called, at the end of the loop
-			int nextBarOfScore = -1;
-			{
-				const std::vector<int>& loop = session.sharedData.loopData[insertNaturalsNdx];
-				size_t pos = loop.size();
-				if (insertNaturalsNdx == session.sharedData.loopIndex && barNdx < (int)loop.size() && loop[barNdx] == bar) pos = barNdx;
-				else pos = std::find(loop.begin(), loop.end(), bar) - loop.begin();
-				if (pos < loop.size()) {
-					if (pos + 1 < loop.size()) nextBarOfScore = loop[pos+1];
-					else if (insertNaturalsNdx == session.sharedData.loopIndex && session.sharedData.tempLoopIndex != session.sharedData.loopIndex &&
-							playing() && !session.sharedData.loopData[session.sharedData.tempLoopIndex].empty()) {
-						nextBarOfScore = session.sharedData.loopData[session.sharedData.tempLoopIndex].front();
-					}
-					else nextBarOfScore = loop.front();
-				}
-			}
-			float yStartPnt = view.yStartPnts[scoreOrientation];
-			// the Y coordinate of every staff, by the instrument it belongs to
-			// instruments merged into the staff of another one (see \merge) are drawn on that staff, below
-			std::map<int, float> staffYOf;
-			{
-				float staffY = yStartPnt;
-				for (auto it = session.sharedData.instruments.begin(); it != session.sharedData.instruments.end(); ++it) {
-					if (session.mergeHostOf(it->first) != it->first) continue;
-					staffYOf[it->first] = staffY;
-					staffY += (view.allStaffDiffs + (view.staffLinesDist * 2));
-				}
-			}
-			bool firstShownPlace = (showBar && !barShownBefore);
-			float placeOffsetX = staffOffsetX - (scoreXStartPnt + scoreXOffset);
-			unsigned j = 0;
-			std::map<int, Instrument>::iterator prevInst;
-			for (auto it = session.sharedData.instruments.begin(); it != session.sharedData.instruments.end(); ++it) {
-				int host = session.mergeHostOf(it->first);
-				if (host != it->first) {
-					// a voice of the staff of another instrument has no staff, name, or connecting lines of its own
-					if (showBar && staffYOf.find(host) != staffYOf.end()) {
-						it->second.displayAs<ScoreView>().drawNotes(bar, naturalsPlace, &session.sharedData.loopData[insertNaturalsNdx], notesOffsetX, staffYOf[host], scoreYOffset, animate, notesXCoef, nextBarOfScore);
-					}
-					continue;
-				}
-				if (firstShownPlace) {
-					// write the names of the instruments without the backslash and get the longest name
-					// only at the first place that shows a bar, next to its staves
-					// a staff with merged instruments (see \merge) has their names one below the other, in the order of their voices
-					// centered on the staff, where the name of a single instrument is
-					std::vector<int> staffInsts = {it->first};
-					for (const auto& group : session.mergeGroups) {
-						if (group.size() > 1 && group.front() == it->first) staffInsts = group;
-					}
-					float lineHeight = instFont->lineHeight();
-					float firstYPos = yStartPnt + (view.staffLinesDist*2.5) + scoreYOffset - (lineHeight * (float)(staffInsts.size() - 1) / 2.0f);
-					for (size_t k = 0; k < staffInsts.size(); k++) {
-						Instrument& inst = session.sharedData.instruments[staffInsts[k]];
-						float xPos = scoreXOffset + placeOffsetX + (view.blankSpace * 0.75) + (view.longestInstNameWidth - instNameWidths[staffInsts[k]]);
-						float yPos = firstYPos + (lineHeight * (float)k);
-						Color color = inst.displayAs<ScoreView>().getStaffColor();
-						cv().setColor(rgba(color.r*brightnessCoeff, color.g*brightnessCoeff, color.b*brightnessCoeff));
-						instFont->draw(inst.getName(), xPos, yPos);
+				int nextGroupBars = std::min(std::min(numBarsToDisplay, loopSize), loopSize - nextGroupStart);
+				int playingPlace = (int)session.sharedData.thisBarIndex - ndx;
+				if (scoreChangeOnLastBar && playingPlace < groupBars - 1) return false;
+				return place < nextGroupBars && place < playingPlace;
+			};
+			// whether the place shows a bar of the loop of more bars that comes (see multiComingInLastGroup below)
+			auto comingShown = [&](int place) {
+				const std::vector<int>& coming = session.sharedData.loopData[session.sharedData.tempLoopIndex];
+				int loopSize = (int)session.sharedData.loopData[session.sharedData.loopIndex].size();
+				int playingPlace = (int)session.sharedData.thisBarIndex - ndx;
+				if (scoreChangeOnLastBar && (int)session.sharedData.thisBarIndex < loopSize - 1) return false;
+				return place < (int)coming.size() && place < playingPlace;
+			};
+			for (int i = 0; i < view.numBars; i++) {
+				bool drawClef = false, drawMeter = false, animate = false;
+				bool drawTempo = false;
+				bool showBar = true;
+				// safety test to avoid division by zero, in case something went wrong when setting a loop
+				if (session.sharedData.loopData[session.sharedData.loopIndex].size() == 0) break;
+				int barNdx = (ndx + i) % (int)session.sharedData.loopData[session.sharedData.loopIndex].size();
+				bar = session.sharedData.loopData[session.sharedData.loopIndex][barNdx];
+				// the bar of this place with a single bar (see singlePlaces above), and the place of the bar in its loop, for its repeat signs
+				bool currentPlace = true;
+				// the place of the bar among the bars of its loop shown before it, for the natural signs after accidentals of those bars
+				// and the slurs and ties from them (see Notes::drawNotes()), which is its place in the row, except for a single bar
+				// and the loop that comes after it, whose places in the row aren't the bars of one loop
+				int naturalsPlace = i;
+				int signsBarOfLoop = barNdx;
+				int signsLoopLength = (int)session.sharedData.loopData[session.sharedData.loopIndex].size();
+				if (explicitPlaces) {
+					const ScorePlace& place = singlePlaces[i];
+					showBar = place.show;
+					currentPlace = place.current;
+					// a row of a group of bars has the natural signs of the bars shown before it in the row, as without explicit places
+					naturalsPlace = (belowMode ? i : place.barOfLoop);
+					if (place.show) {
+						bar = place.bar;
+						barNdx = place.barOfLoop;
+						signsBarOfLoop = place.barOfLoop;
+						signsLoopLength = place.loopLength;
 					}
 				}
-				// then draw one line at each side of the staffs to connect them
-				// we draw the first one here, and the rest inside the for loop below
-				// the line goes from the top line of this staff to the bottom line of the previous one
-				// at the same X and Y coordinates the staves are drawn at:
-				// staffOffsetX includes the X offset of all previous bars (and of a single bar in horizontal view)
-				// and scoreYOffset is the Y offset of the score (e.g. when the score is at the bottom in horizontal view)
-				// the start of the staff can also be moved with \movex, so we include this too
-				float connectingLineX = staffOffsetX + it->second.displayAs<ScoreView>().getStaffXStartOffset();
-				float connectingLineY1 = yStartPnt + scoreYOffset;
-				float connectingLineY2 = connectingLineY1 - view.allStaffDiffs + (view.staffLinesDist * 2);
-				// each staff draws its own vertical lines at its sides (from its top to its bottom line) in Staff::drawStaff()
-				// here we draw the lines between the staves:
-				// on the left side of the score (the first bar), all staves are connected, from the top line of the top staff
-				// to the bottom line of the bottom staff, by connecting each staff to the previous one
-				// on the right side of every bar (and between bars in horizontal view), only groupped staves are connected
-				if (j > 0 && showBar) {
-					if (firstShownPlace) {
-						cv().line(connectingLineX, connectingLineY1, connectingLineX, connectingLineY2);
-					}
-					// if this instrument is groupped with the previous one, connect them at the end of the bar
-					if (it->second.getGroup() == prevInst->second.getID() && it->second.getGroup() > -1) {
-						float connectingLineXEnd = staffOffsetX + session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getStaffXLength();
-						cv().line(connectingLineXEnd, connectingLineY1, connectingLineXEnd, connectingLineY2);
+				if (i == 0) {
+					drawClef = true;
+					for (auto it = session.sharedData.instruments.begin(); it != session.sharedData.instruments.end(); ++it) {
+						prevClefs[it->first] = it->second.getClef(bar);
 					}
 				}
-				// the tempo belongs to the bar and not to an instrument, so it is drawn once, above the top staff
-				// drawn above every other staff, it would fall on the staff above it
-				bool drawTempoLocal = (showTempo && drawTempo && j == 0);
-				if (showBar) {
-					if (horizontalLoopSigns) {
-						it->second.displayAs<ScoreView>().drawStaff(bar, staffOffsetX, yStartPnt, scoreYOffset, drawClef, drawMeter, drawLoopStartEnd, drawTempoLocal,
-								signsBarOfLoop, signsLoopLength);
+				else {
+					drawClef = false;
+					for (auto it = session.sharedData.instruments.begin(); it != session.sharedData.instruments.end(); ++it) {
+						if (prevClefs[it->first] != it->second.getClef(bar)) {
+							drawClef = true;
+							break;
+						}
+					}
+					for (auto it = session.sharedData.instruments.begin(); it != session.sharedData.instruments.end(); ++it) {
+						prevClefs[it->first] = it->second.getClef(bar);
+					}
+				}
+				// get the meter of this bar to determine if it has changed and thus it has be to written
+				std::pair<int, int> thisMeter = session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getMeter(bar);
+				std::pair<int, int> thisTempo = std::make_pair(session.sharedData.tempoBaseForScore[bar], session.sharedData.BPMTempi[bar]);
+				if (i > 0 && scoreOrientation > 0) {
+					if (prevMeter.first != thisMeter.first || prevMeter.second != thisMeter.second) {
+						drawMeter = true;
 					}
 					else {
-						it->second.displayAs<ScoreView>().drawStaff(bar, staffOffsetX, yStartPnt, scoreYOffset, drawClef, drawMeter, drawLoopStartEnd, drawTempoLocal);
+						drawMeter = false;
 					}
-					it->second.displayAs<ScoreView>().drawNotes(bar, naturalsPlace, &session.sharedData.loopData[insertNaturalsNdx], notesOffsetX, yStartPnt, scoreYOffset, animate, notesXCoef, nextBarOfScore);
 				}
-				yStartPnt += (view.allStaffDiffs + (view.staffLinesDist * 2));
-				j++;
-				prevInst = it;
+				else if (i == 0) {
+					drawMeter = true;
+				}
+				if (showTempo) {
+					if (prevTempo.first != thisTempo.first || prevTempo.second != thisTempo.second) {
+						drawTempo = true;
+					}
+				}
+				if (barNdx == (int)session.sharedData.thisBarIndex && currentPlace) animate = true;
+				// the index below is used in insertNaturalSigns() in Notes() in score.cpp to deterimine if we must
+				// insert a natural sign at the beginning of a bar in case the same note appears
+				// in a previous bar with an accidental (this concerns only the visible bars, e.g. 4 bars in one row)
+				// mainly used in LiveLily Part
+				int insertNaturalsNdx = (explicitPlaces && showBar ? singlePlaces[i].loop : session.sharedData.loopIndex);
+				const std::vector<int>& comingLoop = session.sharedData.loopData[session.sharedData.tempLoopIndex];
+				if (explicitPlaces) {
+					// the places of a single bar and the loop that comes, and the rows with \instname.update below, are set above
+				}
+				else if (singleComingInLastGroup) {
+					// a single bar that comes, in the last group of the loop (see singlePreviewPlace above), and the other places keep their bars
+					if (i == singlePreviewPlace) {
+						bar = comingLoop.front();
+						insertNaturalsNdx = session.sharedData.tempLoopIndex;
+						signsBarOfLoop = 0;
+						signsLoopLength = 1;
+						naturalsPlace = 0;
+						currentPlace = false;
+						showBar = true;
+					}
+					else if (i >= groupBars) {
+						showBar = false;
+					}
+					// shown at a place that has played, left of the bar that plays, the bars on its left go, as they don't play again
+					// (not when it is shown right of the group, whose bars on its left play)
+					else if (i < singlePreviewPlace && singlePreviewPlace < (int)session.sharedData.thisBarIndex - ndx) {
+						showBar = false;
+					}
+				}
+				else if (multiComingInLastGroup) {
+					// the bars of a loop of more bars that comes, in the last group of the loop that plays, so that performers following the score
+					// see on the left what comes after the bar that plays: with \score.update immediately (the default), every place that has played
+					// shows the bar of the loop that comes at it, and with onlast, all of them once the last bar of the loop plays
+					// the places it has no bars for keep theirs
+					if (comingShown(i)) {
+						bar = comingLoop[i];
+						insertNaturalsNdx = session.sharedData.tempLoopIndex;
+						// the repeat signs of the bar by its place in the loop that comes
+						signsBarOfLoop = i;
+						signsLoopLength = (int)comingLoop.size();
+						naturalsPlace = i;
+						scoreUpdated = true;
+					}
+				}
+				else if (mustUpdateScore && scoreUpdated && session.sharedData.thisBarIndex == 0) {
+					mustUpdateScore = scoreUpdated = false;
+				}
+				else if (comingInLastGroup) {
+					// a single bar that comes with onlast, before the last bar of the loop plays: the places keep their bars
+				}
+				// if we're staying in the same loop, the next group of its bars (or its first group, after its last) is shown on the left
+				// with \score.update immediately (the default), at every place that has played: e.g. with four bars shown, the fifth bar
+				// of a six-bar loop once its second bar plays, and its sixth once its third plays; with onlast, all of them once the last bar of the group plays
+				// the other places keep the bars that have played, so that the bar that plays doesn't come after an empty place
+				// (where it would start with a clef, which would move its notes closer together)
+				else if (nextGroupShown(i)) {
+					int loopSize = (int)session.sharedData.loopData[session.sharedData.loopIndex].size();
+					int nextGroupStart = (ndx + groupBars >= loopSize ? 0 : ndx + groupBars);
+					bar = session.sharedData.loopData[session.sharedData.loopIndex][nextGroupStart + i];
+					// the repeat signs of the bar by its own place in the loop (e.g. the end of a six-bar loop)
+					signsBarOfLoop = nextGroupStart + i;
+					showBar = true;
+				}
+				if (scoreOrientation > 0) {
+					// an empty place leaves the clef and the meter as they were, and a bar after an empty place starts with them
+					// (a single bar, the loop that comes after a single bar or a longer loop, or the last bars of a loop that don't fill the row)
+					// as does a bar of another loop than the bar before it, with a single bar and the loop that comes after it
+					// so that a bar looks the same when it is shown before it plays and when it plays, and the change of the loop is clear
+					if (!showBar) {
+						drawClef = prevDrawClef;
+						drawMeter = prevDrawMeter;
+					}
+					// a single bar that comes, shown in the last group of a loop of more bars, starts with them too, as it does when it plays
+					// (but not the bars of the loop that plays, which would move their notes while they play)
+					else if (!prevShown || (explicitPlaces && singlePlaces[i].loop != singlePlaces[i-1].loop) ||
+							(singleComingInLastGroup && i == singlePreviewPlace)) {
+						drawClef = drawMeter = true;
+					}
+				}
+				// like with the beat visualization, accumulate X offsets for all bars but the first
+				if (i > 0) {
+					// only the notes need to go back some pixels, in case the clef or meter is not drawn
+					// so we use a separate value for the X coordinate
+					staffOffsetX += session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getStaffXLength();
+					notesOffsetX += session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getStaffXLength();
+				}
+				if (prevDrawClef != drawClef) {
+					if (drawClef) notesOffsetX += session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getClefXOffset();
+					else notesOffsetX -= session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getClefXOffset();
+				}
+				if (prevDrawMeter != drawMeter) {
+					if (drawMeter) notesOffsetX += session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getMeterXOffset();
+					else notesOffsetX -= session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getMeterXOffset();
+				}
+				float notesXCoef = notesLength * session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getXCoef(); // sharedData.instruments.begin()->second.getStaffXLength();
+				if (drawClef) notesXCoef -= session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getClefXOffset();
+				if (drawMeter) notesXCoef -= session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getMeterXOffset();
+				notesXCoef /= notesLength; // (notesLength * sharedData.instruments.begin()->second.getXCoef());
+				// if we're displaying the beat pulse on each beat instead of a rectangle that encloses the whole score
+				// we need to display it here, in case we display the score horizontally, where we need to give
+				// an offset to the pulse so it is displayed on top of the currently playing bar
+				if (view.beatAnimate && view.beatViz && view.beatVizType == 2) {
+					// draw only for the currenlty playing bar, whichever that is in the horizontal line
+					if (barNdx == (int)session.sharedData.thisBarIndex && currentPlace) {
+						beatPulseStartX = notesOffsetX + ((notesLength  / session.sharedData.numerator[session.getPlayingBarIndex()]) * session.sharedData.beatCounter) * notesXCoef;
+						//beatPulseStartX = ((notesLength * notesXCoef)  / sharedData.numerator[getPlayingBarIndex()]) * sharedData.beatCounter;
+						//beatPulseStartX *= notesXCoef;
+						//beatPulseStartX += notesOffsetX;
+						if (session.sharedData.beatCounter == -1) beatPulseStartX = notesOffsetX - session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getClefXOffset();
+						noteSize = session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getNoteWidth();
+						beatPulsePosX = beatPulseStartX - noteSize;
+						beatPulseSizeX = noteSize * 2;
+						beatPulseMinPosY += scoreYOffset;
+						cv().setColor(rgba(beatColor.r*brightnessCoeff, beatColor.g*brightnessCoeff, beatColor.b*brightnessCoeff, view.beatVizCosTab[view.beatVizDegrade] * BEATVIZCOEFF));
+						cv().rect(beatPulsePosX, beatPulseMinPosY, beatPulseSizeX, beatPulseSizeY);
+					}
+				}
+				// the bar that is played after this one, towards which glissandi, ties, slurs, and crescendi or diminuendi at its end go
+				// it is the next bar of the loop this bar is shown from, or the first bar of a loop that has been called, at the end of the loop
+				int nextBarOfScore = -1;
+				{
+					const std::vector<int>& loop = session.sharedData.loopData[insertNaturalsNdx];
+					size_t pos = loop.size();
+					if (insertNaturalsNdx == session.sharedData.loopIndex && barNdx < (int)loop.size() && loop[barNdx] == bar) pos = barNdx;
+					else pos = std::find(loop.begin(), loop.end(), bar) - loop.begin();
+					if (pos < loop.size()) {
+						if (pos + 1 < loop.size()) nextBarOfScore = loop[pos+1];
+						else if (insertNaturalsNdx == session.sharedData.loopIndex && session.sharedData.tempLoopIndex != session.sharedData.loopIndex &&
+								playing() && !session.sharedData.loopData[session.sharedData.tempLoopIndex].empty()) {
+							nextBarOfScore = session.sharedData.loopData[session.sharedData.tempLoopIndex].front();
+						}
+						else nextBarOfScore = loop.front();
+					}
+				}
+				float yStartPnt = view.yStartPnts[scoreOrientation];
+				// the Y coordinate of every staff, by the instrument it belongs to
+				// instruments merged into the staff of another one (see \merge) are drawn on that staff, below
+				std::map<int, float> staffYOf;
+				{
+					float staffY = yStartPnt;
+					for (auto it = session.sharedData.instruments.begin(); it != session.sharedData.instruments.end(); ++it) {
+						if (session.mergeHostOf(it->first) != it->first) continue;
+						staffYOf[it->first] = staffY;
+						staffY += (view.allStaffDiffs + (view.staffLinesDist * 2));
+					}
+				}
+				bool firstShownPlace = (showBar && !barShownBefore);
+				float placeOffsetX = staffOffsetX - (scoreXStartPnt + scoreXOffset);
+				unsigned j = 0;
+				std::map<int, Instrument>::iterator prevInst;
+				for (auto it = session.sharedData.instruments.begin(); it != session.sharedData.instruments.end(); ++it) {
+					int host = session.mergeHostOf(it->first);
+					if (host != it->first) {
+						// a voice of the staff of another instrument has no staff, name, or connecting lines of its own
+						if (showBar && staffYOf.find(host) != staffYOf.end()) {
+							it->second.displayAs<ScoreView>().drawNotes(bar, naturalsPlace, &session.sharedData.loopData[insertNaturalsNdx], notesOffsetX, staffYOf[host], scoreYOffset, animate, notesXCoef, nextBarOfScore);
+						}
+						continue;
+					}
+					if (firstShownPlace) {
+						// write the names of the instruments without the backslash and get the longest name
+						// only at the first place that shows a bar, next to its staves
+						// a staff with merged instruments (see \merge) has their names one below the other, in the order of their voices
+						// centered on the staff, where the name of a single instrument is
+						std::vector<int> staffInsts = {it->first};
+						for (const auto& group : session.mergeGroups) {
+							if (group.size() > 1 && group.front() == it->first) staffInsts = group;
+						}
+						float lineHeight = instFont->lineHeight();
+						float firstYPos = yStartPnt + (view.staffLinesDist*2.5) + scoreYOffset - (lineHeight * (float)(staffInsts.size() - 1) / 2.0f);
+						for (size_t k = 0; k < staffInsts.size(); k++) {
+							Instrument& inst = session.sharedData.instruments[staffInsts[k]];
+							float xPos = scoreXOffset + placeOffsetX + (view.blankSpace * 0.75) + (view.longestInstNameWidth - instNameWidths[staffInsts[k]]);
+							float yPos = firstYPos + (lineHeight * (float)k);
+							Color color = inst.displayAs<ScoreView>().getStaffColor();
+							cv().setColor(rgba(color.r*brightnessCoeff, color.g*brightnessCoeff, color.b*brightnessCoeff));
+							instFont->draw(inst.getName(), xPos, yPos);
+						}
+					}
+					// then draw one line at each side of the staffs to connect them
+					// we draw the first one here, and the rest inside the for loop below
+					// the line goes from the top line of this staff to the bottom line of the previous one
+					// at the same X and Y coordinates the staves are drawn at:
+					// staffOffsetX includes the X offset of all previous bars (and of a single bar in horizontal view)
+					// and scoreYOffset is the Y offset of the score (e.g. when the score is at the bottom in horizontal view)
+					// the start of the staff can also be moved with \movex, so we include this too
+					float connectingLineX = staffOffsetX + it->second.displayAs<ScoreView>().getStaffXStartOffset();
+					float connectingLineY1 = yStartPnt + scoreYOffset;
+					float connectingLineY2 = connectingLineY1 - view.allStaffDiffs + (view.staffLinesDist * 2);
+					// each staff draws its own vertical lines at its sides (from its top to its bottom line) in Staff::drawStaff()
+					// here we draw the lines between the staves:
+					// on the left side of the score (the first bar), all staves are connected, from the top line of the top staff
+					// to the bottom line of the bottom staff, by connecting each staff to the previous one
+					// on the right side of every bar (and between bars in horizontal view), only groupped staves are connected
+					if (j > 0 && showBar) {
+						if (firstShownPlace) {
+							cv().line(connectingLineX, connectingLineY1, connectingLineX, connectingLineY2);
+						}
+						// if this instrument is groupped with the previous one, connect them at the end of the bar
+						if (it->second.getGroup() == prevInst->second.getID() && it->second.getGroup() > -1) {
+							float connectingLineXEnd = staffOffsetX + session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getStaffXLength();
+							cv().line(connectingLineXEnd, connectingLineY1, connectingLineXEnd, connectingLineY2);
+						}
+					}
+					// the tempo belongs to the bar and not to an instrument, so it is drawn once, above the top staff
+					// drawn above every other staff, it would fall on the staff above it
+					bool drawTempoLocal = (showTempo && drawTempo && j == 0);
+					if (showBar) {
+						if (horizontalLoopSigns) {
+							it->second.displayAs<ScoreView>().drawStaff(bar, staffOffsetX, yStartPnt, scoreYOffset, drawClef, drawMeter, drawLoopStartEnd, drawTempoLocal,
+									signsBarOfLoop, signsLoopLength);
+						}
+						else {
+							it->second.displayAs<ScoreView>().drawStaff(bar, staffOffsetX, yStartPnt, scoreYOffset, drawClef, drawMeter, drawLoopStartEnd, drawTempoLocal);
+						}
+						it->second.displayAs<ScoreView>().drawNotes(bar, naturalsPlace, &session.sharedData.loopData[insertNaturalsNdx], notesOffsetX, yStartPnt, scoreYOffset, animate, notesXCoef, nextBarOfScore);
+					}
+					yStartPnt += (view.allStaffDiffs + (view.staffLinesDist * 2));
+					j++;
+					prevInst = it;
+				}
+				prevMeter.first = thisMeter.first;
+				prevMeter.second = thisMeter.second;
+				prevTempo.first = thisTempo.first;
+				prevTempo.second = thisTempo.second;
+				prevDrawClef = drawClef;
+				prevDrawMeter = drawMeter;
+				prevShown = showBar;
+				if (showBar) barShownBefore = true;
+				//prevNotesOffsetX = notesOffsetX;
+				//prevBar = bar;
 			}
-			prevMeter.first = thisMeter.first;
-			prevMeter.second = thisMeter.second;
-			prevTempo.first = thisTempo.first;
-			prevTempo.second = thisTempo.second;
-			prevDrawClef = drawClef;
-			prevDrawMeter = drawMeter;
-			prevShown = showBar;
-			if (showBar) barShownBefore = true;
-			//prevNotesOffsetX = notesOffsetX;
-			//prevBar = bar;
+			if (belowMode && row > 0) cv().pop();
 		}
 	}
 	cv().pop();
@@ -1758,6 +1807,11 @@ void Views::calculateStaffPositions(int bar, bool windowChanged)
 	// index 0 is for the vertical view, 1 for the horizontal view (upper half of the window), 2 is the same as 0
 	for (int i = 0; i < 2; i++) {
 		float height = (i == 0 ? fullHeight : horizontalHeight);
+		// with the bars that come in a row below the bars that play (scoreBelow), each row has half of the score
+		if (i == 1 && scoreBelow) {
+			height /= 2;
+			scoreRowHeight = height;
+		}
 		if (totalHeight < height) {
 			// center the score, with whatever sticks out above the first staff included
 			view.scoreScales[i] = 1;

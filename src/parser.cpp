@@ -480,9 +480,9 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 			// last iteration outside of the loop so that we don't add the extra white space
 			// and we close the curly brackets
 			multiBarsLoop += ("\\" + multiBarsName + "-" + std::to_string(barsIterCounter) + "}");
+			// the loop is sent to the parts as it is parsed (see parseBarLoop()), so it isn't sent again here
+			// (where the parts would get it twice, and say that it already exists)
 			parseCommand(genCmdInput(multiBarsLoop), index, 1);
-			// after we create the loop of the bars we have created, we send the line with the loop command to the parts
-			sendLoopToParts();
 			barsIterCounter = 0;
 			// lastly, check if we're calling the loop to be played, in case the sequencer is already running
 			int lineNdx = lines.back().first;
@@ -6390,22 +6390,30 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("\"update\" is a method, must be concatenated to instrument name with a dot"));
 					}
 					if (commands.size() < 3) {
-						return std::make_pair(instrumentExists, genError("\"update\" takes one argument, \"onlast\" or \"immediately\""));
+						return std::make_pair(instrumentExists, genError("\"update\" takes one argument, \"onlast\", \"immediately\", or \"below\""));
 					}
+					// how the part of the instrument (LiveLily-part) shows what comes: in the row of the bars that play, at the places
+					// that have played (onlast, or immediately), or in a row of its own below them (below, see Views::scoreBelow)
 					if (commands[2].compare("onlast") == 0) {
+						sendScoreBelowToPart(lastInstrumentIndex, false);
 						sendScoreChangeToPart(lastInstrumentIndex, true);
 					}
 					else if (commands[2].compare("immediately") == 0) {
+						sendScoreBelowToPart(lastInstrumentIndex, false);
 						sendScoreChangeToPart(lastInstrumentIndex, false);
+					}
+					else if (commands[2].compare("below") == 0) {
+						sendScoreBelowToPart(lastInstrumentIndex, true);
 					}
 					else if (commands[2].compare("help") == 0) {
 						std::string noteStr = "sets when the connected LiveLily-Part score will be update\n";
-						noteStr += "arguments are \"onlast\" or \"immediately\"\n";
-						noteStr += "\"onlast\" sets the update to happen when last visible part is playing, \"immediately\" sets the update to happen immediately";
+						noteStr += "arguments are \"onlast\", \"immediately\", or \"below\"\n";
+						noteStr += "\"onlast\" sets the update to happen when last visible part is playing, \"immediately\" sets the update to happen immediately\n";
+						noteStr += "\"below\" shows the bars that play at the top of the part, and what comes after them below them";
 						return std::make_pair(instrumentExists, genNote(noteStr));
 					}
 					else {
-						return std::make_pair(instrumentExists, genError(commands[2] + (std::string)"unknown argument to \"update\", must be \"onlast\" or \"immediately\""));
+						return std::make_pair(instrumentExists, genError(commands[2] + (std::string)": unknown argument to \"update\", must be \"onlast\", \"immediately\", or \"below\""));
 					}
 				}
 				else if (commands[1].compare("beatcolor") == 0) {

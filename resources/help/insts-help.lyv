@@ -193,6 +193,28 @@ To hide the cursor in a LiveLily-part program, call:
 
 To bring the cursor back, call it with show.
 
+A LiveLily-part program shows the bars that play in one
+row, and what comes after them (the next bars of the loop,
+or a loop that is called) at the places of the bars that
+have played. To show them there as soon as a bar has
+played, call:
+
+\inst1.update immediately
+
+and to show them once the last bar of the row plays, call
+it with onlast. To show what comes in a row of its own,
+below the bars that play, call:
+
+\inst1.update below
+
+The bars that play are then at the top of the window, and
+below them come the next bars of the loop, or, from its
+last bars on, the loop that is called (or the first bars
+of the loop again, if it doesn't fit in one row). When they
+play, they move to the top. A loop that fits in one row
+and plays again leaves the row below empty. LiveLily shows
+its own score as before.
+
 Sound with Pyo: stacks
 
 An instrument can play its own sound, made with Pyo, the

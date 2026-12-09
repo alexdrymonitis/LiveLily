@@ -249,6 +249,7 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['s']["short"] = Colors::skyBlue;
 	commandsMap[livelily]['l']["long"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["onlast"] = Colors::skyBlue;
+	commandsMap[livelily]['b']["below"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["onoctave"] = Colors::skyBlue;
 	commandsMap[livelily]['p']["perc"] = Colors::skyBlue;
 	commandsMap[livelily]['p']["percussion"] = Colors::skyBlue;
