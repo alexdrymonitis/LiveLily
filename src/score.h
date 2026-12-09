@@ -256,6 +256,15 @@ class Notes
 		std::map<int, std::vector<float>> slurMiddleX2;
 		std::map<int, std::vector<float>> slurMiddleY2;
 		std::map<int, std::vector<std::pair<int, int>>> slurLinks;
+		// a slur that starts or ends with a chord, inside a bar, is a curve for every note of its first chord (or its first note)
+		// each to a note of its last chord (see storeChordSlurs()): its start, its two control points, and its end, relative to the staff
+		struct SlurCurve {
+			float x0, y0, x1, y1, x2, y2, x3, y3;
+		};
+		std::map<int, std::vector<SlurCurve>> chordSlurCurves;
+		// the slurs of a bar that are drawn as such curves, instead of one curve around the notes
+		std::map<int, std::vector<bool>> isChordSlur;
+		void storeChordSlurs(int bar);
 		std::map<int, std::vector<int>> tieIndexes;
 		// how far a tie starts from the center of the note head, and ends from the center of the next note head
 		float tieXOffset();

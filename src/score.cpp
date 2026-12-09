@@ -1616,6 +1616,15 @@ void Notes::storeTupletCoords(int bar)
 //--------------------------------------------------------------
 void Notes::storeSlurCoords(int bar)
 {
+	// a slur that starts or ends with a chord in this bar is a curve for every note (see storeChordSlurs()), and not one curve
+	// so the coordinates of one curve below aren't stored for it, as for a place without a slur
+	isChordSlur[bar] = std::vector<bool>(slurIndexes[bar].size(), false);
+	for (unsigned i = 0; i < slurIndexes[bar].size(); i++) {
+		int start = slurIndexes[bar][i].first, stop = slurIndexes[bar][i].second;
+		if (start < 0 || stop < 0 || start == stop || start >= (int)allNotes[bar].size() || stop >= (int)allNotes[bar].size()) continue;
+		if (allNotes[bar][start].empty() || allNotes[bar][stop].empty() || allNotes[bar][start][0] < 0 || allNotes[bar][stop][0] < 0) continue;
+		if (allNotes[bar][start].size() > 1 || allNotes[bar][stop].size() > 1) isChordSlur[bar][i] = true;
+	}
 	int dirAccum = 0;
 	// the std::vector below is used to calculate the orientation of the middle points of the curve
 	std::vector<int> slurDir(slurIndexes[bar].size(), 1);
@@ -1719,6 +1728,7 @@ void Notes::storeSlurCoords(int bar)
 	for (unsigned i = 0; i < slurIndexes[bar].size(); i++) {
 		// if both start and end indexes of a slur are -1, it means there is no slur
 		if (slurIndexes[bar][i].first == -1 && slurIndexes[bar][i].second == -1 && !isWholeSlurred[bar]) continue;
+		if (isChordSlur[bar][i]) continue;
 		int slurStartNdx = slurIndexes[bar][i].first;
 		int slurStopNdx = slurIndexes[bar][i].second;
 		if (slurStartNdx > -1) {
@@ -1962,6 +1972,7 @@ void Notes::storeSlurCoords(int bar)
 	for (unsigned i = 0; i < slurIndexes[bar].size(); i++) {
 		// if both start and end indexes of a slur are -1, it means there is no slur
 		if (slurIndexes[bar][i].first == -1 && slurIndexes[bar][i].second == -1 && !isWholeSlurred[bar]) continue;
+		if (isChordSlur[bar][i]) continue;
 		int slurStartNdx;
 		if (slurIndexes[bar][i].first > -1) slurStartNdx = slurIndexes[bar][i].first;
 		else slurStartNdx = 0;
@@ -2041,6 +2052,152 @@ void Notes::storeSlurCoords(int bar)
 		}
 		slurMiddleY1[bar][i] = middleY1;
 		slurMiddleY2[bar][i] = middleY2;
+	}
+	storeChordSlurs(bar);
+}
+
+//--------------------------------------------------------------
+void Notes::storeChordSlurs(int bar)
+{
+	// a slur from a chord (or a note) to a chord (or a note), inside the bar, is a curve for every note it starts with
+	// each from the note head to a note head of the chord it ends with, as a tie goes from a note to the same note
+	// the notes of the chords are taken in their order on the staff, from the highest: with as many notes at both ends, every note
+	// goes to the note in the same place; with fewer notes at the end (or one), the curves of more notes meet at the same note
+	// and with more notes at the end, the curves land on notes spread from its highest to its lowest, so some notes get no curve
+	// a single note goes to the nearest note of the chord it ends with
+	// the curves of the upper half of the notes bend upwards, those of the lower half downwards, and a single note, or the middle
+	// note of an odd number of notes, bends away from its stem, as a slur does
+	chordSlurCurves[bar].clear();
+	for (unsigned i = 0; i < isChordSlur[bar].size(); i++) {
+		if (!isChordSlur[bar][i]) continue;
+		int start = slurIndexes[bar][i].first, stop = slurIndexes[bar][i].second;
+		// the notes of both chords, from the highest (the smallest Y) to the lowest
+		auto byHeight = [&](int ndx) {
+			std::vector<int> order;
+			for (int j = 0; j < (int)allNotes[bar][ndx].size(); j++) order.push_back(j);
+			std::sort(order.begin(), order.end(), [&](int a, int b) { return allNoteHeadCoordsY[bar][ndx][a] < allNoteHeadCoordsY[bar][ndx][b]; });
+			return order;
+		};
+		std::vector<int> starts = byHeight(start), stops = byHeight(stop);
+		int numStarts = (int)starts.size(), numStops = (int)stops.size();
+		// how many curves end at every note of the last chord, as curves that meet end at its center
+		std::vector<int> target(numStarts, 0);
+		std::vector<int> curvesAt(numStops, 0);
+		for (int k = 0; k < numStarts; k++) {
+			if (numStarts == 1) {
+				float y = allNoteHeadCoordsY[bar][start][starts[0]];
+				int nearest = 0;
+				for (int m = 1; m < numStops; m++) {
+					if (std::abs(allNoteHeadCoordsY[bar][stop][stops[m]] - y) < std::abs(allNoteHeadCoordsY[bar][stop][stops[nearest]] - y)) nearest = m;
+				}
+				target[k] = nearest;
+			}
+			else {
+				target[k] = (int)std::lround((double)k * (double)(numStops - 1) / (double)(numStarts - 1));
+			}
+			curvesAt[target[k]]++;
+		}
+		// the curves of this slur, with their directions, nested once they are all known (see below)
+		std::vector<SlurCurve> curves;
+		std::vector<int> dirs;
+		for (int k = 0; k < numStarts; k++) {
+			int from = starts[k], to = stops[target[k]];
+			// upwards (-1) or downwards (1)
+			int dir;
+			if (numStarts > 1 && (k * 2) + 1 < numStarts) dir = -1;
+			else if (numStarts > 1 && (k * 2) + 1 > numStarts) dir = 1;
+			else dir = (stemDirections[bar][start] > 0 ? 1 : -1);
+			// the curve in a direction: it starts at its note and ends at the next one on the side of the direction
+			// (curves that meet at a note end at its center, and a curve that lands alone on a note ends beside it, as a tie)
+			auto curveIn = [&](int d) {
+				SlurCurve c;
+				// a curve that goes towards other notes of its chord (up from a note that isn't the highest, or down from one
+				// that isn't the lowest) starts further right, and ends further left, so that it doesn't touch their heads
+				bool pastStart = (d < 0 ? k > 0 : k < numStarts - 1);
+				bool pastStop = (d < 0 ? target[k] > 0 : target[k] < numStops - 1);
+				c.x0 = allNoteCoordsX[bar][start][from] + tieXOffset() + (pastStart ? noteWidth * 0.5f : 0);
+				c.y0 = allNoteHeadCoordsY[bar][start][from] + (tieYOffset() * d);
+				c.x3 = allNoteCoordsX[bar][stop][to] - tieXOffset() - (pastStop && curvesAt[target[k]] == 1 ? noteWidth * 0.5f : 0);
+				c.y3 = allNoteHeadCoordsY[bar][stop][to] + (curvesAt[target[k]] > 1 ? 0 : tieYOffset() * d);
+				float segment = (c.x3 - c.x0) / 3.0f;
+				c.x1 = c.x0 + segment;
+				c.x2 = c.x1 + segment;
+				// it leaves its note and comes to the next one from its side, by three quarters of a staff space
+				// (so a curve that goes up to a note above it, from a lower note of the chord, doesn't cross the other curves)
+				c.y1 = c.y0 + (staffDist * 0.75f * d);
+				c.y2 = c.y3 + (staffDist * 0.75f * d);
+				return c;
+			};
+			// over the notes between the chords, the curve goes above or below them, half a staff space away from them
+			// (their heads, stems, beams, and what is above or below them), whichever way it bends the least from its ends
+			// its control points are as high or as low as they must be, at the same height, so that at the place of every note
+			// the curve clears it: its X goes evenly from its start to its end (its control points are at the thirds), so at the X
+			// of a note it is at t = (x - x0) / (x3 - x0), where it is (1-t)^3 y0 + 3 (1-t) t c + t^3 y3, with c its control points
+			auto clearNotes = [&](SlurCurve& c, int d) {
+				float control = (d < 0 ? std::min(c.y1, c.y2) : std::max(c.y1, c.y2));
+				for (int j = start + 1; j < stop; j++) {
+					if (allNotes[bar][j].empty()) continue;
+					float x = allNoteCoordsX[bar][j][allChordsBaseIndexes[bar][j]];
+					float t = (c.x3 != c.x0 ? (x - c.x0) / (c.x3 - c.x0) : 0.5f);
+					if (t <= 0.02f || t >= 0.98f) continue;
+					float edge = (d < 0 ? allNotesMinYPos[bar][j] - halfStaffDist : allNotesMaxYPos[bar][j] + halfStaffDist);
+					if (std::abs(edge) >= FLT_MAX / 2) continue;
+					float ends = (std::pow(1 - t, 3) * c.y0) + (std::pow(t, 3) * c.y3);
+					float needed = (edge - ends) / (3 * (1 - t) * t);
+					control = (d < 0 ? std::min(control, needed) : std::max(control, needed));
+				}
+				c.y1 = c.y2 = control;
+			};
+			SlurCurve curve = curveIn(dir);
+			if (stop - start > 1) {
+				SlurCurve up = curveIn(-1), down = curveIn(1);
+				clearNotes(up, -1);
+				clearNotes(down, 1);
+				// how far each way bends from the line between its ends, and the one that bends less is the shorter path
+				// (with as far, the curve keeps the direction of its note in the chord)
+				float upBend = std::abs(up.y1 - ((up.y0 + up.y3) / 2));
+				float downBend = std::abs(down.y1 - ((down.y0 + down.y3) / 2));
+				if (upBend < downBend - 0.5f) dir = -1;
+				else if (downBend < upBend - 0.5f) dir = 1;
+				curve = (dir < 0 ? up : down);
+			}
+			curves.push_back(curve);
+			dirs.push_back(dir);
+		}
+		// the curves that go the same way are nested, so that they don't cross: going up, the curve of a higher note is outside
+		// the curve of a lower one, and going down, the curve of a lower note is outside, half a staff space away at its control
+		// points (a curve of a lower note can bend further, to clear the notes between the chords from lower down)
+		// the curves are in the order of their notes, from the highest, so going up the outer one comes first, and going down last
+		float gap = halfStaffDist;
+		for (int k = numStarts - 2; k >= 0; k--) {
+			for (int inner = k + 1; inner < numStarts; inner++) {
+				if (dirs[k] < 0 && dirs[inner] < 0) {
+					curves[k].y1 = std::min(curves[k].y1, curves[inner].y1 - gap);
+					curves[k].y2 = std::min(curves[k].y2, curves[inner].y2 - gap);
+				}
+			}
+		}
+		for (int k = 1; k < numStarts; k++) {
+			for (int inner = 0; inner < k; inner++) {
+				if (dirs[k] > 0 && dirs[inner] > 0) {
+					curves[k].y1 = std::max(curves[k].y1, curves[inner].y1 + gap);
+					curves[k].y2 = std::max(curves[k].y2, curves[inner].y2 + gap);
+				}
+			}
+		}
+		for (int k = 0; k < numStarts; k++) {
+			const SlurCurve& curve = curves[k];
+			int dir = dirs[k];
+			chordSlurCurves[bar].push_back(curve);
+			// the staves leave room for the curves that bend out of the chords and over the notes between them
+			// (the curve reaches three quarters of the way to its control points, see storeMinMaxY())
+			float outer = (dir < 0 ? std::min(curve.y1, curve.y2) : std::max(curve.y1, curve.y2));
+			float reach = (0.125f * (curve.y0 + curve.y3)) + (0.75f * outer);
+			for (int ndx = start; ndx <= stop; ndx++) {
+				if (dir < 0 && reach < allNotesMinYPos[bar][ndx]) allNotesMinYPos[bar][ndx] = reach;
+				if (dir > 0 && reach > allNotesMaxYPos[bar][ndx]) allNotesMaxYPos[bar][ndx] = reach;
+			}
+		}
 	}
 }
 
@@ -3148,9 +3305,19 @@ void Notes::drawSlurs(int bar, int loopNdx, float xStartPnt, float yStartPnt, fl
 		}
 	}
 	cv().setFill(false);
+	// the slurs that start or end with a chord, a curve for every note (see storeChordSlurs())
+	for (const SlurCurve& c : chordSlurCurves[bar]) {
+		cv().beginShape();
+		cv().vertex((c.x0 * xCoefLocal) + xStartPnt, c.y0 + yStartPnt + yOffset);
+		cv().bezierVertex((c.x1 * xCoefLocal) + xStartPnt, c.y1 + yStartPnt + yOffset, (c.x2 * xCoefLocal) + xStartPnt, c.y2 + yStartPnt + yOffset,
+				(c.x3 * xCoefLocal) + xStartPnt, c.y3 + yStartPnt + yOffset);
+		cv().endShape(false);
+	}
 	for (unsigned i = 0; i < slurStartX[bar].size(); i++) {
 		// slurs that span over more than one bar are drawn only when we draw the bar of the end of the slur
 		if (slurLinks[bar][i].second > 0 && scoreOrientation > 0 && nextBarContinuesSlur) continue;
+		// a slur drawn as a curve for every note of a chord (see above)
+		if (isChordSlur[bar].size() > i && isChordSlur[bar][i]) continue;
 		float x0 = 0.0;
 		float y0 = slurStartY[bar][i] + yStartPnt + yOffset;
 		float x1;
