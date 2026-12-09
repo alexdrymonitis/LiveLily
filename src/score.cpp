@@ -267,6 +267,16 @@ void Staff::drawStaff(int bar, float xStartPnt, float yStartPnt, float yOffset, 
 }
 
 //--------------------------------------------------------------
+void Staff::drawEmptyStaff(float xStartPnt, float yStartPnt, float yOffset)
+{
+	// drawn as a bar with the key noBar, which no bar has (the bars have indexes from 0), whose clef and time signature are set here
+	const int noBar = -1;
+	clefIndex[noBar] = (rhythm ? 3 : 0);
+	meterIndex[noBar] = 0;
+	drawStaff(noBar, xStartPnt, yStartPnt, yOffset, true, true, false, false);
+}
+
+//--------------------------------------------------------------
 void Staff::drawTempoMark(int bar, float x, float y)
 {
 	// the note of the beat of the tempo (with its dot) and " = " with the BPM, on the baseline y (also for the sequencer view)

@@ -72,6 +72,8 @@ class ScoreView : public InstrumentDisplay
 		// barOfLoop and loopLength place the bar in its loop, for its repeat signs in horizontal view (see Staff::drawStaff())
 		void drawStaff(int bar, float xOffset, float yStartPnt, float yOffset, bool drawClef, bool drawMeter, bool drawLoopStartEnd, bool drawTempo,
 				int barOfLoop = -1, int loopLength = 0);
+		// a staff before any bar is defined, with its clef and the common time signature (see Staff::drawEmptyStaff())
+		void drawEmptyStaff(float xOffset, float yStartPnt, float yOffset) { staff.drawEmptyStaff(xOffset, yStartPnt, yOffset); }
 		// the tempo mark of the bar on the baseline y (see Views::drawSequencer())
 		void drawTempoMark(int bar, float x, float y);
 		void drawNotes(int bar, int loopNdx, std::vector<int> *v, float xOffset, float yStartPnt, float yOffset, bool animate, float xCoef, int nextBar = -1);

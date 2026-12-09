@@ -6,12 +6,21 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <set>
 
 namespace {
 
 // the smallest scale of the height a score that is higher than its place is drawn at, below which it would be too squashed to read
 // (see Views::calculateStaffPositions())
 constexpr float minScoreScale = 0.4f;
+
+// the size of the font of the names of the instruments beside their staves, which follows the size of the score
+// 14 at the default size of the score (35), and two more or less for every step of its size (see changeScoreSize())
+// whose staff lines are two pixels further apart or closer, which makes the score font 7 larger or smaller
+int instrumentNameFontSize(int scoreFontSize)
+{
+	return std::max(1, (int)(scoreFontSize / 3.5) + 4);
+}
 // what the views draw with (see canvas.h)
 Canvas& cv() { return *Canvas::current; }
 }
@@ -42,7 +51,7 @@ void Views::setup()
 	view.longestInstNameWidth = 0;
 	view.staffLinesDist = 10.0;
 	view.scoreFontSize = 35;
-	instFontSize = view.scoreFontSize/3.5;
+	instFontSize = instrumentNameFontSize(view.scoreFontSize);
 	instFont = cv().loadFont("fonts/LiberationSerif-Regular.ttf", instFontSize);
 	// as large as the font of the editor (18) at the default size of the score
 	barCountFont = cv().loadFont("fonts/DroidSansMono.ttf", std::max(6, (int)std::lround(view.scoreFontSize * 18.0 / 35.0)));
@@ -93,8 +102,13 @@ void Views::drawScore()
 	cv().setLineWidth(lineWidth);
 	cv().setColor(atBrightness(scoreBackgroundColor, brightnessCoeff));
 	cv().rect(scoreXOffset, scoreYOffset, scoreBackgroundWidth, scoreBackgroundHeight);
-	// safety test to avoid crashes when changing the window size before creating any bars
-	if (session.sharedData.loopIndex >= (int)session.sharedData.loopData.size()) return;
+	// before any bar is defined, the staves of the instruments are drawn empty
+	if (session.sharedData.loopData.find(session.sharedData.loopIndex) == session.sharedData.loopData.end() ||
+			session.sharedData.loopData[session.sharedData.loopIndex].empty()) {
+		drawEmptyStaves();
+		drawScoreSeparator();
+		return;
+	}
 	// a score higher than its place is drawn lower (see calculateStaffPositions()), from the top of its place, and as wide as before
 	// so that it still fills the width of its place, with the notes, clefs, and text squashed vertically
 	float scale = view.scoreScales[scoreOrientation];
@@ -610,6 +624,12 @@ void Views::drawScore()
 		}
 	}
 	cv().pop();
+	drawScoreSeparator();
+}
+
+//--------------------------------------------------------------
+void Views::drawScoreSeparator()
+{
 	// once done drawing the score, draw the line that separates it from the editor
 	// this is important in case of changing the color of the score, to clearly separate the two
 	if (scoreOrientation < 2) {
@@ -629,6 +649,43 @@ void Views::drawScore()
 			}
 		}
 	}
+}
+
+//--------------------------------------------------------------
+void Views::drawEmptyStaves()
+{
+	// the staves of the instruments before any bar is defined: their names, and every staff with its clef and the common time
+	// signature, without notes, connected on their left side, where the staves of the first bar are (see drawScore())
+	if (session.sharedData.instruments.empty()) return;
+	float staffOffsetX = scoreXStartPnt + scoreXOffset;
+	float yStartPnt = view.yStartPnts[scoreOrientation];
+	float scale = view.scoreScales[scoreOrientation];
+	cv().push();
+	if (scale < 1) {
+		cv().translate(0, scoreYOffset);
+		cv().scale(1, scale);
+		cv().translate(0, -scoreYOffset);
+	}
+	bool first = true;
+	for (auto it = session.sharedData.instruments.begin(); it != session.sharedData.instruments.end(); ++it) {
+		// instruments merged into the staff of another one have no staff of their own
+		if (session.mergeHostOf(it->first) != it->first) continue;
+		ScoreView& scoreView = it->second.displayAs<ScoreView>();
+		Color color = scoreView.getStaffColor();
+		cv().setColor(rgba(color.r*brightnessCoeff, color.g*brightnessCoeff, color.b*brightnessCoeff));
+		float xPos = scoreXOffset + (view.blankSpace * 0.75) + (view.longestInstNameWidth - instNameWidths[it->first]);
+		instFont->draw(it->second.getName(), xPos, yStartPnt + (view.staffLinesDist * 2.5) + scoreYOffset);
+		if (!first) {
+			// from the top line of this staff to the bottom line of the previous one
+			float x = staffOffsetX + scoreView.getStaffXStartOffset();
+			float y1 = yStartPnt + scoreYOffset;
+			cv().line(x, y1, x, y1 - view.allStaffDiffs + (view.staffLinesDist * 2));
+		}
+		scoreView.drawEmptyStaff(staffOffsetX, yStartPnt, scoreYOffset);
+		yStartPnt += (view.allStaffDiffs + (view.staffLinesDist * 2));
+		first = false;
+	}
+	cv().pop();
 }
 
 //--------------------------------------------------------------
@@ -1977,6 +2034,64 @@ void Views::applyMergeLayout(int bar)
 }
 
 //--------------------------------------------------------------
+// \score.show with an argument (commands[1]), without the orientation of the view (see scoreViewCommand()), returns an error or ""
+std::string Views::showScoreMode(const std::vector<std::string>& commands)
+{
+	// \score.show pianoroll takes the lowest and highest keys too (e.g. \score.show pianoroll c1 a5)
+	bool pianoRollRange = (commands[1].compare("pianoroll") == 0 && commands.size() == 4);
+	if (commands.size() > 2 && !pianoRollRange) {
+		if (commands[1].compare("pianoroll") == 0) {
+			return "\"pianoroll\" takes no arguments, or the lowest and the highest keys (e.g. c1 a5), and the orientation, \"vert\" or \"horz\"";
+		}
+		return "method \"show\" takes up to one argument, and the orientation of the view, \"vert\" or \"horz\"";
+	}
+	if (commands[1].compare("pianoroll") == 0) {
+		int lowest = 21, highest = 108;
+		if (pianoRollRange) {
+			lowest = noteNameToMidi(commands[2]);
+			highest = noteNameToMidi(commands[3]);
+			if (lowest < 0) return commands[2] + ": not a note name with an octave (e.g. c1 or a5)";
+			if (highest < 0) return commands[3] + ": not a note name with an octave (e.g. c1 or a5)";
+			if (highest <= lowest) return "the highest key of the piano roll must be higher than its lowest key";
+		}
+		setPianoRollRange(lowest, highest);
+	}
+	if (commands[1].compare("barcount") == 0) {
+		showBarCount = true;
+	}
+	else if (commands[1].compare("tempo") == 0) {
+		showTempo = true;
+	}
+	else if (commands[1].compare("beat") == 0) {
+		if (playing()) {
+			view.beatAnimate = true;
+		}
+		else {
+			view.setBeatAnimation = true;
+		}
+	}
+	else if (commands[1].compare("notes") == 0) {
+		setShowScore(0);
+	}
+	else if (commands[1].compare("pianoroll") == 0) {
+		setShowScore(1);
+	}
+	else if (commands[1].compare("scope") == 0) {
+		setShowScore(2);
+	}
+	else if (commands[1].compare("seq") == 0 || commands[1].compare("sequencer") == 0) {
+		setShowScore(3);
+	}
+	else if (commands[1].compare("polygon") == 0) {
+		setShowScore(4);
+	}
+	else {
+		return "unknown argument to method \"show\"";
+	}
+	return "";
+}
+
+//--------------------------------------------------------------
 // the methods of \score that concern only what is shown (see FrontendHost::scoreViewCommand()), with their arguments evaluated by the parser
 std::string Views::scoreViewCommand(const std::vector<std::string>& commands)
 {
@@ -2097,63 +2212,24 @@ std::string Views::scoreViewCommand(const std::vector<std::string>& commands)
 		}
 	}
 
+	else if (commands[0].compare("show") == 0 && commands.size() > 1) {
+		// a view of the score (notes, pianoroll, scope, seq or sequencer, polygon) can take the orientation it is shown in
+		// vert or horz, as \score.view sets it, as its last argument (e.g. \score.show seq horz, or \score.show pianoroll c1 a5 vert)
+		static const std::set<std::string> scoreModes = {"notes", "pianoroll", "scope", "seq", "sequencer", "polygon"};
+		std::vector<std::string> args = commands;
+		int orientation = -1;
+		if (scoreModes.count(args[1]) && args.size() > 2 && (args.back() == "vert" || args.back() == "horz")) {
+			orientation = (args.back() == "vert" ? 0 : 1);
+			args.pop_back();
+		}
+		std::string error = showScoreMode(args);
+		if (!error.empty()) return error;
+		// in the orientation given, if it is shown in the other one (in the same orientation the score stays where it is)
+		if (orientation >= 0 && orientation != scoreOrientation) swapScorePosition(orientation);
+	}
+
 	else if (commands[0].compare("show") == 0) {
-		if (commands.size() > 1) {
-			// \score.show pianoroll takes the lowest and highest keys too (e.g. \score.show pianoroll c1 a5)
-			bool pianoRollRange = (commands[1].compare("pianoroll") == 0 && commands.size() == 4);
-			if (commands.size() > 2 && !pianoRollRange) {
-				if (commands[1].compare("pianoroll") == 0) {
-					return "\"pianoroll\" takes no arguments, or the lowest and the highest keys (e.g. c1 a5)";
-				}
-				return "method \"show\" takes up to one argument, not more";
-			}
-			if (commands[1].compare("pianoroll") == 0) {
-				int lowest = 21, highest = 108;
-				if (pianoRollRange) {
-					lowest = noteNameToMidi(commands[2]);
-					highest = noteNameToMidi(commands[3]);
-					if (lowest < 0) return commands[2] + ": not a note name with an octave (e.g. c1 or a5)";
-					if (highest < 0) return commands[3] + ": not a note name with an octave (e.g. c1 or a5)";
-					if (highest <= lowest) return "the highest key of the piano roll must be higher than its lowest key";
-				}
-				setPianoRollRange(lowest, highest);
-			}
-			if (commands[1].compare("barcount") == 0) {
-				showBarCount = true;
-			}
-			else if (commands[1].compare("tempo") == 0) {
-				showTempo = true;
-			}
-			else if (commands[1].compare("beat") == 0) {
-				if (playing()) {
-					view.beatAnimate = true;
-				}
-				else {
-					view.setBeatAnimation = true;
-				}
-			}
-			else if (commands[1].compare("notes") == 0) {
-				setShowScore(0);
-			}
-			else if (commands[1].compare("pianoroll") == 0) {
-				setShowScore(1);
-			}
-			else if (commands[1].compare("scope") == 0) {
-				setShowScore(2);
-			}
-			else if (commands[1].compare("seq") == 0 || commands[1].compare("sequencer") == 0) {
-				setShowScore(3);
-			}
-			else if (commands[1].compare("polygon") == 0) {
-				setShowScore(4);
-			}
-			else {
-				return "unknown argument to method \"show\"";
-			}
-		}
-		else {
-			setShowScore(0);
-		}
+		setShowScore(0);
 	}
 
 	else if (commands[0].compare("hide") == 0) {
@@ -2512,7 +2588,7 @@ void Views::changeScoreSize(int delta)
 	view.staffLinesDist += delta;
 	if (view.staffLinesDist < 4) view.staffLinesDist = 4;
 	view.scoreFontSize = (int)(35.0 * view.staffLinesDist / 10.0);
-	instFontSize = view.scoreFontSize / 3.5;
+	instFontSize = instrumentNameFontSize(view.scoreFontSize);
 	instFont = cv().loadFont("fonts/LiberationSerif-Regular.ttf", instFontSize);
 	// as large as the font of the editor (18) at the default size of the score
 	barCountFont = cv().loadFont("fonts/DroidSansMono.ttf", std::max(6, (int)std::lround(view.scoreFontSize * 18.0 / 35.0)));

@@ -622,8 +622,12 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 		CmdOutput cmdOutput = traverseList(numLines);
 		return std::make_pair(cmdOutput.errorCode, cmdOutput.errorStr);
 	}
-	// if we're left with a closing bracket only
-	if (str.compare("}") == 0) return std::make_pair(0, "");
+	// if we're left with a closing bracket only, which closes a definition without an error, so an error it had from an earlier
+	// attempt is cleared (e.g. an unmatched closing curly bracket, after the line that opens its definition has been corrected)
+	if (str.compare("}") == 0) {
+		releaseEditorTraceback(lineNum);
+		return std::make_pair(0, "");
+	}
 	if (startsWith(str, "{")) {
 		str = str.substr(1);
 		// again strip white spaces
@@ -639,8 +643,11 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 			str = str.substr(1);
 		}
 	}
-	// last check if std::string is empty
-	if (str.length() == 0) return std::make_pair(0, "");
+	// last check if std::string is empty (a line of a curly bracket only), whose error from an earlier attempt is cleared too
+	if (str.length() == 0) {
+		releaseEditorTraceback(lineNum);
+		return std::make_pair(0, "");
+	}
 	// ignore comments
 	if (startsWith(str, "%")) {
 		releaseEditorTraceback(lineNum);
@@ -2223,7 +2230,9 @@ CmdOutput Session::cmdBarnum(CmdInput& cmdInput, int lineNum, int numLines)
 	if (cmdInput.inputVec.size() > 1) {
 		return genError("\\barnum takes no arguments");
 	}
-	return genOutput(std::to_string(getPlayingBarIndex()));
+	// the bars have indexes from 0, and their numbers from 1, as the beats (see cmdBeatcount()), and -1 before any bar is defined
+	int barIndex = getPlayingBarIndex();
+	return genOutput(std::to_string(barIndex < 0 ? -1 : barIndex + 1));
 }
 
 //--------------------------------------------------------------
@@ -2232,10 +2241,7 @@ CmdOutput Session::cmdBeatcount(CmdInput& cmdInput, int lineNum, int numLines)
 	if (cmdInput.inputVec.size() > 1) {
 		return genError("\\beatcount takes no arguments");
 	}
-	// livelily is 1-based, but C++ is 0-based, so we add one to the beat counter
-	// this is not needed with the \barnum command, because livelily creates the first bar
-	// with index 0 upon creating the instruments, so the first bar created by the user
-	// will have index 1
+	// livelily is 1-based, but C++ is 0-based, so we add one to the beat counter, as \barnum does to the index of the bar
 	return genOutput(std::to_string(sharedData.beatCounter + 1));
 }
 
@@ -2355,13 +2361,8 @@ CmdOutput Session::cmdInsts(CmdInput& cmdInput, int lineNum, int numLines)
 			}
 			lastInstrument = commands[i];
 		}
-		if (commands[1].compare("init") == 0) {
-			// create a default empty bar with a -1 bar number
-			// by recursively calling parseCommand() like below
-			CmdInput cmdInput = {{"\\bar", "-1"}, std::vector<std::string>(), false, true};
-			parseCommand(cmdInput, 0, 1); // dummy line number and number of lines arguments
-		}
-		else if (commands[1].compare("add") == 0) {
+		// the score shows the staves of the instruments before any bar is defined (see Views::drawEmptyStaves())
+		if (commands[1].compare("add") == 0) {
 			// the new instruments get empty bars (a whole rest) for all the bars defined before them (see addedInstruments())
 			addedInstruments(numInstsBefore);
 		}
@@ -5554,8 +5555,10 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	if (numDynamics == 0) {
 		for (i = 0; i < tokens.size(); i++) {
 			// if this is not the very first bar get the last value of the previous bar
-			if (sharedData.loopData.size() > 0) {
-				int prevBar = getPrevBarIndex();
+			int prevBar = getPrevBarIndex();
+			Instrument& prevInst = sharedData.instruments.at(lastInstrumentIndex);
+			if (prevBar >= 0 && prevInst.dynamics.count(prevBar) && !prevInst.dynamics.at(prevBar).empty() &&
+					prevInst.midiVels.count(prevBar) && !prevInst.midiVels.at(prevBar).empty()) {
 				// get the last stored dynamic
 				dynamicsData.at(i) = sharedData.instruments.at(lastInstrumentIndex).dynamics.at(prevBar).back();
 				// do the same for the MIDI velocities
@@ -5822,9 +5825,13 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	// or if the whole previous bar is slurred
 	if (slurIndexes.size() == 1 && slurIndexes.at(0).first == -1 && slurIndexes.at(0).second == -1) {
 		int prevBar = getPrevBarIndex();
-		if ((sharedData.instruments.at(thisInstIndex).slurIndexes.at(prevBar).back().first > -1 &&
+		// not for the first bar, which has no bar before it
+		if (prevBar >= 0 && sharedData.instruments.at(thisInstIndex).slurIndexes.count(prevBar) &&
+				!sharedData.instruments.at(thisInstIndex).slurIndexes.at(prevBar).empty() &&
+				sharedData.instruments.at(thisInstIndex).isWholeBarSlurred.count(prevBar) &&
+				((sharedData.instruments.at(thisInstIndex).slurIndexes.at(prevBar).back().first > -1 &&
 				sharedData.instruments.at(thisInstIndex).slurIndexes.at(prevBar).back().second == -1) ||
-				sharedData.instruments.at(thisInstIndex).isWholeBarSlurred.at(prevBar)) {
+				sharedData.instruments.at(thisInstIndex).isWholeBarSlurred.at(prevBar))) {
 			sharedData.instruments.at(thisInstIndex).isWholeBarSlurred.at(barIndex) = true;
 		}
 	}
@@ -5927,12 +5934,6 @@ std::pair<int, std::string> Session::parseBarLoop(std::string str, int lineNum, 
 				for (auto it2 = strParts.begin(); it2 != strParts.end(); ++it2) {
 					// in case the pattern doesn't match
 					if (it->second.find(*it2) == std::string::npos) {
-						matches = false;
-						break;
-					}
-					// a wildcard might include a 1, which will result in including the default first bar
-					// so we make sure not to include it with the test below
-					if (it->second.compare("\\-1") == 0) {
 						matches = false;
 						break;
 					}

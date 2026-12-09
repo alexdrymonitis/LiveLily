@@ -363,8 +363,8 @@ void Instrument::createEmptyMelody(int barIndex)
 	// we'll get the previous dynamic, which should be the default and not 0
 	// this is half way between min dB (which is 82, equivalent to MIDI velocity 16)
 	// and max dB (which is 100), which is 72
-	// but converted to RMS
-	dynamics[barIndex] = std::vector<float>(1, 0.567);
+	// but converted to RMS (72 / 127, as the parser gives the notes of a line without dynamics, see mappedScoreDynamics)
+	dynamics[barIndex] = std::vector<float>(1, 72.0f / 127.0f);
 	midiVels[barIndex] = std::vector<int>(1, 72);
 	dynamicsRamps[barIndex] = std::vector<float>(1, 0);
 	glissandi[barIndex] = std::vector<int>(1, 0);

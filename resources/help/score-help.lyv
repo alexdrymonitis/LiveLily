@@ -31,6 +31,13 @@ the notes.
 
 \score.show pianoroll
 
+Any of these can be shown in an orientation right away,
+with vert (beside the panes) or horz (below or above them)
+as the last argument, as \score.view sets it:
+
+\score.show seq horz
+\score.show pianoroll c1 a5 vert
+
 The piano roll can take its lowest and highest keys, where
 c4 is the middle C. The default range is A0 to C8.
 Muted instruments are hidden in the piano roll.

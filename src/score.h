@@ -44,6 +44,9 @@ class Staff
 		// then the first bar of the loop has the repeat sign of its start, and its last bar that of its end, or the end of the score
 		void drawStaff(int loopIndex, float xStartPnt, float yStartPnt, float yOffset, bool drawClef,
 				bool drawMeter, bool drawLoopStartEnd, bool drawTempo, int barOfLoop = -1, int loopLength = 0);
+		// a staff before any bar is defined (see Views::drawEmptyStaves()): its lines, its clef (the percussion clef of a rhythm staff
+		// and otherwise the G clef, which a bar starts with), and the common time signature (4/4, which a bar starts with), without notes
+		void drawEmptyStaff(float xStartPnt, float yStartPnt, float yOffset);
 		void drawLoopStart(int loopIndex, float xStart, float yStartPnt, float yOffset, bool afterClef, bool afterMeter);
 		void drawLoopEnd(int loopIndex, float xEnd, float yStartPnt, float yOffset);
 		void drawScoreEnd(int loopIndex, float xEnd, float yStartPnt, float yOffset);

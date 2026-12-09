@@ -40,6 +40,11 @@ class Views
 
 		// the views, which the front end draws in every frame
 		void drawScore();
+		// the line that separates the score from the panes, and the staves of the instruments before any bar is defined
+		void drawScoreSeparator();
+		// \score.show with an argument, without the orientation of a view (see scoreViewCommand())
+		std::string showScoreMode(const std::vector<std::string>& commands);
+		void drawEmptyStaves();
 		void updateBeatVizDegrade();
 		void drawPianoRoll();
 		void drawScope();
@@ -116,7 +121,7 @@ class Views
 		std::shared_ptr<Font> labelFont = noFont();
 		// the font of the bar count (\score.show barcount), which changes size with the score (see changeScoreSize())
 		std::shared_ptr<Font> barCountFont = noFont();
-		int instFontSize = 10; // the size of the font of the instrument display
+		int instFontSize = 14; // the size of the font of the names of the instruments (see instrumentNameFontSize() in views.cpp)
 
 		// variables for the score (with values before setup(), as the panes are laid out before it, and ask whether the score is shown)
 		bool showScore = false;

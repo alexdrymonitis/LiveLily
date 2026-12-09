@@ -1564,11 +1564,14 @@ int Session::getLastBarIndex()
 	int lastLoopIndex = getLastLoopIndex();
 	// since loop indexes are not stored as bar indexes, once we get the last loop index
 	// we query whether this is also a bar index, and if not, we subtract one until we find a bar index
-	if (lastLoopIndex > 0) {
-		while (sharedData.barsIndexes.find(sharedData.loopsOrdered[lastLoopIndex]) == sharedData.barsIndexes.end()) {
-			lastLoopIndex--;
+	// (the bars have indexes from 0, and -1 means that no bar is defined)
+	while (lastLoopIndex >= 0) {
+		auto name = sharedData.loopsOrdered.find(lastLoopIndex);
+		if (name != sharedData.loopsOrdered.end() && sharedData.barsIndexes.find(name->second) != sharedData.barsIndexes.end()) {
+			barIndex = lastLoopIndex;
+			break;
 		}
-		barIndex = lastLoopIndex;
+		lastLoopIndex--;
 	}
 	return barIndex;
 }
@@ -1576,12 +1579,12 @@ int Session::getLastBarIndex()
 //--------------------------------------------------------------
 int Session::getPrevBarIndex()
 {
-	int prevBarIndex = getLastBarIndex();
-	prevBarIndex--;
-	if (prevBarIndex > 0) {
-		while (sharedData.barsIndexes.find(sharedData.loopsOrdered[prevBarIndex]) == sharedData.barsIndexes.end()) {
-			prevBarIndex--;
-		}
+	// the bar defined before the last one, or -1 if there is none
+	int prevBarIndex = getLastBarIndex() - 1;
+	while (prevBarIndex >= 0) {
+		auto name = sharedData.loopsOrdered.find(prevBarIndex);
+		if (name != sharedData.loopsOrdered.end() && sharedData.barsIndexes.find(name->second) != sharedData.barsIndexes.end()) break;
+		prevBarIndex--;
 	}
 	return prevBarIndex;
 }
@@ -1860,6 +1863,10 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 	if (commands[0].compare("play") == 0) {
 		if (commands.size() > 1) {
 			return genError("\"play\" subcommand takes no arguments");
+		}
+		// there is nothing to play before a bar is defined
+		if (sharedData.loopData.find(sharedData.loopIndex) == sharedData.loopData.end() || sharedData.loopData[sharedData.loopIndex].empty()) {
+			return genError("there are no bars to play, define a bar first");
 		}
 		// reset animation in case it is on
 		if (sharedData.setAnimation) {
