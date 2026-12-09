@@ -853,6 +853,23 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 						sameNoteNdx++;
 					}
 				}
+				// a previous note slurred to this one ends after this one starts (see below), so the keys they share keep sounding
+				// from the previous note, without a note on, and without the note off of the slur (which would stop the note that has
+				// just started, as it is the same key on the same channel, e.g. a slurred chord in a bar that plays again)
+				// they end with the note off of this note, when it ends
+				bool slurredFromPrevNote = (instMapIt->second.getBarDataCounter() > 0 ?
+						(instMapIt->second.isNoteSlurred(bar, instMapIt->second.getBarDataCounter()-1) &&
+						 !instMapIt->second.isNoteTied(bar, instMapIt->second.getBarDataCounter()-1)) : slurredFromPrevBar);
+				const std::vector<int>& thisNotes = instMapIt->second.midiNotes[bar][instMapIt->second.barDataCounter];
+				const std::vector<int>& prevNotes = instMapIt->second.midiNotes[barLocal][prevNoteNdx];
+				std::vector<bool> heldFromPrev(thisNotes.size(), false), heldPrev(prevNotes.size(), false);
+				if (slurredFromPrevNote) {
+					for (size_t a = 0; a < thisNotes.size(); a++) {
+						for (size_t b = 0; b < prevNotes.size(); b++) {
+							if (thisNotes[a] == prevNotes[b]) heldFromPrev[a] = heldPrev[b] = true;
+						}
+					}
+				}
 				if (!instMapIt->second.isMidi()) { // send OSC message
 					// if the toggle is on and the note is not slurred or tied, send a note off
 					if (instMapIt->second.getSeqToggle()) {
@@ -1065,7 +1082,8 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 							sameNoteNdx = 0;
 							for (auto it = instMapIt->second.midiNotes[bar][instMapIt->second.barDataCounter].begin(); it != instMapIt->second.midiNotes[bar][instMapIt->second.barDataCounter].end(); ++it) {
 								int voice = (chordGlissando ? sameNoteNdx : 0);
-								if (!isNoteSame[sameNoteNdx++] || sequencerStart) {
+								bool held = heldFromPrev[sameNoteNdx];
+								if ((!isNoteSame[sameNoteNdx++] && !held) || sequencerStart) {
 									midiNoteOn(instMapIt->second, *it, noteVel, voice);
 								}
 							}
@@ -1082,7 +1100,8 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 									!instMapIt->second.isNoteTied(bar, instMapIt->second.getBarDataCounter()-1)) {
 								sameNoteNdx = 0;
 								for (auto it = instMapIt->second.midiNotes[bar][instMapIt->second.getBarDataCounter()-1].begin(); it != instMapIt->second.midiNotes[bar][instMapIt->second.getBarDataCounter()-1].end(); ++it) {
-									if (!isNoteSamePrevious[sameNoteNdx++]) {
+									bool held = (sameNoteNdx < (int)heldPrev.size() && heldPrev[sameNoteNdx]);
+									if (!isNoteSamePrevious[sameNoteNdx++] && !held) {
 										midiNoteOff(instMapIt->second, *it);
 									}
 								}
@@ -1093,7 +1112,8 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 						else if (slurredFromPrevBar) {
 							sameNoteNdx = 0;
 							for (auto it = instMapIt->second.midiNotes[prevBar].back().begin(); it != instMapIt->second.midiNotes[prevBar].back().end(); ++it) {
-								if (!isNoteSamePrevious[sameNoteNdx++]) {
+								bool held = (sameNoteNdx < (int)heldPrev.size() && heldPrev[sameNoteNdx]);
+								if (!isNoteSamePrevious[sameNoteNdx++] && !held) {
 									midiNoteOff(instMapIt->second, *it);
 								}
 							}
