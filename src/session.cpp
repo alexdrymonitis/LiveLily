@@ -1064,7 +1064,9 @@ void Session::storeList(std::string str)
 //--------------------------------------------------------------
 int Session::storeNewBar(std::string barName)
 {
-	int barIndex = getLastLoopIndex() + 1;
+	// a bar that is defined again keeps its index (see cmdBar())
+	bool redefining = (redefiningIndex >= 0);
+	int barIndex = (redefining ? redefiningIndex : getLastLoopIndex() + 1);
 	if (sharedData.numerator.find(barIndex) == sharedData.numerator.end()) {
 		sharedData.numerator[barIndex] = 4;
 		sharedData.denominator[barIndex] = 4;
@@ -1104,11 +1106,28 @@ int Session::storeNewBar(std::string barName)
 		sharedData.tempo[barIndex] = sharedData.tempo[prevBarIndex];
 		sharedData.PPQNPerUs[barIndex] = sharedData.PPQNPerUs[prevBarIndex];
 	}
+	// a bar that is defined again from its old text, after an error in its new definition (see parseLines())
+	// gets the meter and tempo it had, as its text doesn't have them if it took them from the bar before it
+	if (restoringBar && redefining) {
+		const BarTiming& t = redefiningOldTiming;
+		sharedData.numerator[barIndex] = t.numerator;
+		sharedData.denominator[barIndex] = t.denominator;
+		sharedData.numBeats[barIndex] = t.numBeats;
+		sharedData.tempoMs[barIndex] = t.tempoMs;
+		sharedData.BPMTempi[barIndex] = t.BPMTempi;
+		sharedData.BPMMultiplier[barIndex] = t.BPMMultiplier;
+		sharedData.beatAtDifferentThanDivisor[barIndex] = t.beatAtDifferentThanDivisor;
+		sharedData.beatAtValues[barIndex] = t.beatAtValues;
+		sharedData.tempoBaseForScore[barIndex] = t.tempoBaseForScore;
+		sharedData.BPMDisplayHasDot[barIndex] = t.BPMDisplayHasDot;
+		sharedData.tempo[barIndex] = t.tempo;
+		sharedData.PPQNPerUs[barIndex] = t.PPQNPerUs;
+	}
 	for (auto it = sharedData.instruments.begin(); it != sharedData.instruments.end(); ++it) {
 		it->second.setMeter(barIndex, sharedData.numerator[barIndex],
 				sharedData.denominator[barIndex], sharedData.numBeats[barIndex]);
 	}
-	keywords.push_back(barName);
+	if (!redefining) keywords.push_back(barName);
 	// store the bar name
 	// the rest of the bar data will be stored in parseMelodicLine()
 	// sharedData.barLines is a map of string and string, so the key is the bar name
@@ -1119,13 +1138,25 @@ int Session::storeNewBar(std::string barName)
 //--------------------------------------------------------------
 void Session::storeNewLoop(std::string loopName)
 {
-	int loopIndex = getLastLoopIndex() + 1;
+	// a loop that is defined again keeps its index (see cmdLoop())
+	bool redefining = (redefiningIndex >= 0);
+	int loopIndex = (redefining ? redefiningIndex : getLastLoopIndex() + 1);
 	sharedData.loopsIndexes[loopName] = loopIndex;
 	sharedData.loopsOrdered[loopIndex] = loopName;
 	sharedData.loopsVariants[loopIndex] = 0;
 	sharedData.tempLoopIndex = loopIndex;
 	partsReceivedOKCounters[loopIndex] = 0;
-	keywords.push_back(loopName);
+	if (!redefining) keywords.push_back(loopName);
+}
+
+//--------------------------------------------------------------
+bool Session::inPlayingLoop(int index)
+{
+	if (!sequencer.isThreadRunning()) return false;
+	auto loopIt = sharedData.loopData.find(sharedData.loopIndex);
+	if (loopIt == sharedData.loopData.end()) return false;
+	if (sharedData.loopIndex == index) return true;
+	return std::find(loopIt->second.begin(), loopIt->second.end(), index) != loopIt->second.end();
 }
 
 //--------------------------------------------------------------
@@ -1557,6 +1588,8 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 //--------------------------------------------------------------
 int Session::getLastLoopIndex()
 {
+	// while a bar or loop is defined again, it is the one that is being defined, which the parser asks for with this
+	if (redefiningIndex >= 0) return redefiningIndex;
 	int loopIndex = -1;
 	// since every bar is copied to the loops map, but loops are not copied to the bars map
 	// we query the loopsIndexes map instead of the barIndexes map

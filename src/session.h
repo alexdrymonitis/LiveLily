@@ -513,6 +513,30 @@ class Session
 		bool barError{};
 		bool parsingBar{};
 		bool parsingBars{};
+		// a bar or a loop that is defined again (see cmdBar() and cmdLoop()), which keeps its index, so that the loops that include it
+		// still do: while it is parsed, it is the bar or loop that is being defined (see getLastLoopIndex()), and -1 otherwise
+		int redefiningIndex = -1;
+		// the text of a bar that is defined again, which is parsed again if its new definition has an error, so it stays as it was
+		// without showing messages at the lines of the editor, which it doesn't come from (restoringBar)
+		std::string redefiningOldText;
+		bool restoringBar = false;
+		// the meter and tempo the bar had, which its old text is parsed with, as a bar without \time or \tempo takes them
+		// from the bar before it, which may have changed since (see storeNewBar())
+		struct BarTiming {
+			int numerator, denominator, numBeats;
+			double tempoMs;
+			int BPMTempi;
+			int BPMMultiplier;
+			bool beatAtDifferentThanDivisor;
+			std::vector<int> beatAtValues;
+			int tempoBaseForScore;
+			bool BPMDisplayHasDot;
+			double tempo;
+			uint64_t PPQNPerUs;
+		};
+		BarTiming redefiningOldTiming;
+		// whether a bar or loop is in the loop the sequencer plays, so it can't be defined again (it can when it doesn't play)
+		bool inPlayingLoop(int index);
 		bool parsingLoop{};
 		// the name of a \bars definition, until it is stored as a loop
 		std::string barsName;

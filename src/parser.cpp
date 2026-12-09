@@ -358,6 +358,8 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 			break;
 		}
 	}
+	// the text of a bar that is defined again with an error, which is defined from it as it was (see below)
+	std::string restoreText;
 	for (auto error : errors) {
 		if (error.first == 3) {
 			if (parsingBar) {
@@ -384,6 +386,11 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 					parsingBars = false;
 					firstInstForBarsSet = false;
 				}
+				else if (redefiningIndex >= 0) {
+					// a bar that is defined again isn't deleted, but defined as it was, from its text (see below)
+					// (once: its old text is not restored again, if it has an error too)
+					if (!restoringBar) restoreText = redefiningOldText;
+				}
 				else {
 					deleteLastBar();
 				}
@@ -398,10 +405,24 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 				firstInstForBarsSet = false;
 			}
 			if (storingList) storingList = false;
+			redefiningIndex = -1;
 			noErrors = false;
 			result = error;
 		}
 		if (!noErrors) break;
+	}
+	// a bar defined again with an error is defined from its text as it was, at its index, so it stays as it was
+	// without messages at the lines of the editor (which it doesn't come from) and without connecting them to it (see restoringBar)
+	if (!restoreText.empty()) {
+		std::vector<std::pair<int, std::string>> oldLines;
+		// the lines of the text of a bar are indented with tabs (see parseMelodicLine()), and the editor indents them with spaces
+		for (std::string line : tokenizeString(restoreText, "\n")) {
+			std::replace(line.begin(), line.end(), '\t', ' ');
+			oldLines.push_back(std::make_pair((int)oldLines.size(), line));
+		}
+		restoringBar = true;
+		parseLines(oldLines, (int)oldLines.size(), false);
+		restoringBar = false;
 	}
 	if (noErrors && !errors.empty()) result = errors.back();
 	// if we have parsed at least one melodic line
@@ -443,6 +464,8 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 		}
 		parsingBar = false;
 		parsingLoop = false;
+		// a bar or loop defined again is done, and the next one that is defined gets a new index
+		if (!parsingBars) redefiningIndex = -1;
 	}
 	if (storingFunction) {
 		storingFunction = false;
@@ -514,12 +537,15 @@ void Session::callBoundFunction(const std::string& funcName, const std::string& 
 //--------------------------------------------------------------
 void Session::setEditorTraceback(int errorCode, std::string errorStr, int lineNum)
 {
+	// a bar that is restored after an error in its new definition doesn't come from the lines of the editor (see parseLines())
+	if (restoringBar) return;
 	frontend->setLineMessage(whichPane, lineNum, errorCode, errorStr, currentBoundFunction);
 }
 
 //--------------------------------------------------------------
 void Session::releaseEditorTraceback(int lineNum)
 {
+	if (restoringBar) return;
 	frontend->clearLineMessage(whichPane, lineNum, currentBoundFunction);
 }
 
@@ -658,7 +684,9 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 			std::pair<int, std::string> error = parseBarLoop(str, lineNum, numLines);
 			if (error.first > 0) {
 				setEditorTraceback(error.first, error.second, lineNum);
-				deleteLastLoop();
+				// a loop that is defined again keeps its bars, as they are replaced only once it is parsed (see parseBarLoop())
+				if (redefiningIndex >= 0) redefiningIndex = -1;
+				else deleteLastLoop();
 			}
 			else {
 				releaseEditorTraceback(lineNum);
@@ -2584,8 +2612,25 @@ CmdOutput Session::cmdBar(CmdInput& cmdInput, int lineNum, int numLines)
 	std::string barName = p.second;
 	auto barExists = sharedData.barsIndexes.find(barName);
 	if (barExists != sharedData.barsIndexes.end()) {
-		barError = true;
-		return genError((std::string)"bar " + barName.substr(1) + (std::string)" already exists");
+		// a bar can be defined again, unless it is in the loop the sequencer plays, or it is one of the bars of \bars
+		// (which are defined together, one after the other), and it keeps its index, so the loops that include it get its new notes
+		if (parsingBars) {
+			barError = true;
+			return genError((std::string)"bar " + barName.substr(1) + (std::string)" already exists");
+		}
+		if (inPlayingLoop(barExists->second)) {
+			barError = true;
+			return genError("can't update bar while it's playing");
+		}
+		redefiningIndex = barExists->second;
+		// what the bar was, unless it is being restored to it (see parseLines())
+		if (!restoringBar) {
+			redefiningOldText = sharedData.barLines[barName];
+			int b = barExists->second;
+			redefiningOldTiming = {sharedData.numerator[b], sharedData.denominator[b], sharedData.numBeats[b], sharedData.tempoMs[b],
+				sharedData.BPMTempi[b], sharedData.BPMMultiplier[b], sharedData.beatAtDifferentThanDivisor[b], sharedData.beatAtValues[b],
+				sharedData.tempoBaseForScore[b], sharedData.BPMDisplayHasDot[b], sharedData.tempo[b], sharedData.PPQNPerUs[b]};
+		}
 	}
 	// a bar has a melodic line for every instrument, so the instruments must exist before any bar
 	if (sharedData.instruments.empty()) {
@@ -2641,7 +2686,15 @@ CmdOutput Session::cmdLoop(CmdInput& cmdInput, int lineNum, int numLines)
 	std::string loopName = p.second;
 	auto loopExists = sharedData.loopsIndexes.find(loopName);
 	if (loopExists != sharedData.loopsIndexes.end()) {
-		return genError((std::string)"loop " + loopName + (std::string)" already exists");
+		// a loop can be defined again, unless the sequencer plays it, and it keeps its index
+		// (a bar is a loop too, of itself, which \loop doesn't define again)
+		if (sharedData.barsIndexes.find(loopName) != sharedData.barsIndexes.end()) {
+			return genError((std::string)"loop " + loopName + (std::string)" already exists");
+		}
+		if (inPlayingLoop(loopExists->second)) {
+			return genError("can't update loop while it's playing");
+		}
+		redefiningIndex = loopExists->second;
 	}
 	parsingLoop = true;
 	storeNewLoop(loopName);
@@ -2691,6 +2744,9 @@ CmdOutput Session::cmdBars(CmdInput& cmdInput, int lineNum, int numLines)
 	multiBarsName = p.second.substr(1);
 	auto barsExist = sharedData.loopsIndexes.find("\\" + multiBarsName);
 	if (barsExist != sharedData.loopsIndexes.end()) {
+		// the lines of the bars are not parsed, as with the other errors of \bars
+		barError = true;
+		parsingBars = false;
 		return genError((std::string)"bars " + multiBarsName + (std::string)" already exist");
 	}
 	barsIterCounter++;
@@ -5837,9 +5893,9 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	}
 
 	sharedData.instruments.at(thisInstIndex).setPassed(true);
-	frontend->connectLineToBar(whichPane, lineNum, thisInstIndex, barIndex);
+	if (!restoringBar) frontend->connectLineToBar(whichPane, lineNum, thisInstIndex, barIndex);
 	// the tokens of the notes, for highlighting them in the editor while they play (see \editor.animate)
-	frontend->storeEditorNoteSpans(lineNum, thisInstIndex, barIndex, (int)numNotesVertical);
+	if (!restoringBar) frontend->storeEditorNoteSpans(lineNum, thisInstIndex, barIndex, (int)numNotesVertical);
 	numInstsParsed++;
 	return std::make_pair(0, "");
 }
