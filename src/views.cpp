@@ -8,6 +8,10 @@
 #include <cmath>
 
 namespace {
+
+// the smallest scale of the height a score that is higher than its place is drawn at, below which it would be too squashed to read
+// (see Views::calculateStaffPositions())
+constexpr float minScoreScale = 0.4f;
 // what the views draw with (see canvas.h)
 Canvas& cv() { return *Canvas::current; }
 }
@@ -58,6 +62,7 @@ void Views::setup()
 	view.noteHeight = 0;
 	view.allStaffDiffs = 0;
 	view.yStartPnts[0] = view.yStartPnts[1] = view.yStartPnts[2] = 0;
+	view.scoreScales[0] = view.scoreScales[1] = view.scoreScales[2] = 1;
 	view.maxBarFirstStaffAnchor = 0;
 
 	// various score variables
@@ -90,6 +95,15 @@ void Views::drawScore()
 	cv().rect(scoreXOffset, scoreYOffset, scoreBackgroundWidth, scoreBackgroundHeight);
 	// safety test to avoid crashes when changing the window size before creating any bars
 	if (session.sharedData.loopIndex >= (int)session.sharedData.loopData.size()) return;
+	// a score higher than its place is drawn lower (see calculateStaffPositions()), from the top of its place, and as wide as before
+	// so that it still fills the width of its place, with the notes, clefs, and text squashed vertically
+	float scale = view.scoreScales[scoreOrientation];
+	cv().push();
+	if (scale < 1) {
+		cv().translate(0, scoreYOffset);
+		cv().scale(1, scale);
+		cv().translate(0, -scoreYOffset);
+	}
 	//------------- variables for horizontal score view ------------------
 	//int numBars = 1;
 	// the repeat signs show only while the sequencer plays
@@ -595,6 +609,7 @@ void Views::drawScore()
 			//prevBar = bar;
 		}
 	}
+	cv().pop();
 	// once done drawing the score, draw the line that separates it from the editor
 	// this is important in case of changing the color of the score, to clearly separate the two
 	if (scoreOrientation < 2) {
@@ -1677,15 +1692,10 @@ void Views::calculateStaffPositions(int bar, bool windowChanged)
 	// (see swapScorePosition()), so we use that, if the score is currently displayed horizontally
 	float horizontalHeight = (workspace ? fullHeight / 2 : fullHeight);
 	if (workspace && scoreOrientation == 1 && scoreBackgroundHeight > 0) horizontalHeight = std::min(horizontalHeight, scoreBackgroundHeight);
-	float availableHeight = (scoreOrientation == 1 ? horizontalHeight : fullHeight);
-	// the total height of the score is the distance from the top staff to the bottom staff
-	// plus what sticks out above the first and below the last staff
-	// so the most the distance between the staves can be for the score to fit is
-	float fittingDiff = requiredDiff;
-	if (numInsts > 1) {
-		fittingDiff = ((availableHeight - (lastMaxPosition - firstMinPosition)) / (float)(numInsts - 1)) - (view.staffLinesDist * 2);
-	}
-	view.allStaffDiffs = std::max(minDiff, std::min(requiredDiff, fittingDiff));
+	// the staves keep the distance they need, so that what sticks out of one (e.g. its dynamics) doesn't reach the next one
+	// and a score that is higher than its place is drawn lower to fit it, keeping its width (see drawScore()), which only scales the drawing
+	// so the notes are laid out as before, once per bar, and not again when the score is drawn smaller
+	view.allStaffDiffs = std::max(minDiff, requiredDiff);
 	float staffDistance = view.allStaffDiffs + (view.staffLinesDist * 2);
 	float totalHeight = (staffDistance * (float)(numInsts - 1)) + (lastMaxPosition - firstMinPosition);
 	// index 0 is for the vertical view, 1 for the horizontal view (upper half of the window), 2 is the same as 0
@@ -1693,13 +1703,25 @@ void Views::calculateStaffPositions(int bar, bool windowChanged)
 		float height = (i == 0 ? fullHeight : horizontalHeight);
 		if (totalHeight < height) {
 			// center the score, with whatever sticks out above the first staff included
+			view.scoreScales[i] = 1;
 			view.yStartPnts[i] = ((height - totalHeight) / 2.0) - firstMinPosition;
 		}
 		else {
-			// if the full score exceeds the screen just place it 10 pixels below the top part of the window
-			view.yStartPnts[i] = 10 - firstMinPosition;
+			// a score higher than its place is drawn lower, with 10 pixels above and below it, down to a smallest scale of its height
+			// below which it would be too squashed to read, and from where it is cut at the bottom, 10 pixels below the top
+			float margin = 10;
+			float scale = (height - (margin * 2)) / totalHeight;
+			if (scale >= minScoreScale) {
+				view.scoreScales[i] = scale;
+				view.yStartPnts[i] = (margin / scale) - firstMinPosition;
+			}
+			else {
+				view.scoreScales[i] = minScoreScale;
+				view.yStartPnts[i] = (margin / minScoreScale) - firstMinPosition;
+			}
 		}
 	}
+	view.scoreScales[2] = view.scoreScales[0];
 	view.yStartPnts[2] = view.yStartPnts[0];
 }
 
@@ -2495,6 +2517,8 @@ void Views::changeScoreSize(int delta)
 	// as large as the font of the editor (18) at the default size of the score
 	barCountFont = cv().loadFont("fonts/DroidSansMono.ttf", std::max(6, (int)std::lround(view.scoreFontSize * 18.0 / 35.0)));
 	setScoreSizes();
+	// the distance between the staves, and the scale a score higher than its place is drawn at, follow the new size
+	calculateStaffPositions(session.getLastBarIndex(), true);
 }
 
 //--------------------------------------------------------------

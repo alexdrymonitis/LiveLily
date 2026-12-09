@@ -79,6 +79,9 @@ struct ViewState
 	float maxBarFirstStaffAnchor;
 	float allStaffDiffs;
 	float yStartPnts[3];
+	// the scale of the height the score is drawn at in each view (as yStartPnts), smaller than 1 when its staves are higher than its place
+	// (see Views::calculateStaffPositions())
+	float scoreScales[3] = {1, 1, 1};
 
 	float staffLinesDist;
 	int longestInstNameWidth;
