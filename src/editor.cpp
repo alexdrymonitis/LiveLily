@@ -2787,14 +2787,18 @@ void Editor::rightArrow()
 	int tempCursorPos = cursorPos;
 	cursorPos += numPosToMove;
 	arrowCursorPos = cursorPos;
-	int lastCursorPos = maxCursorPos();
 	// store a temporary copy of the cursor line index before we change it to use if we press shift (see further below)
 	int tempCursorLineIndex = cursorLineIndex;
-	if (!inserting) lastCursorPos--; // in normal mode, we don't want to go after the last character
+	// the column of the end of the line: after its last character in insert mode, and on it in normal mode, as the cursor
+	// doesn't go after the last character in normal mode (as in Vim)
+	// the cursor goes as far as the last column of the pane (which shows one more character than maxCharactersPerString)
+	// and only then the line scrolls, or as far as the end of the line, if it is in the pane
+	int endCol = (int)allLines[cursorLineIndex].str.size() - allLines[cursorLineIndex].startPos - (inserting ? 0 : 1);
+	int lastCursorPos = std::max(0, std::min(endCol, maxCharactersPerString));
 	// if we're one position before the end of the string or the edge of the window
 	if (cursorPos > lastCursorPos) {
 		// if the string is still too long to display
-		if (((int)allLines[cursorLineIndex].str.size()-allLines[cursorLineIndex].startPos) > maxCharactersPerString) {
+		if (endCol > maxCharactersPerString) {
 			allLines[cursorLineIndex].startPos += numPosToMove;
 			// place the cursor back so that it stays at the last position
 			cursorPos -= numPosToMove;
