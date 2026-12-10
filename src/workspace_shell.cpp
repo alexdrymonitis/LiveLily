@@ -523,7 +523,9 @@ void Workspace::completeShellCommand()
 void Workspace::executeShellCommand()
 {
 	if (executingBind) {
-		std::vector<std::string> v = session.tokenizeString(shellStr, " ");
+		// split as a line of the editor is (see Session::tokenizeLine()), so that a quoted string is one argument
+		// e.g. \typed "hello world" after a key bound to \typed
+		std::vector<std::string> v = session.tokenizeLine(shellStr);
 		shellStr.clear();
 		executingBind = false;
 		session.parseCommand(CmdInput(v, std::vector<std::string>{}, false, true), 1, 1); // dummy second and third arguments
