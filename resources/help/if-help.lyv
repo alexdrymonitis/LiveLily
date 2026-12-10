@@ -1,27 +1,45 @@
 \if runs lines only if two values are equal.
-It takes the two values in curly brackets, and the lines
-to run in curly brackets after them:
+It takes a condition in curly brackets, the two values
+with == between them, and the lines to run in curly
+brackets after it:
 
-\if {\editor.mode insert} { \editor.type "hello" }
+\if {\editor.mode == insert} { \editor.type "hello" }
 
-The values are evaluated first, so a command gives its
-value (here \editor.mode gives the mode of the pane), and
-then compared: as numbers if both are numbers (so 3 and
-3.0 are equal), and otherwise as they are written, without
-quotes. If they are equal, the lines run.
+The condition is evaluated first, as any arguments are,
+so a command gives its value (here \editor.mode gives the
+mode of the pane, as == is not an argument of it), and
+then the values are compared: as numbers if both are
+numbers (so 3 and 3.0 are equal), and otherwise as they
+are written, without quotes. If they are equal, the lines
+run.
+
+\elseif and \else can come after \if, in the same line or
+in the lines after it. \elseif takes a condition and lines
+as \if does, and \else only lines. The lines of the first
+condition that holds run, or the lines of \else if none
+does, and the others don't:
+
+\if {$1 == 1} { \print one } \elseif {$1 == 2} { \print two } \else { \print many }
 
 The lines can be written in many lines, as the body of a
 function, and can include other definitions (e.g. a bar),
 or another \if:
 
-\if {\editor.mode normal} {
+\if {\editor.mode == normal} {
     \print in normal mode
-    \if {$# 2} {
+    \if {$# == 2} {
         \print with two arguments
     }
+} \elseif {\editor.mode == insert} {
+    \print in insert mode
+} \else {
+    \print in another mode
 }
 
-Executing any line of it with Ctrl+Return runs all of it.
-Inside a function, its values can be arguments of the
-function (e.g. \if {$1 on} { ... }), or $#, the number of
-its arguments.
+\elseif and \else must come right after the lines of \if
+or \elseif (in the same line, or in the line after them),
+otherwise they give an error. Executing any line of it all
+with Ctrl+Return runs all of it.
+Inside a function, the values can be arguments of the
+function (e.g. \if {$1 == on} { ... }), or $#, the number
+of its arguments.

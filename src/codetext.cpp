@@ -34,7 +34,7 @@ std::string CodeText::definitionCommand(const std::string& str)
 	// returns the command a line starts with, if it's a command whose body is enclosed in curly brackets
 	// otherwise returns an empty string
 	// a closing curly bracket before the command is allowed (e.g. "} \bar 2 {")
-	static const std::vector<std::string> definitionCommands = {"\\bar", "\\bars", "\\loop", "\\function", "\\list", "\\if"};
+	static const std::vector<std::string> definitionCommands = {"\\bar", "\\bars", "\\loop", "\\function", "\\list", "\\if", "\\elseif", "\\else"};
 	size_t start = str.find_first_not_of(" \t}");
 	if (start == std::string::npos) return "";
 	size_t end = str.find_first_of(" \t{", start);
@@ -107,6 +107,18 @@ std::vector<BracketChunk> CodeText::findBracketChunksInLines(const std::vector<s
 				strayReported = true;
 			}
 		}
+		// \elseif and \else go on with the chain of an \if that ends in this line or in the line before (e.g. } \else {, or a line
+		// of \if followed by a line of \else), so they are in its chunk, which goes on to their lines
+		bool resumed = false;
+		if ((command == "\\elseif" || command == "\\else") && openDefinitions.empty() && !chunks.empty()) {
+			const BracketChunk& previous = chunks.back();
+			if (previous.errorLine < 0 && (previous.bottom == lineNdx || previous.bottom == lastCodeLine) &&
+					definitionCommand(lines[previous.top]) == "\\if") {
+				chunk = previous;
+				chunks.pop_back();
+				resumed = true;
+			}
+		}
 		// a definition line ends the open definitions that can't include it, as they are not finished
 		if (definitionLine && !openDefinitions.empty()) {
 			while (!openDefinitions.empty() && (!openDefinitions.back().second || functionLine)) {
@@ -121,9 +133,10 @@ std::vector<BracketChunk> CodeText::findBracketChunksInLines(const std::vector<s
 		}
 		if (openBrackets > 0) {
 			if (definitionLine) {
-				if (openDefinitions.empty()) chunk = {lineNdx, lineNdx, -1, "", true};
-				// a function, and the lines of \if, can include other definitions (e.g. a bar, or another \if), but not a function
-				bool container = functionLine || command == "\\if";
+				if (openDefinitions.empty() && !resumed) chunk = {lineNdx, lineNdx, -1, "", true};
+				// a function, and the lines of \if, \elseif, and \else, can include other definitions (e.g. a bar, or another \if)
+				// but not a function
+				bool container = functionLine || command == "\\if" || command == "\\elseif" || command == "\\else";
 				for (int i = 0; i < openBrackets; i++) openDefinitions.push_back(std::make_pair(lineNdx, container));
 			}
 			// outside a definition, an open bracket that doesn't start one has nothing to close it
@@ -134,6 +147,11 @@ std::vector<BracketChunk> CodeText::findBracketChunksInLines(const std::vector<s
 		}
 		// a line outside a definition that doesn't open or close one is a chunk of its own
 		// (this includes definitions in a single line, e.g. "\bar 1 { \inst c'1 }")
+		// (or the chunk of the \if it goes on with, see resumed above)
+		else if (resumed) {
+			chunk.bottom = lineNdx;
+			chunks.push_back(chunk);
+		}
 		else if (openDefinitions.empty() && closingBrackets == 0) {
 			chunks.push_back({lineNdx, lineNdx, -1, "", true});
 		}

@@ -164,9 +164,8 @@ class Session
 		// the methods of commands whose arguments differ from those of their command (see commandTable()), by the command with its method
 		// e.g. \score.seqstep takes no arguments, so inside a line a command after it is not its argument
 		const std::map<std::string, CommandSpec> commandMethodSpecs = {
-			// they take nothing at all, so a value after them is not their argument either (e.g. \if {\editor.mode insert})
-			{"\\score.seqstep", {ArgsMode::values, true, true}},
-			{"\\editor.mode", {ArgsMode::values, true, true}},
+			{"\\score.seqstep", {ArgsMode::values, true}},
+			{"\\editor.mode", {ArgsMode::values, true}},
 		};
 		NameKind nameKind(const std::string& name);
 
@@ -508,6 +507,13 @@ class Session
 		bool collectingIf{};
 		int ifDepth = 0;
 		bool ifHolds{};
+		// the kind of the branch whose lines are collected (0 \if, 1 \elseif, 2 \else), and the chain it is in: whether an \elseif
+		// or \else can come (after \if or \elseif), and whether a branch of it has run
+		int ifKind = 0;
+		bool ifChainActive{};
+		bool ifChainTaken{};
+		// runs the lines of a branch, if it holds, and sets the chain after it
+		CmdOutput finishIfBranch(int numLines);
 		std::vector<std::pair<int, std::string>> ifLines;
 		// runs the lines of an \if that holds, as the body of a function runs (in chunks, see isFunction())
 		CmdOutput runIfLines(int numLines);

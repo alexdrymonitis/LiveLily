@@ -145,6 +145,13 @@ static bool isDynamicToken(const std::string& token)
 }
 
 // a command is a token that starts with a backslash, other than a dynamic
+// == compares the values on both sides of it (see cmdIf()), and is never an argument of a command, so a command before it
+// takes nothing from it (e.g. \editor.mode == insert, where \editor.mode gives its value)
+static bool isOperatorToken(const std::string& token)
+{
+	return token == "==";
+}
+
 static bool isCommandToken(const std::string& token)
 {
 	return !token.empty() && token[0] == '\\' && !isDynamicToken(token);
@@ -341,6 +348,8 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 	}
 	bool noErrors = true;
 	barError = false;
+	// a chain of \if, \elseif, and \else is in the lines that run together (see cmdIf())
+	ifChainActive = false;
 	// the first error, or the result of the last line if there is no error
 	std::pair<int, std::string> result = std::make_pair(0, "");
 	std::vector<std::pair<int, std::string>> errors;
@@ -566,11 +575,6 @@ void Session::releaseEditorTraceback(int lineNum)
 	frontend->clearLineMessage(whichPane, lineNum, currentBoundFunction);
 }
 
-
-
-
-
-
 //--------------------------------------------------------------
 std::pair<int, std::string> Session::storeFunctionLine(const std::string& str, int lineNum, int numLines)
 {
@@ -674,19 +678,35 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 	}
 	// the lines of \if in many lines are collected until its closing curly bracket, and then run if its condition holds (see cmdIf())
 	if (collectingIf) {
-		ifDepth += curlyBracketBalance(str);
-		if (ifDepth > 0) {
+		// the curly bracket that closes the lines, if it is in this line (not in a string)
+		int depth = ifDepth;
+		size_t closing = std::string::npos;
+		bool inString = false;
+		for (size_t i = 0; i < str.size(); i++) {
+			if (str[i] == '"') inString = !inString;
+			if (inString) continue;
+			if (str[i] == '{') depth++;
+			else if (str[i] == '}' && --depth == 0) {
+				closing = i;
+				break;
+			}
+		}
+		if (closing == std::string::npos) {
+			ifDepth = depth;
 			ifLines.push_back(std::make_pair(lineNum, str));
 			return std::make_pair(0, "");
 		}
-		// the line that closes it, which might have code before its closing bracket
-		size_t closing = str.rfind('}');
-		std::string beforeClosing = (closing == std::string::npos ? str : str.substr(0, closing));
+		// the line that closes them, which might have code before its closing bracket, and the next branch after it
+		// (e.g. } \else {)
+		std::string beforeClosing = str.substr(0, closing);
 		while (!beforeClosing.empty() && isspace(beforeClosing.back())) beforeClosing.pop_back();
 		if (!beforeClosing.empty()) ifLines.push_back(std::make_pair(lineNum, beforeClosing));
+		std::string afterClosing = str.substr(closing + 1);
+		afterClosing.erase(0, std::min(afterClosing.size(), afterClosing.find_first_not_of(" \t")));
 		collectingIf = false;
-		CmdOutput cmdOutput = runIfLines(numLines);
-		return std::make_pair(cmdOutput.errorCode, cmdOutput.errorStr);
+		CmdOutput cmdOutput = finishIfBranch(numLines);
+		if (cmdOutput.errorCode == 3 || afterClosing.empty()) return std::make_pair(cmdOutput.errorCode, cmdOutput.errorStr);
+		return parseString(afterClosing, lineNum, numLines);
 	}
 	// if we're left with a closing bracket only, which closes a definition without an error, so an error it had from an earlier
 	// attempt is cleared (e.g. an unmatched closing curly bracket, after the line that opens its definition has been corrected)
@@ -749,6 +769,8 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 				releaseEditorTraceback(lineNum);
 				return std::make_pair(0, "");
 			}
+			// a line other than \elseif and \else ends the chain of \if (see cmdIf())
+			if (tokens[0] != "\\elseif" && tokens[0] != "\\else") ifChainActive = false;
 			CmdInput cmdInput = {tokens, std::vector<std::string>(), false, true};
 			CmdOutput cmdOutput = parseCommand(cmdInput, lineNum, numLines);
 			if (cmdOutput.errorCode > 0) {
@@ -851,7 +873,7 @@ CmdOutput Session::evaluateTokens(const std::vector<std::string>& tokens, int li
 		if (spec.takesNothing) continue;
 		bool noArgsBeforeCommand = (spec.noArgs && q < tokens.size() && isCommandToken(tokens[q]));
 		// (a closing curly bracket is never an argument, as it closes the brackets the command is in)
-		if (q < tokens.size() && tokens[q] != "{" && tokens[q] != "}" && !noArgsBeforeCommand) asWritten[q++] = true;
+		if (q < tokens.size() && tokens[q] != "{" && tokens[q] != "}" && !isOperatorToken(tokens[q]) && !noArgsBeforeCommand) asWritten[q++] = true;
 		if (q < tokens.size() && tokens[q] == "{") {
 			int depth = 0;
 			for (size_t r = q; r < tokens.size(); r++) {
@@ -879,7 +901,8 @@ CmdOutput Session::evaluateTokens(const std::vector<std::string>& tokens, int li
 			// and a command that takes nothing written after it takes nothing (see CommandSpec::takesNothing)
 			CommandSpec spec = commandSpec(token);
 			bool noArgsBeforeCommand = (spec.noArgs && index + 1 < tokens.size() && isCommandToken(tokens[index+1]));
-			if (dequeNdx >= outputDeque.size() || noArgsBeforeCommand || spec.takesNothing) {
+			// (as does a command before ==, see isOperatorToken())
+			if (dequeNdx >= outputDeque.size() || noArgsBeforeCommand || spec.takesNothing || isOperatorToken(outputDeque[dequeNdx])) {
 				CmdInput cmdInput = {cmd, std::vector<std::string>(), false, false};
 				CmdOutput cmdOutputLocal = parseCommand(cmdInput, lineNum, numLines);
 				if (cmdOutputLocal.errorCode == 3) return cmdOutputLocal;
@@ -898,7 +921,9 @@ CmdOutput Session::evaluateTokens(const std::vector<std::string>& tokens, int li
 				// so the bracket pairs are counted
 				// a closing curly bracket is never an argument, as it closes the brackets the command is in (e.g. \print \expand {\song.\one})
 				auto collectArgs = [&](size_t limit) -> std::string {
-					if (dequeNdx < limit && outputDeque[dequeNdx] != "{" && outputDeque[dequeNdx] != "}") cmd.push_back(outputDeque[dequeNdx++]);
+					if (dequeNdx < limit && outputDeque[dequeNdx] != "{" && outputDeque[dequeNdx] != "}" && !isOperatorToken(outputDeque[dequeNdx])) {
+						cmd.push_back(outputDeque[dequeNdx++]);
+					}
 					if (dequeNdx < limit && outputDeque[dequeNdx] == "{") {
 						hasBrackets = true;
 						int openBracketsCounter = 1;
@@ -1424,6 +1449,8 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\bars", {&Session::cmdBars, {ArgsMode::raw}}},
 		{"\\loop", {&Session::cmdLoop, {ArgsMode::raw}}},
 		{"\\if", {&Session::cmdIf, {ArgsMode::raw}}},
+		{"\\elseif", {&Session::cmdIf, {ArgsMode::raw}}},
+		{"\\else", {&Session::cmdIf, {ArgsMode::raw}}},
 		{"\\group", {&Session::cmdGroup, {ArgsMode::raw}}},
 		{"\\function", {&Session::cmdFunction, {ArgsMode::raw}}},
 		{"\\help", {&Session::cmdHelp, {ArgsMode::raw}}},
@@ -2228,56 +2255,95 @@ CmdOutput Session::cmdPrint(CmdInput& cmdInput, int lineNum, int numLines)
 //--------------------------------------------------------------
 CmdOutput Session::cmdIf(CmdInput& cmdInput, int lineNum, int numLines)
 {
-	// \if {a b} { lines }: the two values in the first curly brackets are evaluated (e.g. \editor.mode gives the mode of the pane)
-	// and compared, as numbers if both are numbers, and otherwise as they are written, without quotes, and if they are equal
-	// the lines in the second curly brackets run, which can be written in this line or in the lines below it (see collectingIf)
-	const std::string usage = "\\if takes two values to compare in curly brackets, and the lines to run if they are equal in curly brackets"
-		", e.g. \\if {\\editor.mode insert} { \\editor.type $1 }";
-	if (!cmdInput.isMainCmd) return genError("\\if must be at the start of a line");
+	// \if {a == b} { lines }, and after it \elseif {c == d} { lines } and \else { lines }, in one line or in many (see collectingIf)
+	// the condition in the first curly brackets is evaluated by the parser as any arguments are (e.g. \editor.mode gives the mode
+	// of the pane, as == is not its argument, see isOperatorToken()), which gives two values with == between them, which are compared
+	// as numbers if both are numbers, and otherwise as they are written, without quotes
+	// the lines of the first branch of the chain whose condition holds (or of \else, if none holds) run, and the others don't
+	// (an \elseif after a branch that has run doesn't evaluate its condition)
+	const std::string& command = cmdInput.inputVec[0];
+	int kind = (command == "\\if" ? 0 : (command == "\\elseif" ? 1 : 2));
+	const std::string usage = (kind == 2 ? "\\else takes the lines to run in curly brackets, e.g. \\else { \\print no }" :
+		command + " takes a condition in curly brackets, two values with == between them, and the lines to run if they are equal"
+		" in curly brackets, e.g. " + command + " {\\editor.mode == insert} { \\editor.type $1 }");
+	if (!cmdInput.isMainCmd) return genError(command + " must be at the start of a line");
+	if (kind > 0 && !ifChainActive) return genError(command + " must come after \\if or \\elseif");
 	std::vector<std::string> tokens(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
-	if (tokens.empty() || tokens[0] != "{") return genError(usage);
-	// the condition, up to its closing curly bracket (it can have curly brackets of its own, e.g. arguments of a function)
-	size_t condEnd = 0;
-	int depth = 0;
-	for (size_t i = 0; i < tokens.size(); i++) {
-		if (tokens[i] == "{") depth++;
-		else if (tokens[i] == "}" && --depth == 0) {
-			condEnd = i;
-			break;
+	// the end of the curly brackets that start at a token (they can have curly brackets of their own), or 0 if they don't close
+	auto closingOf = [&](size_t start) -> size_t {
+		int depth = 0;
+		for (size_t i = start; i < tokens.size(); i++) {
+			if (tokens[i] == "{") depth++;
+			else if (tokens[i] == "}" && --depth == 0) return i;
 		}
+		return 0;
+	};
+	// whether a branch of the chain has run, before this one
+	bool taken = (kind > 0 && ifChainTaken);
+	bool holds = !taken;
+	size_t pos = 0;
+	if (kind < 2) {
+		if (tokens.empty() || tokens[0] != "{") return genError(usage);
+		size_t condEnd = closingOf(0);
+		if (condEnd == 0) return genError(usage);
+		if (!taken) {
+			std::vector<std::string> condition(tokens.begin() + 1, tokens.begin() + condEnd);
+			CmdOutput evaluated = evalArgs(condition, lineNum, numLines);
+			if (evaluated.errorCode == 3) return evaluated;
+			if (evaluated.outputVec.size() != 3 || evaluated.outputVec[1] != "==") {
+				return genError("the condition of " + command + " is two values with == between them, e.g. {\\editor.mode == insert}, not {" +
+						genStrFromVec(evaluated.outputVec) + "}");
+			}
+			auto unquoted = [&](const std::string& s) { return isQuoted(s) ? s.substr(1, s.size() - 2) : s; };
+			std::string a = unquoted(evaluated.outputVec[0]), b = unquoted(evaluated.outputVec[2]);
+			bool numbers = (isNumber(a) || isFloat(a)) && (isNumber(b) || isFloat(b));
+			holds = (numbers ? std::stod(a) == std::stod(b) : a == b);
+		}
+		pos = condEnd + 1;
 	}
-	if (condEnd == 0) return genError(usage);
-	std::vector<std::string> condition(tokens.begin() + 1, tokens.begin() + condEnd);
-	CmdOutput evaluated = evalArgs(condition, lineNum, numLines);
-	if (evaluated.errorCode == 3) return evaluated;
-	if (evaluated.outputVec.size() != 2) {
-		return genError("the condition of \\if is two values, which are compared, e.g. {\\editor.mode insert}, not " +
-				std::to_string(evaluated.outputVec.size()));
-	}
-	auto unquoted = [&](const std::string& s) { return isQuoted(s) ? s.substr(1, s.size() - 2) : s; };
-	std::string a = unquoted(evaluated.outputVec[0]), b = unquoted(evaluated.outputVec[1]);
-	bool numbers = (isNumber(a) || isFloat(a)) && (isNumber(b) || isFloat(b));
-	ifHolds = (numbers ? std::stod(a) == std::stod(b) : a == b);
 	// the lines, after the condition
-	std::vector<std::string> body(tokens.begin() + condEnd + 1, tokens.end());
-	if (body.empty() || body[0] != "{") return genError(usage);
-	std::string bodyStr = genStrFromVec({body.begin() + 1, body.end()});
+	if (pos >= tokens.size() || tokens[pos] != "{") return genError(usage);
+	size_t bodyEnd = closingOf(pos);
 	ifLines.clear();
-	ifDepth = 1 + curlyBracketBalance(bodyStr);
-	if (ifDepth > 0) {
+	ifHolds = holds;
+	ifKind = kind;
+	if (bodyEnd == 0) {
 		// the closing curly bracket is in a line below, so the lines are collected until then (see parseString())
+		std::string bodyStr = genStrFromVec({tokens.begin() + pos + 1, tokens.end()});
 		while (!bodyStr.empty() && isspace(bodyStr.front())) bodyStr.erase(0, 1);
 		while (!bodyStr.empty() && isspace(bodyStr.back())) bodyStr.pop_back();
 		if (!bodyStr.empty()) ifLines.push_back(std::make_pair(lineNum, bodyStr));
+		ifDepth = 1 + curlyBracketBalance(bodyStr);
 		collectingIf = true;
 		return CmdOutput();
 	}
-	// all in this line
-	size_t closing = bodyStr.rfind('}');
-	bodyStr = bodyStr.substr(0, closing);
-	while (!bodyStr.empty() && isspace(bodyStr.back())) bodyStr.pop_back();
+	// all in this line, which can go on with the next branch of the chain
+	std::string bodyStr = genStrFromVec({tokens.begin() + pos + 1, tokens.begin() + bodyEnd});
 	if (!bodyStr.empty()) ifLines.push_back(std::make_pair(lineNum, bodyStr));
-	return runIfLines(numLines);
+	CmdOutput output = finishIfBranch(numLines);
+	if (output.errorCode == 3) return output;
+	std::vector<std::string> rest(tokens.begin() + bodyEnd + 1, tokens.end());
+	if (!rest.empty()) {
+		if (rest[0] != "\\elseif" && rest[0] != "\\else") return genError("after the lines of " + command + " can come only \\elseif or \\else");
+		CmdInput next = {rest, std::vector<std::string>(), false, true};
+		return parseCommand(next, lineNum, numLines);
+	}
+	return output;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::finishIfBranch(int numLines)
+{
+	// the branch has its lines (ifLines), whether they run (ifHolds), and its kind (ifKind), and the lines it runs can have
+	// conditions of their own, so what the chain needs is kept before they run
+	int kind = ifKind;
+	bool holds = ifHolds;
+	bool takenBefore = (kind > 0 && ifChainTaken);
+	CmdOutput output = runIfLines(numLines);
+	// after \if and \elseif, an \elseif or \else can come, which runs only if no branch has run, and \else ends the chain
+	ifChainTaken = takenBefore || holds;
+	ifChainActive = (kind < 2);
+	return output;
 }
 
 //--------------------------------------------------------------
