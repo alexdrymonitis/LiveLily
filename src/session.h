@@ -500,6 +500,11 @@ class Session
 		int traverseDepth = 0;
 		// \if {a b} { lines }: the lines run if a and b are equal (see cmdIf()), and lines in more lines of the editor are collected
 		// until their closing curly bracket (collectingIf), with how many curly brackets are still open, and whether they run
+		// the notes of the lines that have printed in this run of a line (e.g. \print in the body of a function, whose lines all have
+		// the line number of the call), which aren't cleared by the lines after them, and to which more notes are added below
+		// (see setEditorTraceback()), and how deep parseString() is called, so that they start again with every line
+		std::map<int, std::string> lineNotes;
+		int parseDepth = 0;
 		bool collectingIf{};
 		int ifDepth = 0;
 		bool ifHolds{};

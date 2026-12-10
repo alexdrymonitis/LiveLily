@@ -546,6 +546,14 @@ void Session::setEditorTraceback(int errorCode, std::string errorStr, int lineNu
 {
 	// a bar that is restored after an error in its new definition doesn't come from the lines of the editor (see parseLines())
 	if (restoringBar) return;
+	// a note of a line that has printed before in this run of a line goes below the notes it has printed (e.g. two \print in a function)
+	// and any other message replaces them
+	if (errorCode == 1) {
+		auto noted = lineNotes.find(lineNum);
+		if (noted != lineNotes.end()) errorStr = noted->second + "\n" + errorStr;
+		lineNotes[lineNum] = errorStr;
+	}
+	else lineNotes.erase(lineNum);
 	frontend->setLineMessage(whichPane, lineNum, errorCode, errorStr, currentBoundFunction);
 }
 
@@ -553,6 +561,8 @@ void Session::setEditorTraceback(int errorCode, std::string errorStr, int lineNu
 void Session::releaseEditorTraceback(int lineNum)
 {
 	if (restoringBar) return;
+	// the notes printed in this run of a line stay (see setEditorTraceback())
+	if (lineNotes.find(lineNum) != lineNotes.end()) return;
 	frontend->clearLineMessage(whichPane, lineNum, currentBoundFunction);
 }
 
@@ -618,6 +628,13 @@ std::pair<int, std::string> Session::storeFunctionLine(const std::string& str, i
 //--------------------------------------------------------------
 std::pair<int, std::string> Session::parseString(std::string str, int lineNum, int numLines)
 {
+	// a line run from the top starts with no notes of this run (see lineNotes), and the lines it runs (e.g. of a function) add to them
+	if (parseDepth == 0) lineNotes.clear();
+	struct DepthGuard {
+		int& depth;
+		DepthGuard(int& d) : depth(d) { depth++; }
+		~DepthGuard() { depth--; }
+	} depthGuard(parseDepth);
 	if (str.length() == 0) return std::make_pair(0, "");
 	if (startsWith(str, "%")) return std::make_pair(0, "");
 	// strip white spaces
@@ -2281,8 +2298,8 @@ CmdOutput Session::runIfLines(int numLines)
 		p = parseLines(chunkLines, numLines, true);
 		if (p.first == 3) return genError(p.second);
 	}
-	// what the last line gives (e.g. the note of \print), which the line of \if shows when its lines are in the same line
-	if (p.first == 0) return CmdOutput();
+	// the notes of its lines stay at their lines (see lineNotes), so only a warning of the last line is given again
+	if (p.first < 2) return CmdOutput();
 	return genOutputFuncs(p);
 }
 
@@ -7122,15 +7139,9 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 		}
 		else {
 			if (hasReturnValue) return std::make_pair(functionExists, genOutput(returnValue));
-			// if we're not unbinding the function, check if we get a note or warning so we can return these
-			switch (p.first) {
-				case 1:
-					return std::make_pair(functionExists, genNote(p.second));
-				case 2:
-					return std::make_pair(functionExists, genWarning(p.second));
-				default:
-					break;
-			}
+			// if we're not unbinding the function, a warning of its last line is given again
+			// (its notes, e.g. of \print, stay at the line of the call, as its lines print them, see lineNotes)
+			if (p.first == 2) return std::make_pair(functionExists, genWarning(p.second));
 		}
 	}
 	return std::make_pair(functionExists, cmdOutput);

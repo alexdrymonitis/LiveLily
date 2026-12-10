@@ -1031,6 +1031,8 @@ CmdOutput Session::traverseList(int numLines)
 	// every line shows what it outputs (e.g. \print), for the last item, or the first error
 	for (const std::pair<int, std::string>& line : lines) releaseEditorTraceback(line.first);
 	for (const std::string& item : items) {
+		// every item starts the notes of the lines again, so they show what the last item prints (see lineNotes)
+		for (const std::pair<int, std::string>& line : lines) lineNotes.erase(line.first);
 		for (const std::pair<int, std::string>& line : lines) {
 			std::string strToExecute = replaceCharInStr(line.second, "$", item);
 			// as in parseString(), the command at the start of the line gets the whole line, and evaluates its arguments when it runs
@@ -1045,6 +1047,8 @@ CmdOutput Session::traverseList(int numLines)
 			if (cmdOutput.errorCode > 0) setEditorTraceback(cmdOutput.errorCode, cmdOutput.errorStr, line.first);
 		}
 	}
+	// the notes of the lines are at their lines already (see setEditorTraceback()), so only a warning is given again
+	if (cmdOutput.errorCode < 2) return CmdOutput();
 	return cmdOutput;
 }
 
