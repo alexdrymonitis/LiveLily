@@ -553,13 +553,20 @@ void Workspace::mouseWheel(float x, float y, int lines)
 void Workspace::typeInPane(int pane, const std::string& text)
 {
 	std::lock_guard<std::mutex> lock(pendingTypingMutex);
-	pendingTyping.push_back({pane, text});
+	pendingTyping.push_back({pane, text, ""});
+}
+
+//--------------------------------------------------------------
+void Workspace::setModeInPane(int pane, const std::string& mode)
+{
+	std::lock_guard<std::mutex> lock(pendingTypingMutex);
+	pendingTyping.push_back({pane, "", mode});
 }
 
 //--------------------------------------------------------------
 void Workspace::updateTyping()
 {
-	std::vector<std::pair<int, std::string>> waiting;
+	std::vector<PendingInput> waiting;
 	{
 		std::lock_guard<std::mutex> lock(pendingTypingMutex);
 		if (pendingTyping.empty()) return;
@@ -573,16 +580,45 @@ void Workspace::updateTyping()
 		pendingTyping.swap(waiting);
 		return;
 	}
-	for (auto& item : waiting) {
-		if (editors.find(item.first) == editors.end()) continue;
+	for (const PendingInput& item : waiting) {
+		if (editors.find(item.pane) == editors.end()) continue;
+		if (!item.mode.empty()) {
+			setModeOfPane(item.pane, item.mode);
+			continue;
+		}
 		// every character is a key pressed and released in the pane, in this frame, as if it were typed on the keyboard
 		// so it does what the key does in the mode of the pane (e.g. i in normal mode goes to insert mode)
 		// a new line is Return and a tab is Tab
-		for (unsigned char c : item.second) {
+		for (unsigned char c : item.text) {
 			int key = (c == '\n' ? Key::enter : (c == '\t' ? Key::tab : (int)c));
-			keyPressedInPane(key, item.first);
-			keyReleasedInPane(key, item.first);
+			keyPressedInPane(key, item.pane);
+			keyReleasedInPane(key, item.pane);
 		}
+	}
+}
+
+//--------------------------------------------------------------
+void Workspace::setModeOfPane(int pane, const std::string& mode)
+{
+	Editor& editor = editors[pane];
+	// a terminal pane that takes the keys gives them to its terminal, so its mode isn't set
+	if (editor.isTerminal() && editor.terminalTakesKeys) return;
+	std::string current = editor.modeName();
+	if (current == mode) return;
+	auto press = [&](int key) {
+		keyPressedInPane(key, pane);
+		keyReleasedInPane(key, pane);
+	};
+	// as the keyboard sets it: Esc to normal mode (from insert mode it moves the cursor back by one, as in Vim), and then the key
+	// of the mode, so a pane in the mode already stays as it is
+	if (current != "normal") press(Key::escape);
+	if (mode == "insert") press('i');
+	else if (mode == "visual") press('v');
+	else if (mode == "visualline") press('V');
+	else if (mode == "visualblock") {
+		keyPressedInPane(Key::control, pane);
+		press('v');
+		keyReleasedInPane(Key::control, pane);
 	}
 }
 

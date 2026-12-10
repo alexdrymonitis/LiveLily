@@ -250,6 +250,37 @@ void Session::sendToParts(OscMessage m, bool delay)
 }
 
 //--------------------------------------------------------------
+const std::map<std::string, std::vector<std::string>>& Session::commandMethodNames()
+{
+	static const std::map<std::string, std::vector<std::string>> names = {
+		{"\\score", {"animation", "beatsin", "beattype", "colors", "correct", "finish", "hide", "movex", "movey",
+					 "numbars", "play", "recenter", "reset", "seqres", "seqstep", "show", "stop", "stopnow", "update",
+					 "volume", "view"}},
+		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "type"}},
+		{"\\insts", {"add", "clear", "init", "remove"}},
+		{"\\python", {"send"}},
+		{"\\clicktrack", {"pan", "tune", "volume"}},
+		{"\\maestro", {"levareaddr", "mainaddr", "toggleaddr", "valndx", "valthresh"}},
+		{"\\notedur", {"normal", "staccatissimo", "staccato", "tenuto"}}
+	};
+	return names;
+}
+
+//--------------------------------------------------------------
+const std::map<Session::NameKind, std::vector<std::string>>& Session::nameMethodNames()
+{
+	static const std::map<NameKind, std::vector<std::string>> names = {
+		{NameKind::function, {"bind", "onrelease", "setargs", "unbind"}},
+		{NameKind::list, {"traverse"}},
+		{NameKind::loop, {"check", "goto", "locate"}},
+		{NameKind::oscClient, {"send", "setup"}},
+		{NameKind::oscServer, {"map", "setup"}},
+		{NameKind::variable, {"val"}}
+	};
+	return names;
+}
+
+//--------------------------------------------------------------
 const std::vector<std::string>& Session::instrumentMethodNames()
 {
 	static const std::vector<std::string> names = {"accoffset", "ahead", "beatcolor", "brightness", "buffersize", "clicktrack", "cursor",

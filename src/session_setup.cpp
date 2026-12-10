@@ -191,7 +191,8 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['m']["midiport"] = Colors::violet;
 	commandsMap[livelily]['m']["movex"] = Colors::violet;
 	commandsMap[livelily]['m']["movey"] = Colors::violet;
-	commandsMap[livelily]['n']["normal"] = Colors::violet;
+	// an argument of \editor.mode, and a method of \notedur, which is colored as a method after a dot (see methodsMap below)
+	commandsMap[livelily]['n']["normal"] = Colors::skyBlue;
 	commandsMap[livelily]['n']["numbars"] = Colors::violet;
 	commandsMap[livelily]['o']["onrelease"] = Colors::violet;
 	commandsMap[livelily]['p']["play"] = Colors::violet;
@@ -216,6 +217,20 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['t']["tune"] = Colors::violet;
 	commandsMap[livelily]['t']["type"] = Colors::violet;
 	commandsMap[livelily]['m']["mode"] = Colors::violet;
+	// the modes \editor.mode sets a pane to (normal is there for \notedur)
+	commandsMap[livelily]['i']["insert"] = Colors::skyBlue;
+	commandsMap[livelily]['v']["visual"] = Colors::skyBlue;
+	commandsMap[livelily]['v']["visualline"] = Colors::skyBlue;
+	commandsMap[livelily]['v']["visualblock"] = Colors::skyBlue;
+	// every method, right after a dot, has the color of methods, whatever color the same word has elsewhere as an argument
+	// (e.g. \notedur.normal, and \editor.mode normal), from the lists of methods (see commandMethodNames())
+	for (const auto& command : commandMethodNames()) {
+		for (const std::string& method : command.second) methodsMap[method] = Colors::violet;
+	}
+	for (const auto& kind : nameMethodNames()) {
+		for (const std::string& method : kind.second) methodsMap[method] = Colors::violet;
+	}
+	for (const std::string& method : instrumentMethodNames()) methodsMap[method] = Colors::violet;
 	commandsMap[livelily]['u']["unbind"] = Colors::violet;
 	commandsMap[livelily]['u']["update"] = Colors::violet;
 	commandsMap[livelily]['v']["val"] = Colors::violet;

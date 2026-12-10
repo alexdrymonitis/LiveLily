@@ -96,6 +96,19 @@ which gives normal, insert, visual, visualline,
 visualblock, command (while typing after :), or terminal
 (in a terminal pane that takes the keys).
 
+With a mode after it, it sets the pane to that mode, with
+the keys that set it (Esc to normal mode, and then i, v,
+V, or Ctrl+v), so a pane in that mode already stays as it
+is:
+
+\editor.mode insert
+
+The modes are normal, insert, visual, visualline, and
+visualblock. As with \editor.type, the mode is set once
+no modifier key is held, in the order it comes with the
+text of \editor.type, so in the same run \editor.mode
+still gives the mode the pane had before.
+
 Press Tab to select a suggestion and Return to insert it.
 Turning it off also clears any suggestions shown.
 In Python panes, the suggestions include Python's keywords

@@ -204,6 +204,11 @@ class Session
 		CmdOutput askPart(int instNdx, const std::string& line);
 		// the methods of instruments (e.g. sendto, stack), which a stage of a stack of Pyo objects can't be called, and which the editor completes
 		static const std::vector<std::string>& instrumentMethodNames();
+		// the methods of the commands that have them (e.g. \score.play), by the command with its backslash
+		// and of the names defined in a session (functions, lists, bars and loops, OSC clients and servers, variables), by their kind
+		// for autocompletion (see Workspace::getMethodCompletions()), and for the colors of methods (see methodsMap)
+		static const std::map<std::string, std::vector<std::string>>& commandMethodNames();
+		static const std::map<NameKind, std::vector<std::string>>& nameMethodNames();
 		// \instname.stack: classes of Pyo of pyo_classes.cpp (e.g. sineloop lowpass) added to the stack of the instrument, a Python object
 		// named after it, to which the sequencer sends its notes (see pyoStackHelpers), which starts pyo if it hasn't started
 		// the classes may be followed by the most notes the stack plays at once (e.g. sineloop lowpass 3), 1 if none, set when it is made

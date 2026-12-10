@@ -143,6 +143,9 @@ class Workspace
 		// it can come from the sequencer thread (a function bound to the beat), so it waits in a queue, and is typed on the main
 		// thread, in every frame (updateTyping(), from App::update())
 		void typeInPane(int pane, const std::string& text);
+		// the mode to set a pane to (\editor.mode insert), in the same queue as the text to type, so they come in the order
+		// they are given: normal, insert, visual, visualline, or visualblock (see setModeOfPane())
+		void setModeInPane(int pane, const std::string& mode);
 		void updateTyping();
 
 		// makes the panes shorter so that the shell area below them gets the number of lines it wants
@@ -287,7 +290,15 @@ class Workspace
 		std::thread::id mainThreadId = std::this_thread::get_id();
 		std::mutex pendingTracebacksMutex;
 		// the text that waits to be typed, by the pane it is typed in, in the order it came (see typeInPane())
-		std::vector<std::pair<int, std::string>> pendingTyping;
+		// a text to type, or a mode to set (see setModeInPane())
+		struct PendingInput {
+			int pane;
+			std::string text;
+			std::string mode;
+		};
+		std::vector<PendingInput> pendingTyping;
+		// sets the mode of a pane with the keys that set it: Esc to normal mode, and then i, v, V, or Ctrl+v
+		void setModeOfPane(int pane, const std::string& mode);
 		std::mutex pendingTypingMutex;
 		std::vector<PendingTraceback> pendingTracebacks;
 		// what the engine asks of the panes (see FrontendHost in frontend.h), which every front end passes on

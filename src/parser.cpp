@@ -2755,9 +2755,15 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		frontend->setEditorOption(whichPane, editorCommands[0], editorCommands[1]);
 	}
 	// the mode of the pane the command is executed in, as one word (see Editor::modeName()), e.g. \print \editor.mode
+	// and with a mode after it, sets the pane to it, as the keys that set it do (see Workspace::setModeOfPane()), e.g. \editor.mode insert
 	else if (editorCommands[0].compare("mode") == 0) {
-		if (editorCommands.size() > 1) return genError("\\editor.mode takes no arguments");
-		return genOutput(frontend->editorMode(whichPane));
+		if (editorCommands.size() == 1) return genOutput(frontend->editorMode(whichPane));
+		static const std::vector<std::string> modes = {"normal", "insert", "visual", "visualline", "visualblock"};
+		if (editorCommands.size() > 2 || std::find(modes.begin(), modes.end(), editorCommands[1]) == modes.end()) {
+			return genError("\\editor.mode takes no arguments, or one of the modes it sets the pane to: normal, insert, visual, visualline, or visualblock");
+		}
+		if (frontend->editorMode(whichPane) == "terminal") return genError("the mode of a terminal pane that takes the keys can't be set");
+		frontend->setEditorMode(whichPane, editorCommands[1]);
 	}
 	// text typed in the pane the command is executed in, at the cursor, at once (e.g. \editor.type "hello world!", without the quotes)
 	// once no modifier key is held in the pane, as the line is executed with Ctrl+Return or Shift+Return (see Workspace::typeInPane())

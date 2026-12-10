@@ -425,22 +425,9 @@ bool Workspace::startsMelodicLine(const std::string& word)
 // the methods of a command or of an object that is defined in the session, by its name with a backslash (e.g. \score or \violin)
 std::vector<std::string> Workspace::getMethodCompletions(const std::string& name)
 {
-	static const std::map<std::string, std::vector<std::string>> commandMethods = {
-		{"\\score", {"animation", "beatsin", "beattype", "colors", "correct", "finish", "hide", "movex", "movey",
-					 "numbars", "play", "recenter", "reset", "seqres", "seqstep", "show", "stop", "stopnow", "update",
-					 "volume", "view"}},
-		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "type"}},
-		{"\\insts", {"add", "clear", "init", "remove"}},
-		{"\\python", {"send"}},
-		{"\\clicktrack", {"pan", "tune", "volume"}},
-		{"\\maestro", {"levareaddr", "mainaddr", "toggleaddr", "valndx", "valthresh"}}
-	};
-	static const std::vector<std::string> functionMethods = {"bind", "onrelease", "setargs", "unbind"};
-	static const std::vector<std::string> listMethods = {"traverse"};
-	static const std::vector<std::string> barLoopMethods = {"check", "goto", "locate"};
-	static const std::vector<std::string> oscClientMethods = {"send", "setup"};
-	static const std::vector<std::string> oscServerMethods = {"map", "setup"};
-	static const std::vector<std::string> variableMethods = {"val"};
+	// the lists of methods are the session's, which colors them too (see Session::commandMethodNames())
+	const std::map<std::string, std::vector<std::string>>& commandMethods = Session::commandMethodNames();
+	const std::map<Session::NameKind, std::vector<std::string>>& nameMethods = Session::nameMethodNames();
 	auto it = commandMethods.find(name);
 	if (it != commandMethods.end()) return it->second;
 	// some of the maps below store names with their backslash and some without it
@@ -456,12 +443,12 @@ std::vector<std::string> Workspace::getMethodCompletions(const std::string& name
 		}
 		return methods;
 	}
-	if (has(session.functionIndexes)) return functionMethods;
-	if (has(session.listIndexes)) return listMethods;
-	if (has(session.sharedData.barsIndexes) || has(session.sharedData.loopsIndexes)) return barLoopMethods;
-	if (has(session.oscClients)) return oscClientMethods;
-	if (has(session.oscServers)) return oscServerMethods;
-	if (has(session.variables)) return variableMethods;
+	if (has(session.functionIndexes)) return nameMethods.at(Session::NameKind::function);
+	if (has(session.listIndexes)) return nameMethods.at(Session::NameKind::list);
+	if (has(session.sharedData.barsIndexes) || has(session.sharedData.loopsIndexes)) return nameMethods.at(Session::NameKind::loop);
+	if (has(session.oscClients)) return nameMethods.at(Session::NameKind::oscClient);
+	if (has(session.oscServers)) return nameMethods.at(Session::NameKind::oscServer);
+	if (has(session.variables)) return nameMethods.at(Session::NameKind::variable);
 	return {};
 }
 
