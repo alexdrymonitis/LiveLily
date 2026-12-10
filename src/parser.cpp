@@ -1251,10 +1251,10 @@ bool Session::functionTakesArgs(const std::string& name)
 	if (funcIt == sharedData.functions.end()) return true;
 	// arguments set with .setargs are used instead of the ones a function is called with
 	if (funcIt->second.getNumArgs() > 0) return false;
-	// an argument is a $ followed by a number from 1 (see isFunction())
+	// an argument is a $ followed by a number from 1 (see isFunction()), and $# is the number of its arguments
 	std::string body = funcIt->second.printStr();
 	for (size_t i = 0; i + 1 < body.size(); i++) {
-		if (body[i] == '$' && body[i+1] >= '1' && body[i+1] <= '9') return true;
+		if (body[i] == '$' && ((body[i+1] >= '1' && body[i+1] <= '9') || body[i+1] == '#')) return true;
 	}
 	return false;
 }
@@ -6939,12 +6939,20 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 			// otherwise by the n-th argument the function is called with (commands[n], as commands[0] is the function name),
 			// otherwise by 0
 			// $0 is not an argument and is left as is
+			// $# is the number of arguments: those the function is called with, or those set with .setargs, if there are more
+			// (as in a shell), e.g. \print $# prints 2 for \myfunc a b
 			// the line is scanned once from left to right, so text inserted by an argument is never scanned again
 			std::string lineWithArgs;
 			size_t pos = 0;
 			while (pos < line.size()) {
 				if (line[pos] != '$') {
 					lineWithArgs += line[pos++];
+					continue;
+				}
+				if (pos + 1 < line.size() && line[pos+1] == '#') {
+					size_t numArgs = std::max(storedArgs.size(), commands.size() > 0 ? commands.size() - 1 : 0);
+					lineWithArgs += std::to_string(numArgs);
+					pos += 2;
 					continue;
 				}
 				size_t endNdx = line.find(" ", pos);

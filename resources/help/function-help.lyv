@@ -13,7 +13,15 @@ arguments:
 \name 60 100
 
 $1, $2, etc. in the body are replaced by the arguments.
-A missing argument is replaced by 0. A function can also be
+A missing argument is replaced by 0. $# is replaced by the
+number of arguments the function is called with (or of
+those set with .setargs, if there are more), so with
+
+\function count { \print $# }
+
+\count 60 100 prints 2, and \count alone prints 0. Inside
+a line, a function takes its arguments in curly brackets,
+e.g. \print \count {60 100}. A function can also be
 defined in one line:
 
 \function name { \myosc.send /start 1 }
