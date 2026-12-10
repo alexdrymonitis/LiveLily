@@ -1,0 +1,10 @@
+\then takes the lines that \if or \elseif run if their
+condition holds, in curly brackets. It comes right after
+the condition, in the same line or in the line after it:
+
+\if \equal {$1 on} \then { \print yes }
+
+\if \equal {$1 on}
+\then { \print yes }
+
+See \help if for the whole of it.

@@ -1,6 +1,7 @@
 \elseif runs lines if its condition holds and no condition
-of the \if and \elseif before it does, e.g.
+of the \if and \elseif before it does. It takes a condition
+and \then with the lines, as \if does, e.g.
 
-\if {$1 == 1} { \print one } \elseif {$1 == 2} { \print two }
+\if \equal {$1 1} \then { \print one } \elseif \equal {$1 2} \then { \print two }
 
 See \help if for the whole of it.

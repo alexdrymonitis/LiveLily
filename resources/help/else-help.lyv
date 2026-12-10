@@ -1,6 +1,6 @@
 \else runs lines if no condition of the \if and \elseif
 before it holds, e.g.
 
-\if {$1 == 1} { \print one } \else { \print other }
+\if \equal {$1 1} \then { \print one } \else { \print other }
 
 See \help if for the whole of it.

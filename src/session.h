@@ -356,7 +356,7 @@ class Session
 		CmdOutput cmdInstorder(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdPrint(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdIf(CmdInput& cmdInput, int lineNum, int numLines);
-		// \\equal, \\greater, and \\less {a b}, which give 1 or 0
+		// \equal, \greater, and \less {a b}, which give 1 or 0
 		CmdOutput cmdCompare(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdRepeat(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdBreak(CmdInput& cmdInput, int lineNum, int numLines);
@@ -509,7 +509,7 @@ class Session
 		// the lines of \list.traverse, with their line numbers, and how many curly brackets are still open while they are collected
 		std::vector<std::pair<int, std::string>> traverseLines;
 		int traverseDepth = 0;
-		// \if {a b} { lines }: the lines run if a and b are equal (see cmdIf()), and lines in more lines of the editor are collected
+		// \if condition \then { lines }: the lines run if the condition holds (see cmdIf()), and lines in more lines of the editor are collected
 		// until their closing curly bracket (collectingIf), with how many curly brackets are still open, and whether they run
 		// the notes of the lines that have printed in this run of a line (e.g. \print in the body of a function, whose lines all have
 		// the line number of the call), which aren't cleared by the lines after them, and to which more notes are added below
@@ -524,6 +524,11 @@ class Session
 		int ifKind = 0;
 		bool ifChainActive{};
 		bool ifChainTaken{};
+		// an \if or \elseif whose \then is in the next line: whether its condition holds, its kind, and its line
+		bool ifAwaitingThen{};
+		bool ifThenHolds{};
+		int ifThenKind = 0;
+		int ifConditionLine = 0;
 		// runs the lines of a branch, if it holds, and sets the chain after it
 		CmdOutput finishIfBranch(int numLines);
 		std::vector<std::pair<int, std::string>> ifLines;

@@ -39,8 +39,8 @@ from inside an \if in it, and \continue goes on with the
 next round, without the lines after it:
 
 \repeat 5 {
-    \if {$n == 4} { \break }
-    \if {$n == 2} { \continue }
+    \if \equal {$n 4} \then { \break }
+    \if \equal {$n 2} \then { \continue }
     \print $n
 }
 

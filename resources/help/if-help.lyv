@@ -1,45 +1,48 @@
-\if runs lines only if two values are equal.
-It takes a condition in curly brackets, the two values
-with == between them, and the lines to run in curly
-brackets after it:
+\if runs lines only if a condition holds. It takes the
+condition, and then \then with the lines to run in curly
+brackets, in the same line or in the line after it:
 
-\if {\editor.mode == insert} { \editor.type "hello" }
+\if \equal {insert \editor.mode} \then { \editor.type "hello" }
 
-The condition is evaluated first, as any arguments are,
-so a command gives its value (here \editor.mode gives the
-mode of the pane, as == is not an argument of it), and
-then the values are compared: as numbers if both are
-numbers (so 3 and 3.0 are equal), and otherwise as they
-are written, without quotes. If they are equal, the lines
-run.
+\if \equal {insert \editor.mode}
+\then { \editor.type "hello" }
 
-\elseif and \else can come after \if, in the same line or
-in the lines after it. \elseif takes a condition and lines
-as \if does, and \else only lines. The lines of the first
-condition that holds run, or the lines of \else if none
-does, and the others don't:
+The condition is one value, evaluated as any argument is.
+It holds unless it is 0 or empty. Usually it is the result
+of \equal, \greater, or \less, which compare two values
+and give 1 or 0, but it can be any value, e.g. a variable:
 
-\if {$1 == 1} { \print one } \elseif {$1 == 2} { \print two } \else { \print many }
+x = 1
+\if \x \then { \print x is on }
+
+After the lines of \then can come \elseif and \else, in
+the same line or in the lines after them. \elseif takes a
+condition and \then as \if does, and \else only lines. The
+lines of the first condition that holds run, or the lines
+of \else if none does, and the others don't:
+
+\if \equal {$1 1} \then { \print one } \elseif \equal {$1 2} \then { \print two } \else { \print many }
 
 The lines can be written in many lines, as the body of a
 function, and can include other definitions (e.g. a bar),
 or another \if:
 
-\if {\editor.mode == normal} {
+\if \equal {normal \editor.mode} \then {
     \print in normal mode
-    \if {$# == 2} {
-        \print with two arguments
+    \if \greater {$# 1} \then {
+        \print with more than one argument
     }
-} \elseif {\editor.mode == insert} {
+} \elseif \equal {insert \editor.mode} \then {
     \print in insert mode
 } \else {
     \print in another mode
 }
 
-\elseif and \else must come right after the lines of \if
-or \elseif (in the same line, or in the line after them),
-otherwise they give an error. Executing any line of it all
-with Ctrl+Return runs all of it.
+\then must come right after its condition, and \elseif and
+\else right after the lines of \then (in the same line, or
+in the line after them), otherwise they give an error.
+Executing any line of it all with Ctrl+Return runs all of
+it.
 Inside a function, the values can be arguments of the
-function (e.g. \if {$1 == on} { ... }), or $#, the number
-of its arguments.
+function (e.g. \if \equal {$1 on} \then { ... }), or $#,
+the number of its arguments.
