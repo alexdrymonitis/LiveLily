@@ -286,9 +286,6 @@ class Editor
 		// copying, pasting, deleting std::strings
 		void copyString(int copyTo, bool dehighlight = true);
 		void pasteString(int pasteFrom);
-		// types text at the cursor at once, as pasting does, as one step of undo (\editor.type, see Workspace::updateTyping())
-		// its lines are separated by newlines
-		void typeText(const std::string& text);
 		// the mode of the pane as one word (\editor.mode): normal, insert, visual, visualline, visualblock, command (typing in the
 		// shell, after :), or terminal (a terminal pane that takes the keys, which is normal or visual in its copy mode)
 		std::string modeName();
@@ -601,8 +598,6 @@ class Editor
 		bool dPressed;
 		std::string fromOscStr;
 		std::string yankedStr;
-		// the text typeText() types, which pasteStringUnrecorded() takes as it takes the clipboard (pasteFrom 2)
-		std::string typedText;
 		// how the yanked text was selected, 0 for characters, 1 for whole lines (V), 2 for a block (Ctrl+v)
 		// so that p pastes lines below the line of the cursor, and a block as columns, as in Vim
 		int yankedType = 0;

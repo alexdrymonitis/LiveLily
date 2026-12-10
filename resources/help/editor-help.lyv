@@ -79,10 +79,14 @@ To type text in the pane, at the cursor, at once, call:
 
 \editor.type "hello world!"
 
-which types hello world! without the quotes, as one step
-of undo. The text is typed once no modifier key (Ctrl,
-Shift, or Alt) is held, so the keys that execute the line
-(e.g. Ctrl+Return) are released first.
+which types hello world! without the quotes, as if it were
+typed on the keyboard: every character is a key pressed in
+the pane, which does what it does in the mode of the pane,
+so in normal mode \editor.type "ihello" goes to insert mode
+with i and types hello. \n is Return and \t is Tab. The
+text is typed once no modifier key (Ctrl, Shift, or Alt)
+is held, so the keys that execute the line (e.g.
+Ctrl+Return) are released first.
 
 To get the mode of the pane, as one word, call:
 

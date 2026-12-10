@@ -1,6 +1,7 @@
 #include "workspace.h"
 #include "session.h"
 #include "terminal.h"
+#include "keys.h"
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -564,27 +565,25 @@ void Workspace::updateTyping()
 		if (pendingTyping.empty()) return;
 		waiting.swap(pendingTyping);
 	}
-	// the text of a pane is typed once no modifier key is held in it, and waits otherwise, after the text that waits before it
-	// (a pane that has been closed meanwhile drops its text)
-	std::vector<std::pair<int, std::string>> stillWaiting;
-	std::set<int> panesWaiting;
-	for (auto& item : waiting) {
-		auto editorIt = editors.find(item.first);
-		if (editorIt == editors.end()) continue;
-		Editor& editor = editorIt->second;
-		bool held = editor.isCtrlPressed() || editor.isShiftPressed() || editor.isAltPressed();
-		if (held || panesWaiting.count(item.first)) {
-			stillWaiting.push_back(item);
-			panesWaiting.insert(item.first);
-			continue;
-		}
-		editor.typeText(item.second);
+	// the text is typed once no modifier key is held (as the keyboard has them, which the workspace keeps, see executeKeyPressed())
+	// and waits otherwise, in the order it came (a pane that has been closed meanwhile drops its text)
+	if (ctrlPressed || shiftPressed || altPressed) {
+		std::lock_guard<std::mutex> lock(pendingTypingMutex);
+		waiting.insert(waiting.end(), pendingTyping.begin(), pendingTyping.end());
+		pendingTyping.swap(waiting);
+		return;
 	}
-	if (stillWaiting.empty()) return;
-	// what came while this frame typed goes after what still waits
-	std::lock_guard<std::mutex> lock(pendingTypingMutex);
-	stillWaiting.insert(stillWaiting.end(), pendingTyping.begin(), pendingTyping.end());
-	pendingTyping.swap(stillWaiting);
+	for (auto& item : waiting) {
+		if (editors.find(item.first) == editors.end()) continue;
+		// every character is a key pressed and released in the pane, in this frame, as if it were typed on the keyboard
+		// so it does what the key does in the mode of the pane (e.g. i in normal mode goes to insert mode)
+		// a new line is Return and a tab is Tab
+		for (unsigned char c : item.second) {
+			int key = (c == '\n' ? Key::enter : (c == '\t' ? Key::tab : (int)c));
+			keyPressedInPane(key, item.first);
+			keyReleasedInPane(key, item.first);
+		}
+	}
 }
 
 //--------------------------------------------------------------

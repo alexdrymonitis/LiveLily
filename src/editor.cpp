@@ -3628,19 +3628,6 @@ void Editor::pasteString(int pasteFrom)
 }
 
 //--------------------------------------------------------------
-void Editor::typeText(const std::string& text)
-{
-	if (text.empty()) return;
-	// pasted from typedText (see pasteStringUnrecorded()), at the cursor, as an undo step of its own
-	typedText = text;
-	beforeChange(true);
-	pasteStringUnrecorded(2);
-	if (alignment && thisLang == 0) host->alignAfterPaste(objID);
-	afterChange(true);
-	typedText.clear();
-}
-
-//--------------------------------------------------------------
 std::string Editor::modeName()
 {
 	if (typingShell) return "command";
@@ -3725,10 +3712,6 @@ void Editor::pasteStringUnrecorded(int pasteFrom)
 			// an empty line yanked with V is pasted as an empty line
 			if (yankedStr.empty() && yankedType != 1) return;
 			break;
-		case 2:
-			// typed text (see typeText())
-			if (typedText.empty()) return;
-			break;
 		default:
 			break;
 	}
@@ -3758,9 +3741,6 @@ void Editor::pasteStringUnrecorded(int pasteFrom)
 		case 1:
 			tokens = tokenizeString(yankedStr, "\n", false);
 			break;
-		case 2:
-			tokens = tokenizeString(typedText, "\n", false);
-			break;
 		default:
 			break;
 	}
@@ -3771,8 +3751,7 @@ void Editor::pasteStringUnrecorded(int pasteFrom)
 	if (highlightManyChars) deleteString();
 	// set the position of the cursor according to the mode of the pane
 	int tempCursorPos = cursorPos;
-	// in normal mode, pasting goes after the character under the cursor (as p in Vim), and typed text goes at the cursor
-	if (!inserting && pasteFrom != 2) tempCursorPos++;
+	if (!inserting) tempCursorPos++;
 	// if we paste in the middle of a string
 	// the last line must concatenate the pasted string with the remaining string of the line we broke in the middle
 	std::string remainingStr = "";
@@ -3826,17 +3805,6 @@ void Editor::pasteStringUnrecorded(int pasteFrom)
 			break;
 		case 1:
 			cursorPos = tempCursorPos2;
-			break;
-		case 2:
-			// typed text leaves the cursor after it, as typing does (on its last character in normal mode), on its last line
-			if (tokens.size() > 1) {
-				cursorLineIndex += (int)tokens.size() - 1;
-				cursorPos = (int)tokens.back().size() - allLines[cursorLineIndex].startPos;
-			}
-			else {
-				cursorPos = tempCursorPos + (int)tokens.back().size();
-			}
-			if (!inserting) cursorPos = std::max(0, cursorPos - 1);
 			break;
 		default:
 			break;
