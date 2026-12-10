@@ -289,6 +289,9 @@ class Editor
 		// types text at the cursor at once, as pasting does, as one step of undo (\editor.type, see Workspace::updateTyping())
 		// its lines are separated by newlines
 		void typeText(const std::string& text);
+		// the mode of the pane as one word (\editor.mode): normal, insert, visual, visualline, visualblock, command (typing in the
+		// shell, after :), or terminal (a terminal pane that takes the keys, which is normal or visual in its copy mode)
+		std::string modeName();
 		void pasteStringUnrecorded(int pasteFrom);
 		void clearText();
 		void deleteString();

@@ -3641,6 +3641,24 @@ void Editor::typeText(const std::string& text)
 }
 
 //--------------------------------------------------------------
+std::string Editor::modeName()
+{
+	if (typingShell) return "command";
+	if (terminal) {
+		if (terminalTakesKeys) return "terminal";
+		if (terminal->selectionMode() == 1) return "visual";
+		if (terminal->selectionMode() == 2) return "visualline";
+		return "normal";
+	}
+	// as the status line shows it (see drawPaneSeparator())
+	if (inserting) return "insert";
+	if (visualMode && selectionMode == 1) return "visualline";
+	if (visualMode && selectionMode == 2) return "visualblock";
+	if (visualMode) return "visual";
+	return "normal";
+}
+
+//--------------------------------------------------------------
 void Editor::pasteLinesUnrecorded(const std::vector<std::string>& lines)
 {
 	if (lines.empty()) return;

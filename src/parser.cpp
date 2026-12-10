@@ -2569,6 +2569,11 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		}
 		frontend->setEditorOption(whichPane, editorCommands[0], editorCommands[1]);
 	}
+	// the mode of the pane the command is executed in, as one word (see Editor::modeName()), e.g. \print \editor.mode
+	else if (editorCommands[0].compare("mode") == 0) {
+		if (editorCommands.size() > 1) return genError("\\editor.mode takes no arguments");
+		return genOutput(frontend->editorMode(whichPane));
+	}
 	// text typed in the pane the command is executed in, at the cursor, at once (e.g. \editor.type "hello world!", without the quotes)
 	// once no modifier key is held in the pane, as the line is executed with Ctrl+Return or Shift+Return (see Workspace::typeInPane())
 	else if (editorCommands[0].compare("type") == 0) {

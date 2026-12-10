@@ -165,6 +165,7 @@ class Session
 		// e.g. \score.seqstep takes no arguments, so inside a line a command after it is not its argument
 		const std::map<std::string, CommandSpec> commandMethodSpecs = {
 			{"\\score.seqstep", {ArgsMode::values, true}},
+			{"\\editor.mode", {ArgsMode::values, true}},
 		};
 		NameKind nameKind(const std::string& name);
 

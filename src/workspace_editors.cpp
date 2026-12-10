@@ -429,7 +429,7 @@ std::vector<std::string> Workspace::getMethodCompletions(const std::string& name
 		{"\\score", {"animation", "beatsin", "beattype", "colors", "correct", "finish", "hide", "movex", "movey",
 					 "numbars", "play", "recenter", "reset", "seqres", "seqstep", "show", "stop", "stopnow", "update",
 					 "volume", "view"}},
-		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "type"}},
+		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "type"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},
 		{"\\python", {"send"}},
 		{"\\clicktrack", {"pan", "tune", "volume"}},

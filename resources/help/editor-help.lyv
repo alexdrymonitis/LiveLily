@@ -84,6 +84,14 @@ of undo. The text is typed once no modifier key (Ctrl,
 Shift, or Alt) is held, so the keys that execute the line
 (e.g. Ctrl+Return) are released first.
 
+To get the mode of the pane, as one word, call:
+
+\print \editor.mode
+
+which gives normal, insert, visual, visualline,
+visualblock, command (while typing after :), or terminal
+(in a terminal pane that takes the keys).
+
 Press Tab to select a suggestion and Return to insert it.
 Turning it off also clears any suggestions shown.
 In Python panes, the suggestions include Python's keywords

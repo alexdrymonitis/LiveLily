@@ -215,6 +215,7 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['t']["traverse"] = Colors::violet;
 	commandsMap[livelily]['t']["tune"] = Colors::violet;
 	commandsMap[livelily]['t']["type"] = Colors::violet;
+	commandsMap[livelily]['m']["mode"] = Colors::violet;
 	commandsMap[livelily]['u']["unbind"] = Colors::violet;
 	commandsMap[livelily]['u']["update"] = Colors::violet;
 	commandsMap[livelily]['v']["val"] = Colors::violet;
