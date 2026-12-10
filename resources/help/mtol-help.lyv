@@ -1,0 +1,23 @@
+\mtol (MIDI to LiveLily) converts a MIDI note number to a
+note of LiveLily. It takes one argument, the MIDI note
+number, from 0 to 127:
+
+\print \mtol 60
+
+prints c'. Notes are written with sharps (e.g. 61 is cis'),
+apart from a sharp a, which is written as b flat (70 is
+bes'). The octave marks follow the notes: 48 is c, 72 is
+c'', and 47 is b,.
+
+A quarter tone is half a MIDI note, so 60.5 is cih', the
+quarter tone above c', and 70.5 is besih'.
+
+An argument that is not a number, is not in the range of
+MIDI notes, or is not a semitone or a quarter tone (e.g.
+60.3) gives an error.
+
+The argument can be a variable, or $n in a \repeat:
+
+\repeat 3 { \print \mtol $n }
+
+prints cis,,,, d,,,, and dis,,,, (MIDI notes 1, 2, and 3).

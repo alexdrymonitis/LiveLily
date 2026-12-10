@@ -1552,6 +1552,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\samplerate", {&Session::cmdSamplerate, {ArgsMode::values}}},
 		{"\\tune", {&Session::cmdTune, {ArgsMode::values}}},
 		// commands that return values inside other commands
+		{"\\mtol", {&Session::cmdMtol, {ArgsMode::values}}},
 		{"\\rand", {&Session::cmdRandom, {ArgsMode::values}}},
 		{"\\random", {&Session::cmdRandom, {ArgsMode::values}}},
 		{"\\barnum", {&Session::cmdBarnum, {ArgsMode::values, true}}},
@@ -3313,6 +3314,50 @@ CmdOutput Session::cmdBars(CmdInput& cmdInput, int lineNum, int numLines)
 	CmdOutput barOutput = parseCommand(cmdInputLocal, lineNum, numLines);
 	if (barOutput.errorCode == 3) return barOutput;
 	return cmdOutput;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdMtol(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \mtol 60 converts a MIDI note number to a note of LiveLily (c'), with sharps, but b flat for a sharp a (bes)
+	// a quarter tone above a note adds ih to it (e.g. 60.5 is cih', and 70.5 is besih)
+	if (cmdInput.inputVec.size() != 2) {
+		return genError(cmdInput.inputVec[0] + " takes one argument, a MIDI note number");
+	}
+	const std::string& arg = cmdInput.inputVec[1];
+	double midi = 0;
+	size_t parsed = 0;
+	// a plain decimal number, with a minus sign or not (not e.g. 1e2, nan, or inf)
+	size_t digitsStart = (!arg.empty() && arg[0] == '-' ? 1 : 0);
+	bool plainNumber = (arg.size() > digitsStart && arg.find_first_not_of("0123456789.", digitsStart) == std::string::npos &&
+			std::count(arg.begin(), arg.end(), '.') <= 1 && arg.find_first_of("0123456789") != std::string::npos);
+	if (plainNumber) try {
+		midi = std::stod(arg, &parsed);
+	}
+	catch (...) {
+		parsed = 0;
+	}
+	if (!plainNumber || parsed == 0 || parsed != arg.size()) {
+		return genError(cmdInput.inputVec[0] + " takes a MIDI note number, not " + arg);
+	}
+	if (midi < 0 || midi > 127) {
+		return genError(cmdInput.inputVec[0] + ": " + arg + " is not a MIDI note number, from 0 to 127");
+	}
+	// in quarter tones, which must be whole (e.g. 60.5, but not 60.3)
+	double quarterTones = midi * 2;
+	if (quarterTones != std::floor(quarterTones)) {
+		return genError(cmdInput.inputVec[0] + ": " + arg + " is not a semitone or a quarter tone (e.g. 60 or 60.5)");
+	}
+	static const char* names[12] = {"c", "cis", "d", "dis", "e", "f", "fis", "g", "gis", "a", "bes", "b"};
+	int semitones = (int)quarterTones / 2;
+	bool quarterTone = ((int)quarterTones % 2 == 1);
+	std::string note = names[semitones % 12];
+	if (quarterTone) note += "ih";
+	// c without octave marks is 48, c' is 60, and c, is 36
+	int octave = semitones / 12 - 4;
+	if (octave > 0) note += std::string(octave, '\'');
+	else if (octave < 0) note += std::string(-octave, ',');
+	return genOutput(note);
 }
 
 //--------------------------------------------------------------
