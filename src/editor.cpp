@@ -884,11 +884,13 @@ void Editor::drawText()
 			// in LiveLily, a line that doesn't start with a command (its first character that is not a white space isn't a backslash)
 			// is not code, e.g. the text of a help file, and is not colored, apart from a comment, which is gray
 			// and the definition of a variable, which starts with its name and = (e.g. x = 3, see Session::defineVariable())
+			// the closing curly brackets a line starts with are skipped, as code can come after them (e.g. } \else {)
+			// and $.traverse, in the body of a function, is code too
 			bool plainLine = false;
 			if (thisLang == 0) {
 				const std::string& lineStr = allLines[i].str;
-				size_t first = lineStr.find_first_not_of(" \t");
-				plainLine = (first != std::string::npos && lineStr[first] != '\\' && lineStr[first] != '%');
+				size_t first = lineStr.find_first_not_of(" \t}");
+				plainLine = (first != std::string::npos && lineStr[first] != '\\' && lineStr[first] != '%' && lineStr.compare(first, 2, "$.") != 0);
 				if (plainLine && (isalpha((unsigned char)lineStr[first]) || lineStr[first] == '_')) {
 					size_t nameEnd = first;
 					while (nameEnd < lineStr.size() && (isalnum((unsigned char)lineStr[nameEnd]) || lineStr[nameEnd] == '_')) nameEnd++;
