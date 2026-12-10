@@ -1,6 +1,7 @@
 #ifndef APP_H
 #define APP_H
 
+#include <deque>
 #include "app_window.h"
 #include "canvas.h"
 #include "osc.h"
@@ -14,6 +15,7 @@
 #include "workspace.h"
 #include "views.h"
 
+#include <deque>
 #include <map>
 #include <vector>
 #include <utility> // to add pair
@@ -251,8 +253,13 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		Color editorBackground() override { return backgroundColor; }
 		float editorBrightness() override { return brightnessCoeff; }
 		int scoreBesidePanesWidth() override { return views.scoreBesidePanesWidth(); }
-		void typeFromPython(const std::string& text) override { view.pyStdoutStr += text; }
-		void startTypingFromPython(int pane) override { view.whichPyPane = pane; view.typePyStr = true; }
+		// text from Python is typed into one pane at a time, in the order it was printed (see readPythonOutput())
+		void typeFromPython(const std::string& text) override { pythonText += text; }
+		void startTypingFromPython(int pane) override { pythonTypingQueue.push_back(std::make_pair(pane, pythonText)); pythonText.clear(); }
+		std::string pythonText;
+		std::deque<std::pair<int, std::string>> pythonTypingQueue;
+		// what Python printed outside the lines executed in its panes (e.g. in a thread): typed into panes, or shown below them
+		void readPythonOutput();
 		int pythonTypingPane() override { return view.whichPyPane; }
 		std::string clipboard() override { return window.clipboard(); }
 		void setClipboard(const std::string& text) override { window.setClipboard(text); }

@@ -2167,54 +2167,15 @@ void Editor::assembleString(int key, bool executing, bool lineBreaking)
 						setTraceback(3, errStr, executingLineLocal, lineNdx);
 					}
 					else {
-						std::vector<std::string> pyStdout = host->editorSession().sharedData.pyo.getStdout();
-						if (pyStdout.size() > 1) {
-							bool sendToLily = false;
-							int whichPane = objID;
-							size_t startChar = 0;
-							std::string s = "";
-							if (startsWith(pyStdout[0], "livelily-") || startsWith(pyStdout[0], "livelily: ")) {
-								sendToLily = true;
-								if (pyStdout[0].substr(8, 1).compare("-") == 0) {
-									size_t colonNdx = pyStdout[0].find(":");
-									if (colonNdx != std::string::npos && colonNdx > 9 &&
-											isNumber(pyStdout[0].substr(9, colonNdx-9))) {
-										whichPane = stoi(pyStdout[0].substr(9, colonNdx-9)) - 1;
-										startChar = colonNdx + 2;
-										if (startChar >= pyStdout[0].size()) {
-											sendToLily = false;
-										}
-									}
-									else {
-										sendToLily = false;
-									}
-								}
-								else {
-									whichPane = host->editorSession().whichPane;
-									startChar = pyStdout[0].find(" ") + 1;
-									if (startChar >= pyStdout[0].size()) {
-										sendToLily = false;
-									}
-								}
-							}
-							for (size_t i = 0; i < pyStdout.size()-1; i++) {
-								s += pyStdout[i];
-								if (i < pyStdout.size()-2 && !endsWith(pyStdout[i], "\n")) s += "\n";
-								if (sendToLily) {
-									startChar = (i == 0 ? startChar : 0);
-									host->typeFromPython(s.substr(startChar));
-								}
-								else {
-									setTraceback(1, s, executingLineLocal);
-								}
-							}
-							if (sendToLily) {
-								host->startTypingFromPython(whichPane);
-							}
+						// what the line printed: text to type into panes (print("livelily-1: ...")), and the rest, shown at the line
+						// (what Python prints at other times, e.g. in a thread, is read every frame, see App::readPythonOutput())
+						Pyo::Output output = Pyo::routeStdout(host->editorSession().sharedData.pyo.getStdout(), host->editorSession().whichPane);
+						for (const std::pair<int, std::string>& typed : output.typed) {
+							host->typeFromPython(typed.second);
+							host->startTypingFromPython(typed.first);
 						}
-						else {
-							releaseTraceback(executingLineLocal);
-						}
+						if (!output.plain.empty()) setTraceback(1, output.plain, executingLineLocal);
+						else releaseTraceback(executingLineLocal);
 						// help(name) in the executed code opens its help in this pane, as \help does in LiveLily
 						std::string help = host->editorSession().sharedData.pyo.takeHelp();
 						size_t nameEnd = help.find('\n');

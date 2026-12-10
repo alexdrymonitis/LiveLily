@@ -25,6 +25,13 @@ class Pyo {
 		int set(const char *name, float *value, int len);
 		void setDebug(int debugVal);
 		std::vector<std::string> getStdout();
+		// what Python printed (see getStdout()), as the text to type into panes (prints that start with "livelily: " or
+		// "livelily-N: "), in order, with the index of their pane, and the rest, the plain output
+		struct Output {
+			std::vector<std::pair<int, std::string>> typed;
+			std::string plain;
+		};
+		static Output routeStdout(const std::vector<std::string>& entries, int currentPane);
 		std::string getErrorMsg();
 		bool isProcessing();
 		// whether the interpreter has been created (see setup())

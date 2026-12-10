@@ -1,5 +1,6 @@
 #include "PyoClass.h"
 #include <iostream>
+#include <algorithm>
 
 static std::string evalString(PyThreadState *interp, bool& helpersDefined, const std::string& expr);
 
@@ -418,6 +419,52 @@ std::vector<std::string> Pyo::getStdout() {
 		free(msg);               // free allocated C buffer
 	}
 	return out;
+}
+
+/*
+** Sort what Python printed into text to type into panes, and plain output
+** every print writes its text and the end of its line as separate entries (see cstdout_write() in m_pyo.h)
+** a print that starts with "livelily: " is typed into the current pane, and with "livelily-N: " into pane N, without the prefix
+** and without the end of line of print (its text can have lines of its own), and the other prints are plain output
+*/
+Pyo::Output Pyo::routeStdout(const std::vector<std::string>& entries, int currentPane) {
+	Output output;
+	bool lineStart = true;
+	// the pane of the print that is read, or -1 for plain output
+	int pane = -1;
+	for (const std::string& entry : entries) {
+		std::string text = entry;
+		if (lineStart) {
+			pane = -1;
+			if (text.rfind("livelily: ", 0) == 0) {
+				pane = currentPane;
+				text = text.substr(10);
+			}
+			else if (text.rfind("livelily-", 0) == 0) {
+				size_t colon = text.find(": ");
+				if (colon != std::string::npos && colon > 9 && colon < 13 &&
+						text.find_first_not_of("0123456789", 9) == colon && std::stoi(text.substr(9, colon - 9)) > 0) {
+					pane = std::stoi(text.substr(9, colon - 9)) - 1;
+					text = text.substr(colon + 2);
+				}
+			}
+			if (pane >= 0) output.typed.push_back(std::make_pair(pane, std::string()));
+		}
+		// the end of a print
+		if (text == "\n") {
+			if (pane < 0) output.plain += text;
+			lineStart = true;
+			continue;
+		}
+		if (pane >= 0) output.typed.back().second += text;
+		else output.plain += text;
+		lineStart = (!text.empty() && text.back() == '\n');
+	}
+	// a print with nothing after its prefix types nothing
+	output.typed.erase(std::remove_if(output.typed.begin(), output.typed.end(),
+			[](const std::pair<int, std::string>& typed) { return typed.second.empty(); }), output.typed.end());
+	while (!output.plain.empty() && output.plain.back() == '\n') output.plain.pop_back();
+	return output;
 }
 
 /*

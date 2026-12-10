@@ -392,6 +392,15 @@ void App::update()
 		}
 	}
 
+	readPythonOutput();
+	// the next text from Python is typed once the one before it is (see startTypingFromPython())
+	if (!view.typePyStr && !pythonTypingQueue.empty()) {
+		view.whichPyPane = pythonTypingQueue.front().first;
+		view.pyStdoutStr = pythonTypingQueue.front().second;
+		view.pyStdoutStrNdx = 0;
+		view.typePyStr = true;
+		pythonTypingQueue.pop_front();
+	}
 	if (view.typePyStr && ((view.pyStdoutStrNdx == 0 && !ctrlPressed && !shiftPressed) || view.pyStdoutStrNdx > 0)) {
 		if (view.typePyStrCharByChar) {
 			pyStdoutStrKeyModifier keyMod = checkPyStdoutKeyModifier(view.pyStdoutStrNdx);
@@ -1114,3 +1123,23 @@ void App::setPythonTyping(bool charByChar)
 	view.typePyStrCharByChar = charByChar;
 }
 
+
+//--------------------------------------------------------------
+void App::readPythonOutput()
+{
+#ifdef USEPYO
+	// what Python prints while a line of a Python pane is executed is read right after it (see Editor::executeLine())
+	// and what it prints at other times (e.g. in a thread that receives OSC, or in a callback) is read here, every frame
+	// which costs only a check of an empty queue when Python prints nothing (see pyo_dequeue_stdout() in m_pyo.h)
+	if (!session.pyoSet) return;
+	std::vector<std::string> entries = session.sharedData.pyo.getStdout();
+	if (entries.empty()) return;
+	Pyo::Output output = Pyo::routeStdout(entries, session.whichPane);
+	for (const std::pair<int, std::string>& typed : output.typed) {
+		typeFromPython(typed.second);
+		startTypingFromPython(typed.first);
+	}
+	// plain output has no line to be shown at, so it is shown below the panes for a while
+	if (!output.plain.empty()) workspace.showTimedMessage(output.plain, 5000);
+#endif
+}
