@@ -1057,13 +1057,20 @@ CmdOutput Session::traverseList(int numLines)
 	CmdOutput cmdOutput = CmdOutput();
 	// the lines are copied, as executing them might start another \list.traverse
 	std::vector<std::pair<int, std::string>> lines = traverseLines;
-	std::list<std::string> items = listMap[lastListIndex];
+	// the items of the list, or the arguments of the function the lines are in, with $.traverse (see traverseArgs())
+	std::list<std::string> items = (traverseOverArgs ? std::list<std::string>(traverseArgItems.begin(), traverseArgItems.end()) : listMap[lastListIndex]);
+	traverseOverArgs = false;
 	traverseLines.clear();
-	// every line shows what it outputs (e.g. \print), for the last item, or the first error
+	// it is a loop, for \break and \continue in its lines
+	struct LoopGuard {
+		Session& session;
+		LoopGuard(Session& s) : session(s) { session.enterLoop(); }
+		~LoopGuard() { session.leaveLoop(); }
+	} loopGuard(*this);
+	// every line shows what it outputs (e.g. \print) for every item, or the first error
 	for (const std::pair<int, std::string>& line : lines) releaseEditorTraceback(line.first);
+	// the lines show what every item prints, below each other, as the rounds of \repeat do (see lineNotes)
 	for (const std::string& item : items) {
-		// every item starts the notes of the lines again, so they show what the last item prints (see lineNotes)
-		for (const std::pair<int, std::string>& line : lines) lineNotes.erase(line.first);
 		for (const std::pair<int, std::string>& line : lines) {
 			std::string strToExecute = replaceCharInStr(line.second, "$", item);
 			// as in parseString(), the command at the start of the line gets the whole line, and evaluates its arguments when it runs
@@ -1073,10 +1080,17 @@ CmdOutput Session::traverseList(int numLines)
 			cmdOutput = parseCommand(cmdInput, line.first, numLines);
 			if (cmdOutput.errorCode == 3) {
 				setEditorTraceback(cmdOutput.errorCode, cmdOutput.errorStr, line.first);
+				// a \break or \continue of this loop is left with it
+				while (takeBreak()) {}
+				takeContinue();
 				return cmdOutput;
 			}
 			if (cmdOutput.errorCode > 0) setEditorTraceback(cmdOutput.errorCode, cmdOutput.errorStr, line.first);
+			// \break and \continue stop the lines of this item (see cmdBreak())
+			if (loopInterrupted()) break;
 		}
+		if (takeContinue()) continue;
+		if (takeBreak()) break;
 	}
 	// the notes of the lines are at their lines already (see setEditorTraceback()), so only a warning is given again
 	if (cmdOutput.errorCode < 2) return CmdOutput();

@@ -1,0 +1,5 @@
+\continue goes on with the next round of the loop it is in
+(\repeat or a traverse), without the lines after it, also
+from inside an \if in it.
+
+See \help repeat for the whole of it.

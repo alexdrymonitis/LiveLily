@@ -356,6 +356,9 @@ class Session
 		CmdOutput cmdInstorder(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdPrint(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdIf(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdRepeat(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdBreak(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdContinue(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOsc(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOscserver(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdReturn(CmdInput& cmdInput, int lineNum, int numLines);
@@ -522,6 +525,28 @@ class Session
 		std::vector<std::pair<int, std::string>> ifLines;
 		// runs the lines of an \if that holds, as the body of a function runs (in chunks, see isFunction())
 		CmdOutput runIfLines(int numLines);
+		// runs lines in chunks, as the body of a function, up to an error, or a \break or \continue (see cmdBreak())
+		CmdOutput runLines(const std::vector<std::pair<int, std::string>>& lines, int numLines, const std::string& command);
+		// \repeat: its lines in many lines, collected until their closing curly bracket, how many curly brackets are still open
+		// and how many times they run (see cmdRepeat())
+		bool collectingRepeat{};
+		int repeatDepth = 0;
+		int repeatCount = 0;
+		std::vector<std::pair<int, std::string>> repeatLines;
+		CmdOutput runRepeat(int numLines);
+		// whether \break or \continue stop the lines of a loop, and taking them in the loop they are for (see parser.cpp)
+		bool loopInterrupted();
+		bool takeContinue();
+		bool takeBreak();
+		// the arguments of the function the lines are in (for $.traverse), and whether they are in a function
+		std::vector<std::string> loopItemsOfArgs(bool& inFunction);
+		// a loop runs its lines (traverse, see traverseList()), for \break and \continue
+		void enterLoop();
+		void leaveLoop();
+		// $.traverse { lines } in a function, which runs the lines for every argument of the function, as \list.traverse for a list
+		CmdOutput traverseArgs(const std::vector<std::string>& tokens, int lineNum, int numLines);
+		bool traverseOverArgs{};
+		std::vector<std::string> traverseArgItems;
 
 		// functions (\function): their indexes by their names (the Function objects are in SharedData)
 		std::map<std::string, int> functionIndexes;

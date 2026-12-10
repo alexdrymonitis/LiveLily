@@ -21,7 +21,10 @@ those set with .setargs, if there are more), so with
 
 \count 60 100 prints 2, and \count alone prints 0. Inside
 a line, a function takes its arguments in curly brackets,
-e.g. \print \count {60 100}. A function can also be
+e.g. \print \count {60 100}. \repeat $# { ... } runs
+lines for every argument, with $n as the argument of the
+round, and $.traverse { ... } with $ as every argument (see
+\help repeat). A function can also be
 defined in one line:
 
 \function name { \myosc.send /start 1 }

@@ -1,0 +1,5 @@
+\break ends the loop it is in (\repeat or a traverse), also
+from inside an \if in it. \break 2 ends the loop around it
+too, and so on.
+
+See \help repeat for the whole of it.

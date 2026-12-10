@@ -1,0 +1,51 @@
+\repeat runs lines a number of times. It takes how many
+times it runs them, and the lines in curly brackets:
+
+\repeat 3 { \print round $n }
+
+The number is evaluated as any argument, so it can be a
+variable, a command, or $#, the number of the arguments of
+the function \repeat is in. The lines can be written in
+many lines, as the body of a function, and can include
+other definitions, an \if, or another \repeat:
+
+\repeat 2 {
+    \print outer $n
+    \repeat 2 { \print inner $n }
+}
+
+$n in the lines is replaced before every round. Outside a
+function it is the number of the round, from 1, so the
+first example prints round 1, round 2, and round 3. Inside
+a function it is the argument at that index, as $1, $2,
+etc. are, so
+
+\function each { \repeat $# { \print $n } }
+
+prints every argument of \each. A number can be added to,
+subtracted from, multiplied with, or divided by n, e.g.
+$n+1 is the next argument (or the next round), and $n*2-1
+every other one, from the first; an argument that isn't
+there is 0. A \repeat inside another one has its own $n.
+
+Inside a function, $.traverse runs lines for every argument
+of the function, with $ replaced by the argument, as
+\list.traverse does for the items of a list:
+
+\function each { $.traverse { \print $ } }
+
+\break ends the loop it is in (\repeat or a traverse), also
+from inside an \if in it, and \continue goes on with the
+next round, without the lines after it:
+
+\repeat 5 {
+    \if {$n == 4} { \break }
+    \if {$n == 2} { \continue }
+    \print $n
+}
+
+prints 1 and 3. \break takes the number of loops it ends,
+so \break 2 inside a \repeat inside another one ends both.
+Only loops count, not \if. A function starts with no loops
+around it, so \break and \continue in a function called in
+a loop are an error, as outside a loop.

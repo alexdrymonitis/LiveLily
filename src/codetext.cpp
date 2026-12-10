@@ -34,7 +34,8 @@ std::string CodeText::definitionCommand(const std::string& str)
 	// returns the command a line starts with, if it's a command whose body is enclosed in curly brackets
 	// otherwise returns an empty string
 	// a closing curly bracket before the command is allowed (e.g. "} \bar 2 {")
-	static const std::vector<std::string> definitionCommands = {"\\bar", "\\bars", "\\loop", "\\function", "\\list", "\\if", "\\elseif", "\\else"};
+	static const std::vector<std::string> definitionCommands = {"\\bar", "\\bars", "\\loop", "\\function", "\\list", "\\if", "\\elseif", "\\else",
+		"\\repeat", "$.traverse"};
 	size_t start = str.find_first_not_of(" \t}");
 	if (start == std::string::npos) return "";
 	size_t end = str.find_first_of(" \t{", start);
@@ -134,9 +135,10 @@ std::vector<BracketChunk> CodeText::findBracketChunksInLines(const std::vector<s
 		if (openBrackets > 0) {
 			if (definitionLine) {
 				if (openDefinitions.empty() && !resumed) chunk = {lineNdx, lineNdx, -1, "", true};
-				// a function, and the lines of \if, \elseif, and \else, can include other definitions (e.g. a bar, or another \if)
-				// but not a function
-				bool container = functionLine || command == "\\if" || command == "\\elseif" || command == "\\else";
+				// a function, and the lines of \if, \elseif, \else, \repeat, and traverse, can include other definitions
+				// (e.g. a bar, or another \if), but not a function
+				bool traverse = (command.size() >= 9 && command.compare(command.size() - 9, 9, ".traverse") == 0);
+				bool container = functionLine || traverse || command == "\\if" || command == "\\elseif" || command == "\\else" || command == "\\repeat";
 				for (int i = 0; i < openBrackets; i++) openDefinitions.push_back(std::make_pair(lineNdx, container));
 			}
 			// outside a definition, an open bracket that doesn't start one has nothing to close it

@@ -170,6 +170,35 @@ struct FunctionReturnFrame {
 	~FunctionReturnFrame() { functionReturns.pop_back(); }
 };
 
+// the loops that run (\repeat and traverse), by the thread they run in, as the functions they are in: how many are around the line
+// that runs, and what \break and \continue ask for, which stops the lines of the loop until it is taken (see Session::takeBreak())
+struct LoopState {
+	int depth = 0;
+	int breakLevels = 0;
+	bool continueLoop = false;
+};
+static thread_local LoopState loopState;
+// the arguments of the calls of functions, the last of which $n and $.traverse use (see Session::cmdRepeat())
+static thread_local std::vector<std::vector<std::string>> functionArgs;
+// a call of a function, with its arguments, which starts with no loops around it (a \break in a function doesn't end a loop of
+// the lines that call it), and gives back the loops of the lines that call it when it ends, however it ends
+struct FunctionCallFrame {
+	LoopState saved;
+	FunctionCallFrame(const std::vector<std::string>& args) : saved(loopState) {
+		functionArgs.push_back(args);
+		loopState = LoopState();
+	}
+	~FunctionCallFrame() {
+		functionArgs.pop_back();
+		loopState = saved;
+	}
+};
+// a loop that runs, for \break and \continue in its lines
+struct LoopFrame {
+	LoopFrame() { loopState.depth++; }
+	~LoopFrame() { loopState.depth--; }
+};
+
 // how many curly brackets a string opens, minus the ones it closes, outside strings
 static int curlyBracketBalance(const std::string& str)
 {
@@ -343,6 +372,8 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 		for (const std::pair<int, std::string>& line : lines) {
 			p = parseString(line.second, line.first, numLines);
 			if (p.first == 3 && stopOnError) break;
+			// \break and \continue stop the lines of their loop (see cmdBreak())
+			if (loopInterrupted()) break;
 		}
 		return p;
 	}
@@ -350,6 +381,8 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 	barError = false;
 	// a chain of \if, \elseif, and \else is in the lines that run together (see cmdIf())
 	ifChainActive = false;
+	// lines that run outside any loop have no \break or \continue left from lines before them
+	if (loopState.depth == 0) loopState = LoopState();
 	// the first error, or the result of the last line if there is no error
 	std::pair<int, std::string> result = std::make_pair(0, "");
 	std::vector<std::pair<int, std::string>> errors;
@@ -358,6 +391,7 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 		// 0 for nothing, 1 for note, 2 for warning, and 3 for error
 		errors.push_back(parseString(line.second, line.first, numLines));
 		if (errors.back().first == 3 && stopOnError) break;
+		if (loopInterrupted()) break;
 	}
 	// a definition in one line (e.g. \bar 1 { \inst c'1 }) is parsed as more lines with the same line number (see normalizeDefinitionLines())
 	// so the first error is shown again, in case a line after it, which had no error, released the traceback of that line number
@@ -416,6 +450,8 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 			if (storingList) storingList = false;
 			collectingIf = false;
 			ifLines.clear();
+			collectingRepeat = false;
+			repeatLines.clear();
 			redefiningIndex = -1;
 			noErrors = false;
 			result = error;
@@ -483,10 +519,14 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 	}
 	if (storingList) storingList = false;
 	if (traversingList) traversingList = false;
-	// an \if left open at the end of the lines (or after an error) doesn't collect the lines that come after them
+	// an \if or \repeat left open at the end of the lines (or after an error) doesn't collect the lines that come after them
 	if (collectingIf) {
 		collectingIf = false;
 		ifLines.clear();
+	}
+	if (collectingRepeat) {
+		collectingRepeat = false;
+		repeatLines.clear();
 	}
 	if (noErrors && parsingBars) {
 		// check if all instruments are done parsing all their bars
@@ -676,6 +716,33 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 		CmdOutput cmdOutput = traverseList(numLines);
 		return std::make_pair(cmdOutput.errorCode, cmdOutput.errorStr);
 	}
+	// the lines of \repeat in many lines are collected until its closing curly bracket, and then run (see cmdRepeat())
+	if (collectingRepeat) {
+		int depth = repeatDepth;
+		size_t closing = std::string::npos;
+		bool inString = false;
+		for (size_t i = 0; i < str.size(); i++) {
+			if (str[i] == '"') inString = !inString;
+			if (inString) continue;
+			if (str[i] == '{') depth++;
+			else if (str[i] == '}' && --depth == 0) {
+				closing = i;
+				break;
+			}
+		}
+		if (closing == std::string::npos) {
+			repeatDepth = depth;
+			repeatLines.push_back(std::make_pair(lineNum, str));
+			return std::make_pair(0, "");
+		}
+		std::string beforeClosing = str.substr(0, closing);
+		while (!beforeClosing.empty() && isspace(beforeClosing.back())) beforeClosing.pop_back();
+		if (!beforeClosing.empty()) repeatLines.push_back(std::make_pair(lineNum, beforeClosing));
+		collectingRepeat = false;
+		if (str.find_first_not_of(" \t", closing + 1) != std::string::npos) return std::make_pair(3, "nothing can come after the lines of \\repeat");
+		CmdOutput cmdOutput = runRepeat(numLines);
+		return std::make_pair(cmdOutput.errorCode, cmdOutput.errorStr);
+	}
 	// the lines of \if in many lines are collected until its closing curly bracket, and then run if its condition holds (see cmdIf())
 	if (collectingIf) {
 		// the curly bracket that closes the lines, if it is in this line (not in a string)
@@ -772,7 +839,8 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 			// a line other than \elseif and \else ends the chain of \if (see cmdIf())
 			if (tokens[0] != "\\elseif" && tokens[0] != "\\else") ifChainActive = false;
 			CmdInput cmdInput = {tokens, std::vector<std::string>(), false, true};
-			CmdOutput cmdOutput = parseCommand(cmdInput, lineNum, numLines);
+			// $.traverse goes through the arguments of the function the line is in, as \list.traverse through a list
+			CmdOutput cmdOutput = (tokens[0] == "$.traverse" ? traverseArgs(tokens, lineNum, numLines) : parseCommand(cmdInput, lineNum, numLines));
 			if (cmdOutput.errorCode > 0) {
 				setEditorTraceback(cmdOutput.errorCode, cmdOutput.errorStr, lineNum);
 			}
@@ -1451,6 +1519,9 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\if", {&Session::cmdIf, {ArgsMode::raw}}},
 		{"\\elseif", {&Session::cmdIf, {ArgsMode::raw}}},
 		{"\\else", {&Session::cmdIf, {ArgsMode::raw}}},
+		{"\\repeat", {&Session::cmdRepeat, {ArgsMode::raw}}},
+		{"\\break", {&Session::cmdBreak, {ArgsMode::values}}},
+		{"\\continue", {&Session::cmdContinue, {ArgsMode::values, true}}},
 		{"\\group", {&Session::cmdGroup, {ArgsMode::raw}}},
 		{"\\function", {&Session::cmdFunction, {ArgsMode::raw}}},
 		{"\\help", {&Session::cmdHelp, {ArgsMode::raw}}},
@@ -2353,20 +2424,281 @@ CmdOutput Session::runIfLines(int numLines)
 	std::vector<std::pair<int, std::string>> lines;
 	lines.swap(ifLines);
 	if (!ifHolds || lines.empty()) return CmdOutput();
+	return runLines(lines, numLines, "\\if");
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::runLines(const std::vector<std::pair<int, std::string>>& lines, int numLines, const std::string& command)
+{
 	// split into chunks as the editor does (definitions like bars, and single lines), and parse each chunk, as the body of a function
+	// up to an error, or to a \break or \continue, which stop the lines of their loop (see cmdBreak())
 	std::vector<std::string> texts;
 	for (const auto& line : lines) texts.push_back(line.second);
 	std::pair<int, std::string> p = std::make_pair(0, "");
 	for (const BracketChunk& chunk : CodeText::findBracketChunksInLines(texts)) {
-		if (chunk.errorLine > -1) return genError(chunk.errorStr + " in the lines of \\if");
+		if (chunk.errorLine > -1) return genError(chunk.errorStr + " in the lines of " + command);
 		std::vector<std::pair<int, std::string>> chunkLines;
 		for (int i = chunk.top; i <= chunk.bottom; i++) chunkLines.push_back(lines[i]);
 		p = parseLines(chunkLines, numLines, true);
 		if (p.first == 3) return genError(p.second);
+		if (loopInterrupted()) break;
 	}
 	// the notes of its lines stay at their lines (see lineNotes), so only a warning of the last line is given again
 	if (p.first < 2) return CmdOutput();
 	return genOutputFuncs(p);
+}
+
+//--------------------------------------------------------------
+void Session::enterLoop()
+{
+	loopState.depth++;
+}
+
+//--------------------------------------------------------------
+void Session::leaveLoop()
+{
+	loopState.depth--;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::traverseArgs(const std::vector<std::string>& tokens, int lineNum, int numLines)
+{
+	// $.traverse { lines }, inside a function: the lines run for every argument of the function, with $ replaced by the argument
+	// as \list.traverse runs them for every item of a list (see traverseList()), in this line or in the lines below it
+	bool inFunction = false;
+	std::vector<std::string> args = loopItemsOfArgs(inFunction);
+	if (!inFunction) return genError("$.traverse goes through the arguments of a function, so it must be inside a function");
+	std::string body = genStrFromVec({tokens.begin() + 1, tokens.end()});
+	size_t firstNonSpace = body.find_first_not_of(" \t");
+	if (firstNonSpace == std::string::npos || body[firstNonSpace] != '{') {
+		return genError("$.traverse takes the lines to run for every argument in curly brackets, e.g. $.traverse { \\print $ }");
+	}
+	body = body.substr(firstNonSpace + 1);
+	traverseOverArgs = true;
+	traverseArgItems = args;
+	traverseLines.clear();
+	traverseDepth = 1 + curlyBracketBalance(body);
+	if (traverseDepth > 0) {
+		// the closing curly bracket is in a line below, so the lines are collected until then (see parseString())
+		while (!body.empty() && isspace(body.front())) body.erase(0, 1);
+		while (!body.empty() && isspace(body.back())) body.pop_back();
+		if (!body.empty()) traverseLines.push_back(std::make_pair(lineNum, body));
+		traversingList = true;
+		return CmdOutput();
+	}
+	size_t closing = body.rfind('}');
+	body = body.substr(0, closing);
+	while (!body.empty() && isspace(body.back())) body.pop_back();
+	if (!body.empty()) traverseLines.push_back(std::make_pair(lineNum, body));
+	return traverseList(numLines);
+}
+
+//--------------------------------------------------------------
+bool Session::loopInterrupted()
+{
+	return loopState.breakLevels > 0 || loopState.continueLoop;
+}
+
+//--------------------------------------------------------------
+bool Session::takeContinue()
+{
+	if (!loopState.continueLoop) return false;
+	loopState.continueLoop = false;
+	return true;
+}
+
+//--------------------------------------------------------------
+bool Session::takeBreak()
+{
+	// a \break of more levels ends this loop, and leaves the rest for the loops around it
+	if (loopState.breakLevels == 0) return false;
+	loopState.breakLevels--;
+	return true;
+}
+
+//--------------------------------------------------------------
+std::vector<std::string> Session::loopItemsOfArgs(bool& inFunction)
+{
+	inFunction = !functionArgs.empty();
+	return (inFunction ? functionArgs.back() : std::vector<std::string>());
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdBreak(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \break ends the loop it is in (\repeat or traverse), also from inside an \if in it, and \break 2 ends the loop around it too
+	// (the lines after it, in the loop and in the \if, don't run, see loopInterrupted())
+	if (loopState.depth == 0) return genError("\\break must be inside \\repeat or traverse");
+	int levels = 1;
+	if (cmdInput.inputVec.size() > 2) return genError("\\break takes no arguments, or the number of loops it ends");
+	if (cmdInput.inputVec.size() == 2) {
+		if (!isNumber(cmdInput.inputVec[1]) || stoi(cmdInput.inputVec[1]) < 1) {
+			return genError("\\break takes the number of loops it ends, from 1, not " + cmdInput.inputVec[1]);
+		}
+		levels = stoi(cmdInput.inputVec[1]);
+		if (levels > loopState.depth) {
+			return genError("\\break " + cmdInput.inputVec[1] + ": there " + (loopState.depth == 1 ? "is 1 loop" : "are " + std::to_string(loopState.depth) + " loops") + " around it");
+		}
+	}
+	loopState.breakLevels = levels;
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdContinue(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \continue goes on with the next round of the loop it is in, without the lines after it
+	if (loopState.depth == 0) return genError("\\continue must be inside \\repeat or traverse");
+	if (cmdInput.inputVec.size() > 1) return genError("\\continue takes no arguments");
+	loopState.continueLoop = true;
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+// the value of $n, and of $n with arithmetic after it (e.g. $n+1, $n*2-1), for a round of \repeat: inside a function, the argument
+// at that index (from 1, as $1), or 0 if there isn't one, and outside a function, the number itself
+static std::string roundValue(long long index)
+{
+	if (functionArgs.empty()) return std::to_string(index);
+	const std::vector<std::string>& args = functionArgs.back();
+	if (index < 1 || index > (long long)args.size()) return "0";
+	return args[(size_t)index - 1];
+}
+
+// the lines of \repeat for a round, with $n replaced (see roundValue()), except inside the lines of a \repeat in them, whose $n
+// is its own, and in strings; the arithmetic is + - * / and % with whole numbers, with * / and % before + and -
+static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<std::pair<int, std::string>>& lines, long long round)
+{
+	std::vector<std::pair<int, std::string>> result;
+	// the depth of the curly brackets of a \repeat in the lines, and whether one has been seen whose curly bracket hasn't come yet
+	int protectDepth = 0;
+	bool repeatPending = false;
+	for (const auto& line : lines) {
+		const std::string& str = line.second;
+		std::string out;
+		bool inString = false;
+		size_t i = 0;
+		while (i < str.size()) {
+			char c = str[i];
+			if (c == '"') inString = !inString;
+			if (inString) {
+				out += c;
+				i++;
+				continue;
+			}
+			if (str.compare(i, 7, "\\repeat") == 0 && (i + 7 == str.size() || isspace((unsigned char)str[i+7]) || str[i+7] == '{')) {
+				if (protectDepth == 0) repeatPending = true;
+				out += str.substr(i, 7);
+				i += 7;
+				continue;
+			}
+			if (c == '{') {
+				if (protectDepth > 0) protectDepth++;
+				else if (repeatPending) {
+					protectDepth = 1;
+					repeatPending = false;
+				}
+			}
+			else if (c == '}' && protectDepth > 0) protectDepth--;
+			bool isN = (c == '$' && i + 1 < str.size() && str[i+1] == 'n' && (i + 2 == str.size() || !isalnum((unsigned char)str[i+2])));
+			if (!isN || protectDepth > 0) {
+				out += c;
+				i++;
+				continue;
+			}
+			// $n, and the arithmetic after it, as terms of + and -, each a product of * / and %
+			size_t j = i + 2;
+			long long total = 0, term = round;
+			char addOp = '+';
+			while (j + 1 < str.size() && std::string("+-*/%").find(str[j]) != std::string::npos && isdigit((unsigned char)str[j+1])) {
+				char op = str[j];
+				size_t k = j + 1;
+				while (k < str.size() && isdigit((unsigned char)str[k])) k++;
+				long long number = std::stoll(str.substr(j + 1, k - j - 1));
+				if (op == '*') term *= number;
+				else if (op == '/') term = (number != 0 ? term / number : 0);
+				else if (op == '%') term = (number != 0 ? term % number : 0);
+				else {
+					total = (addOp == '+' ? total + term : total - term);
+					addOp = op;
+					term = number;
+				}
+				j = k;
+			}
+			total = (addOp == '+' ? total + term : total - term);
+			out += roundValue(total);
+			i = j;
+		}
+		result.push_back(std::make_pair(line.first, out));
+	}
+	return result;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdRepeat(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \repeat 3 { lines } runs the lines that many times, in one line or in many (see collectingRepeat), and the number is evaluated
+	// as any argument (e.g. $#, the number of the arguments of the function it is in), and $n in the lines is the argument at the index
+	// of the round (from 1) inside a function, or the number of the round outside one (see linesOfRound())
+	const std::string usage = "\\repeat takes how many times it runs its lines, and the lines in curly brackets, e.g. \\repeat 3 { \\print $n }";
+	if (!cmdInput.isMainCmd) return genError("\\repeat must be at the start of a line");
+	std::vector<std::string> tokens(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
+	size_t open = std::find(tokens.begin(), tokens.end(), "{") - tokens.begin();
+	if (open == 0 || open >= tokens.size()) return genError(usage);
+	CmdOutput evaluated = evalArgs({tokens.begin(), tokens.begin() + open}, lineNum, numLines);
+	if (evaluated.errorCode == 3) return evaluated;
+	if (evaluated.outputVec.size() != 1 || !isNumber(evaluated.outputVec[0]) || stoi(evaluated.outputVec[0]) < 0) {
+		return genError("\\repeat runs its lines a whole number of times, from 0, not " + genStrFromVec(evaluated.outputVec));
+	}
+	int count = stoi(evaluated.outputVec[0]);
+	// the lines, up to their closing curly bracket, in this line or in the lines below it
+	int depth = 0;
+	size_t close = 0;
+	for (size_t i = open; i < tokens.size(); i++) {
+		if (tokens[i] == "{") depth++;
+		else if (tokens[i] == "}" && --depth == 0) {
+			close = i;
+			break;
+		}
+	}
+	repeatLines.clear();
+	repeatCount = count;
+	if (close == 0) {
+		std::string bodyStr = genStrFromVec({tokens.begin() + open + 1, tokens.end()});
+		while (!bodyStr.empty() && isspace(bodyStr.front())) bodyStr.erase(0, 1);
+		while (!bodyStr.empty() && isspace(bodyStr.back())) bodyStr.pop_back();
+		if (!bodyStr.empty()) repeatLines.push_back(std::make_pair(lineNum, bodyStr));
+		repeatDepth = 1 + curlyBracketBalance(bodyStr);
+		collectingRepeat = true;
+		return CmdOutput();
+	}
+	if (close + 1 < tokens.size()) return genError("nothing can come after the lines of \\repeat");
+	std::string bodyStr = genStrFromVec({tokens.begin() + open + 1, tokens.begin() + close});
+	if (!bodyStr.empty()) repeatLines.push_back(std::make_pair(lineNum, bodyStr));
+	return runRepeat(numLines);
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::runRepeat(int numLines)
+{
+	// the lines are taken, as running them may start another \repeat, which collects lines of its own
+	std::vector<std::pair<int, std::string>> lines;
+	lines.swap(repeatLines);
+	int count = repeatCount;
+	if (lines.empty()) return CmdOutput();
+	LoopFrame loop;
+	CmdOutput output = CmdOutput();
+	for (int round = 1; round <= count; round++) {
+		output = runLines(linesOfRound(lines, round), numLines, "\\repeat");
+		if (output.errorCode == 3) {
+			loopState.breakLevels = 0;
+			loopState.continueLoop = false;
+			return output;
+		}
+		if (takeContinue()) continue;
+		if (takeBreak()) break;
+	}
+	return output;
 }
 
 //--------------------------------------------------------------
@@ -7124,6 +7456,11 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 	if (functionExists && executeFunction) {
 		// the return value of this call (see \return), which a function called inside its body doesn't change, as it has its own
 		FunctionReturnFrame returnFrame;
+		// its arguments, as $1, $2, etc. give them, for $n and $.traverse (see cmdRepeat())
+		std::vector<std::string> args;
+		size_t numArgs = std::max(storedArgs.size(), commands.size() > 0 ? commands.size() - 1 : 0);
+		for (size_t i = 0; i < numArgs; i++) args.push_back(i < storedArgs.size() ? storedArgs[i] : commands[i+1]);
+		FunctionCallFrame callFrame(args);
 		std::vector<std::string> functionLines = tokenizeString(functionBody, "\n");
 		std::pair<int, std::string> p = std::make_pair(0, "");
 		// the lines of the body with their $ arguments replaced
