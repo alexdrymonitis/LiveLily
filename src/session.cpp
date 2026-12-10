@@ -1301,11 +1301,14 @@ void Session::deleteLastBar()
 //--------------------------------------------------------------
 void Session::deleteLastLoop()
 {
-	std::map<int, std::string>::reverse_iterator it = sharedData.loopsOrdered.rbegin();
-	commandsMap[livelily][it->second.substr(1)[0]].erase(it->second);
-	sharedData.loopsIndexes.erase(it->second);
-	sharedData.loopsOrdered.erase(it->first);
-	sharedData.loopsVariants.erase(it->first);
+	if (sharedData.loopsOrdered.empty()) return;
+	// the index and the name are copied, as erasing the loop from loopsOrdered invalidates an iterator to it
+	int index = sharedData.loopsOrdered.rbegin()->first;
+	std::string name = sharedData.loopsOrdered.rbegin()->second;
+	commandsMap[livelily][name.substr(1)[0]].erase(name);
+	sharedData.loopsIndexes.erase(name);
+	sharedData.loopsOrdered.erase(index);
+	sharedData.loopsVariants.erase(index);
 	sharedData.tempLoopIndex = getLastLoopIndex();
 	if (!sequencer.isThreadRunning()) {
 		sharedData.loopIndex = sharedData.tempLoopIndex;
