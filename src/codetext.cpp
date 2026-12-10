@@ -79,6 +79,8 @@ std::vector<BracketChunk> CodeText::findBracketChunksInLines(const std::vector<s
 	// the chunk of the outermost open definition
 	BracketChunk chunk = {-1, -1, -1, "", true};
 	int lastCodeLine = -1;
+	// the last branch of a chain of \if (\if, \elseif, or \else), which \elseif and \else can go on with, but not after \else
+	std::string lastBranch;
 	auto setError = [&chunk](int line, const std::string& errorStr) {
 		if (chunk.errorLine < 0 || line < chunk.errorLine) {
 			chunk.errorLine = line;
@@ -90,6 +92,8 @@ std::vector<BracketChunk> CodeText::findBracketChunksInLines(const std::vector<s
 		if (!isLyvCodeLine(str)) continue;
 		int openBrackets, closingBrackets;
 		countUnmatchedBrackets(str, openBrackets, closingBrackets);
+		// whether the line starts outside any definition (see lastBranch)
+		bool topLevelBefore = openDefinitions.empty();
 		std::string command = definitionCommand(str);
 		bool definitionLine = !command.empty();
 		bool functionLine = (command == "\\function");
@@ -110,8 +114,9 @@ std::vector<BracketChunk> CodeText::findBracketChunksInLines(const std::vector<s
 		}
 		// \elseif and \else go on with the chain of an \if that ends in this line or in the line before (e.g. } \else {, or a line
 		// of \if followed by a line of \else), so they are in its chunk, which goes on to their lines
+		// (only after \if or \elseif, as \else ends the chain, so a line after it is not in it, e.g. text that starts with \elseif)
 		bool resumed = false;
-		if ((command == "\\elseif" || command == "\\else") && openDefinitions.empty() && !chunks.empty()) {
+		if ((command == "\\elseif" || command == "\\else") && openDefinitions.empty() && !chunks.empty() && lastBranch != "\\else") {
 			const BracketChunk& previous = chunks.back();
 			if (previous.errorLine < 0 && (previous.bottom == lineNdx || previous.bottom == lastCodeLine) &&
 					definitionCommand(lines[previous.top]) == "\\if") {
@@ -157,6 +162,11 @@ std::vector<BracketChunk> CodeText::findBracketChunksInLines(const std::vector<s
 		else if (openDefinitions.empty() && closingBrackets == 0) {
 			chunks.push_back({lineNdx, lineNdx, -1, "", true});
 		}
+		// the last branch of a chain of \if: a line that starts a chunk, or goes on with a chain, sets it (to nothing if it is not
+		// a branch), and a line that only closes curly brackets leaves it (e.g. the } after the lines of \else)
+		bool onlyClosing = (str.find_first_not_of(" \t}") == std::string::npos);
+		bool chainCommand = (command == "\\if" || command == "\\elseif" || command == "\\else");
+		if (resumed || (topLevelBefore && !onlyClosing)) lastBranch = (chainCommand ? command : "");
 		lastCodeLine = lineNdx;
 	}
 	// definitions left open at the end are not finished
