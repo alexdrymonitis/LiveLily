@@ -37,6 +37,9 @@ class FrontendHost
 		// an option of the editor of a pane (\editor), which the parser has checked:
 		// alignment (on, off, short, or long), animation, autobrackets, or autocomplete (on or off)
 		virtual void setEditorOption(int pane, const std::string& option, const std::string& value) = 0;
+		// text to type in the editor of a pane (\editor.type), once no modifier key is held in it (see Workspace::typeInPane())
+		// a front end without editors (e.g. LiveLily-part) ignores it
+		virtual void typeInEditor(int pane, const std::string& text) { (void)pane; (void)text; }
 		// whether the code of a pane runs (\active and \inactive)
 		virtual void setPaneActive(int pane, bool active) = 0;
 		// sends the keys typed in a pane, or the lines executed in it, to a pane of LiveLily on another computer (\sendkeys, \sendlines)

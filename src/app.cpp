@@ -131,6 +131,16 @@ void App::setup(int width, int height, bool testModeOn, const std::string& resou
 }
 
 //--------------------------------------------------------------
+// a string received with OSC as one argument of the function it is mapped to: in quotes, if it has white space or curly brackets
+// which would make it more arguments, or a part of the line that isn't an argument (see Session::tokenizeLine())
+static std::string asOneArgument(const std::string& str)
+{
+	if (str.find_first_of(" \t\n{}") == std::string::npos) return str;
+	if (str.size() >= 2 && str.front() == '"' && str.back() == '"') return str;
+	return "\"" + str + "\"";
+}
+
+//--------------------------------------------------------------
 void App::update()
 {
 	// apply any tracebacks set from the sequencer thread
@@ -138,6 +148,8 @@ void App::update()
 	// the welcome text disappears after its time (see Workspace::showTimedMessage())
 	workspace.updateTimedMessage();
 	workspace.updateTerminals();
+	// the text of \editor.type, typed once no modifier key is held in its pane (see Workspace::updateTyping())
+	workspace.updateTyping();
 	// check for OSC messages
 	static float prevVal = 0;
 	while (session.oscReceiver->hasWaitingMessages()) {
@@ -318,11 +330,13 @@ void App::update()
 								case OscArgType::False:
 									args += "0";
 									break;
+								// a string with white space or curly brackets is one argument in quotes, as it is written in a line
+								// (so that e.g. \editor.type $1 types all of it), and a string without them stays as it is
 								case OscArgType::String:
-									args += m.getArgAsString(argNdx);
+									args += asOneArgument(m.getArgAsString(argNdx));
 									break;
 								case OscArgType::Symbol:
-									args += m.getArgAsSymbol(argNdx);
+									args += asOneArgument(m.getArgAsSymbol(argNdx));
 									break;
 								default:
 									break;

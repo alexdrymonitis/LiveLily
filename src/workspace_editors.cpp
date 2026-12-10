@@ -429,7 +429,7 @@ std::vector<std::string> Workspace::getMethodCompletions(const std::string& name
 		{"\\score", {"animation", "beatsin", "beattype", "colors", "correct", "finish", "hide", "movex", "movey",
 					 "numbars", "play", "recenter", "reset", "seqres", "seqstep", "show", "stop", "stopnow", "update",
 					 "volume", "view"}},
-		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete"}},
+		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "type"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},
 		{"\\python", {"send"}},
 		{"\\clicktrack", {"pan", "tune", "volume"}},
@@ -750,7 +750,9 @@ void Workspace::connectLineToBar(int pane, int line, int instNdx, int bar)
 void Workspace::fillGrids()
 {
 	// as App::draw() fills them, which paints them in between, with the views of the score
+	// after what App::update() does for them every frame: the terminals, and the text of \editor.type
 	updateTerminals();
+	updateTyping();
 	for (auto& editor : editors) {
 		editor.second.drawText();
 		editor.second.drawPaneSeparator();

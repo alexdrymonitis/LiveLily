@@ -748,8 +748,9 @@ std::vector<std::string> Session::tokenizeLine(const std::string& input)
 				}
 			}
 		}
-		else if (input.at(i) == '{' || input.at(i) == '}') {
-			if (!token.empty() && !isString) {
+		// a curly bracket is a token of its own, unless it is in a string, where it is part of the string (e.g. \print "a { b }")
+		else if ((input.at(i) == '{' || input.at(i) == '}') && !isString) {
+			if (!token.empty()) {
 				tokens.push_back(token);
 				token.clear();
 			}
@@ -2567,6 +2568,29 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 			return genError("\\editor." + editorCommands[0] + " takes one argument, \"on\" or \"off\"");
 		}
 		frontend->setEditorOption(whichPane, editorCommands[0], editorCommands[1]);
+	}
+	// text typed in the pane the command is executed in, at the cursor, at once (e.g. \editor.type "hello world!", without the quotes)
+	// once no modifier key is held in the pane, as the line is executed with Ctrl+Return or Shift+Return (see Workspace::typeInPane())
+	else if (editorCommands[0].compare("type") == 0) {
+		if (editorCommands.size() < 2) {
+			return genError("\\editor.type takes the text to type, e.g. \\editor.type \"hello world!\"");
+		}
+		std::string text;
+		for (size_t i = 1; i < editorCommands.size(); i++) text += (i > 1 ? " " : "") + editorCommands[i];
+		if (isQuoted(text)) text = text.substr(1, text.size() - 2);
+		// \n is a new line and \t a horizontal tab (e.g. in a string received with OSC)
+		// and any other backslash stays (e.g. \bar, typed as LiveLily code)
+		std::string typed;
+		for (size_t i = 0; i < text.size(); i++) {
+			if (text[i] == '\\' && i + 1 < text.size() && (text[i+1] == 'n' || text[i+1] == 't')) {
+				typed += (text[i+1] == 'n' ? '\n' : '\t');
+				i++;
+			}
+			else typed += text[i];
+		}
+		text = typed;
+		if (text.empty()) return genError("\\editor.type has no text to type");
+		frontend->typeInEditor(whichPane, text);
 	}
 	else {
 		return genError(editorCommands[0] + ": unknown editor command");

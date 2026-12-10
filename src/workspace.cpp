@@ -549,6 +549,45 @@ void Workspace::mouseWheel(float x, float y, int lines)
 }
 
 //--------------------------------------------------------------
+void Workspace::typeInPane(int pane, const std::string& text)
+{
+	std::lock_guard<std::mutex> lock(pendingTypingMutex);
+	pendingTyping.push_back({pane, text});
+}
+
+//--------------------------------------------------------------
+void Workspace::updateTyping()
+{
+	std::vector<std::pair<int, std::string>> waiting;
+	{
+		std::lock_guard<std::mutex> lock(pendingTypingMutex);
+		if (pendingTyping.empty()) return;
+		waiting.swap(pendingTyping);
+	}
+	// the text of a pane is typed once no modifier key is held in it, and waits otherwise, after the text that waits before it
+	// (a pane that has been closed meanwhile drops its text)
+	std::vector<std::pair<int, std::string>> stillWaiting;
+	std::set<int> panesWaiting;
+	for (auto& item : waiting) {
+		auto editorIt = editors.find(item.first);
+		if (editorIt == editors.end()) continue;
+		Editor& editor = editorIt->second;
+		bool held = editor.isCtrlPressed() || editor.isShiftPressed() || editor.isAltPressed();
+		if (held || panesWaiting.count(item.first)) {
+			stillWaiting.push_back(item);
+			panesWaiting.insert(item.first);
+			continue;
+		}
+		editor.typeText(item.second);
+	}
+	if (stillWaiting.empty()) return;
+	// what came while this frame typed goes after what still waits
+	std::lock_guard<std::mutex> lock(pendingTypingMutex);
+	stillWaiting.insert(stillWaiting.end(), pendingTyping.begin(), pendingTyping.end());
+	pendingTyping.swap(stillWaiting);
+}
+
+//--------------------------------------------------------------
 void Workspace::updateTerminals()
 {
 	std::vector<int> ended;

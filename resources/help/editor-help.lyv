@@ -75,6 +75,15 @@ and to turn it back on (the default):
 
 \editor.autocomplete on
 
+To type text in the pane, at the cursor, at once, call:
+
+\editor.type "hello world!"
+
+which types hello world! without the quotes, as one step
+of undo. The text is typed once no modifier key (Ctrl,
+Shift, or Alt) is held, so the keys that execute the line
+(e.g. Ctrl+Return) are released first.
+
 Press Tab to select a suggestion and Return to insert it.
 Turning it off also clears any suggestions shown.
 In Python panes, the suggestions include Python's keywords

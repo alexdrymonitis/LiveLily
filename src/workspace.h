@@ -138,6 +138,12 @@ class Workspace
 		bool openTerminal(bool sideBySide, std::string& error);
 		// gives every terminal what its shell has written, and closes the panes whose shells have ended (e.g. with exit), in every frame
 		void updateTerminals();
+		// text to type in a pane (\editor.type), which is typed once no modifier key is held in the pane (Ctrl, Shift, or Alt)
+		// as the line that types it is executed with Ctrl+Return or Shift+Return, and a held key would change what the text does
+		// it can come from the sequencer thread (a function bound to the beat), so it waits in a queue, and is typed on the main
+		// thread, in every frame (updateTyping(), from App::update())
+		void typeInPane(int pane, const std::string& text);
+		void updateTyping();
 
 		// makes the panes shorter so that the shell area below them gets the number of lines it wants
 		// as long as every row of panes keeps two lines, one for its text and one for the line with its file name
@@ -280,6 +286,9 @@ class Workspace
 		// the thread that made the workspace, the main thread of the front end
 		std::thread::id mainThreadId = std::this_thread::get_id();
 		std::mutex pendingTracebacksMutex;
+		// the text that waits to be typed, by the pane it is typed in, in the order it came (see typeInPane())
+		std::vector<std::pair<int, std::string>> pendingTyping;
+		std::mutex pendingTypingMutex;
 		std::vector<PendingTraceback> pendingTracebacks;
 		// what the engine asks of the panes (see FrontendHost in frontend.h), which every front end passes on
 		void setPaneLanguage(int pane, int language);

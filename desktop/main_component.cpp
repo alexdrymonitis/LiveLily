@@ -76,8 +76,9 @@ void MainComponent::testFrameCallback()
 		}
 		testDoneFrame = testFrame;
 	}
-	// the terminal panes get what their shells wrote, as in every frame of the app (see App::update())
+	// the terminal panes get what their shells wrote, and the text of \editor.type is typed, as in every frame of the app (see App::update())
 	app.workspace.updateTerminals();
+	app.workspace.updateTyping();
 	// the frame, drawn offscreen (LiveLily lays the views out as it draws them)
 	juce::Image frame = createComponentSnapshot(getLocalBounds(), true, 1.0f);
 	if (app.exiting) {
