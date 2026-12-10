@@ -1,0 +1,27 @@
+\if runs lines only if two values are equal.
+It takes the two values in curly brackets, and the lines
+to run in curly brackets after them:
+
+\if {\editor.mode insert} { \editor.type "hello" }
+
+The values are evaluated first, so a command gives its
+value (here \editor.mode gives the mode of the pane), and
+then compared: as numbers if both are numbers (so 3 and
+3.0 are equal), and otherwise as they are written, without
+quotes. If they are equal, the lines run.
+
+The lines can be written in many lines, as the body of a
+function, and can include other definitions (e.g. a bar),
+or another \if:
+
+\if {\editor.mode normal} {
+    \print in normal mode
+    \if {$# 2} {
+        \print with two arguments
+    }
+}
+
+Executing any line of it with Ctrl+Return runs all of it.
+Inside a function, its values can be arguments of the
+function (e.g. \if {$1 on} { ... }), or $#, the number of
+its arguments.

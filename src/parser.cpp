@@ -405,6 +405,8 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 				firstInstForBarsSet = false;
 			}
 			if (storingList) storingList = false;
+			collectingIf = false;
+			ifLines.clear();
 			redefiningIndex = -1;
 			noErrors = false;
 			result = error;
@@ -472,6 +474,11 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 	}
 	if (storingList) storingList = false;
 	if (traversingList) traversingList = false;
+	// an \if left open at the end of the lines (or after an error) doesn't collect the lines that come after them
+	if (collectingIf) {
+		collectingIf = false;
+		ifLines.clear();
+	}
 	if (noErrors && parsingBars) {
 		// check if all instruments are done parsing all their bars
 		bool parsingBarsDone = true;
@@ -646,6 +653,22 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 		if (!beforeClosing.empty()) traverseLines.push_back(std::make_pair(lineNum, beforeClosing));
 		traversingList = false;
 		CmdOutput cmdOutput = traverseList(numLines);
+		return std::make_pair(cmdOutput.errorCode, cmdOutput.errorStr);
+	}
+	// the lines of \if in many lines are collected until its closing curly bracket, and then run if its condition holds (see cmdIf())
+	if (collectingIf) {
+		ifDepth += curlyBracketBalance(str);
+		if (ifDepth > 0) {
+			ifLines.push_back(std::make_pair(lineNum, str));
+			return std::make_pair(0, "");
+		}
+		// the line that closes it, which might have code before its closing bracket
+		size_t closing = str.rfind('}');
+		std::string beforeClosing = (closing == std::string::npos ? str : str.substr(0, closing));
+		while (!beforeClosing.empty() && isspace(beforeClosing.back())) beforeClosing.pop_back();
+		if (!beforeClosing.empty()) ifLines.push_back(std::make_pair(lineNum, beforeClosing));
+		collectingIf = false;
+		CmdOutput cmdOutput = runIfLines(numLines);
 		return std::make_pair(cmdOutput.errorCode, cmdOutput.errorStr);
 	}
 	// if we're left with a closing bracket only, which closes a definition without an error, so an error it had from an earlier
@@ -1383,6 +1406,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\bar", {&Session::cmdBar, {ArgsMode::raw}}},
 		{"\\bars", {&Session::cmdBars, {ArgsMode::raw}}},
 		{"\\loop", {&Session::cmdLoop, {ArgsMode::raw}}},
+		{"\\if", {&Session::cmdIf, {ArgsMode::raw}}},
 		{"\\group", {&Session::cmdGroup, {ArgsMode::raw}}},
 		{"\\function", {&Session::cmdFunction, {ArgsMode::raw}}},
 		{"\\help", {&Session::cmdHelp, {ArgsMode::raw}}},
@@ -2182,6 +2206,84 @@ CmdOutput Session::cmdPrint(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	std::vector<std::string> v = {cmdInput.inputVec.begin()+1, cmdInput.inputVec.end()};
 	return genNote(genStrFromVec(v));
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdIf(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \if {a b} { lines }: the two values in the first curly brackets are evaluated (e.g. \editor.mode gives the mode of the pane)
+	// and compared, as numbers if both are numbers, and otherwise as they are written, without quotes, and if they are equal
+	// the lines in the second curly brackets run, which can be written in this line or in the lines below it (see collectingIf)
+	const std::string usage = "\\if takes two values to compare in curly brackets, and the lines to run if they are equal in curly brackets"
+		", e.g. \\if {\\editor.mode insert} { \\editor.type $1 }";
+	if (!cmdInput.isMainCmd) return genError("\\if must be at the start of a line");
+	std::vector<std::string> tokens(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
+	if (tokens.empty() || tokens[0] != "{") return genError(usage);
+	// the condition, up to its closing curly bracket (it can have curly brackets of its own, e.g. arguments of a function)
+	size_t condEnd = 0;
+	int depth = 0;
+	for (size_t i = 0; i < tokens.size(); i++) {
+		if (tokens[i] == "{") depth++;
+		else if (tokens[i] == "}" && --depth == 0) {
+			condEnd = i;
+			break;
+		}
+	}
+	if (condEnd == 0) return genError(usage);
+	std::vector<std::string> condition(tokens.begin() + 1, tokens.begin() + condEnd);
+	CmdOutput evaluated = evalArgs(condition, lineNum, numLines);
+	if (evaluated.errorCode == 3) return evaluated;
+	if (evaluated.outputVec.size() != 2) {
+		return genError("the condition of \\if is two values, which are compared, e.g. {\\editor.mode insert}, not " +
+				std::to_string(evaluated.outputVec.size()));
+	}
+	auto unquoted = [&](const std::string& s) { return isQuoted(s) ? s.substr(1, s.size() - 2) : s; };
+	std::string a = unquoted(evaluated.outputVec[0]), b = unquoted(evaluated.outputVec[1]);
+	bool numbers = (isNumber(a) || isFloat(a)) && (isNumber(b) || isFloat(b));
+	ifHolds = (numbers ? std::stod(a) == std::stod(b) : a == b);
+	// the lines, after the condition
+	std::vector<std::string> body(tokens.begin() + condEnd + 1, tokens.end());
+	if (body.empty() || body[0] != "{") return genError(usage);
+	std::string bodyStr = genStrFromVec({body.begin() + 1, body.end()});
+	ifLines.clear();
+	ifDepth = 1 + curlyBracketBalance(bodyStr);
+	if (ifDepth > 0) {
+		// the closing curly bracket is in a line below, so the lines are collected until then (see parseString())
+		while (!bodyStr.empty() && isspace(bodyStr.front())) bodyStr.erase(0, 1);
+		while (!bodyStr.empty() && isspace(bodyStr.back())) bodyStr.pop_back();
+		if (!bodyStr.empty()) ifLines.push_back(std::make_pair(lineNum, bodyStr));
+		collectingIf = true;
+		return CmdOutput();
+	}
+	// all in this line
+	size_t closing = bodyStr.rfind('}');
+	bodyStr = bodyStr.substr(0, closing);
+	while (!bodyStr.empty() && isspace(bodyStr.back())) bodyStr.pop_back();
+	if (!bodyStr.empty()) ifLines.push_back(std::make_pair(lineNum, bodyStr));
+	return runIfLines(numLines);
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::runIfLines(int numLines)
+{
+	// the lines are taken, as running them may start another \if, which collects lines of its own
+	std::vector<std::pair<int, std::string>> lines;
+	lines.swap(ifLines);
+	if (!ifHolds || lines.empty()) return CmdOutput();
+	// split into chunks as the editor does (definitions like bars, and single lines), and parse each chunk, as the body of a function
+	std::vector<std::string> texts;
+	for (const auto& line : lines) texts.push_back(line.second);
+	std::pair<int, std::string> p = std::make_pair(0, "");
+	for (const BracketChunk& chunk : CodeText::findBracketChunksInLines(texts)) {
+		if (chunk.errorLine > -1) return genError(chunk.errorStr + " in the lines of \\if");
+		std::vector<std::pair<int, std::string>> chunkLines;
+		for (int i = chunk.top; i <= chunk.bottom; i++) chunkLines.push_back(lines[i]);
+		p = parseLines(chunkLines, numLines, true);
+		if (p.first == 3) return genError(p.second);
+	}
+	// what the last line gives (e.g. the note of \print), which the line of \if shows when its lines are in the same line
+	if (p.first == 0) return CmdOutput();
+	return genOutputFuncs(p);
 }
 
 //--------------------------------------------------------------

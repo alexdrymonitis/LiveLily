@@ -164,8 +164,9 @@ class Session
 		// the methods of commands whose arguments differ from those of their command (see commandTable()), by the command with its method
 		// e.g. \score.seqstep takes no arguments, so inside a line a command after it is not its argument
 		const std::map<std::string, CommandSpec> commandMethodSpecs = {
-			{"\\score.seqstep", {ArgsMode::values, true}},
-			{"\\editor.mode", {ArgsMode::values, true}},
+			// they take nothing at all, so a value after them is not their argument either (e.g. \if {\editor.mode insert})
+			{"\\score.seqstep", {ArgsMode::values, true, true}},
+			{"\\editor.mode", {ArgsMode::values, true, true}},
 		};
 		NameKind nameKind(const std::string& name);
 
@@ -350,6 +351,7 @@ class Session
 		CmdOutput cmdMidiclock(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdInstorder(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdPrint(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdIf(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOsc(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOscserver(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdReturn(CmdInput& cmdInput, int lineNum, int numLines);
@@ -496,6 +498,14 @@ class Session
 		// the lines of \list.traverse, with their line numbers, and how many curly brackets are still open while they are collected
 		std::vector<std::pair<int, std::string>> traverseLines;
 		int traverseDepth = 0;
+		// \if {a b} { lines }: the lines run if a and b are equal (see cmdIf()), and lines in more lines of the editor are collected
+		// until their closing curly bracket (collectingIf), with how many curly brackets are still open, and whether they run
+		bool collectingIf{};
+		int ifDepth = 0;
+		bool ifHolds{};
+		std::vector<std::pair<int, std::string>> ifLines;
+		// runs the lines of an \if that holds, as the body of a function runs (in chunks, see isFunction())
+		CmdOutput runIfLines(int numLines);
 
 		// functions (\function): their indexes by their names (the Function objects are in SharedData)
 		std::map<std::string, int> functionIndexes;
