@@ -1,0 +1,6 @@
+\greater compares two numbers, and gives 1 if the first is
+greater than the second, and 0 otherwise:
+
+\print \greater {5 3}
+
+prints 1. See \help equal for the whole of it.

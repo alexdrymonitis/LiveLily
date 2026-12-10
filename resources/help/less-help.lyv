@@ -1,0 +1,6 @@
+\less compares two numbers, and gives 1 if the first is
+less than the second, and 0 otherwise:
+
+\print \less {5 3}
+
+prints 0. See \help equal for the whole of it.

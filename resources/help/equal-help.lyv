@@ -1,0 +1,31 @@
+\equal compares two values, and gives 1 if they are equal
+and 0 if they are not. It takes the two values in curly
+brackets:
+
+\print \equal {3 3.0}
+
+prints 1. Values that are both numbers are compared as
+numbers (so 3 and 3.0 are equal), and other values as they
+are written, without quotes ("a b" and "a b" are equal).
+
+\greater and \less compare numbers, and give 1 if the first
+is greater, or less, than the second:
+
+\print \greater {5 3} \less {5 3}
+
+prints 1 0. A value that is not a number is an error.
+
+The values are evaluated first, as any arguments are. A
+command that takes an argument takes the value after it,
+so it goes last:
+
+\equal {insert \editor.mode}
+
+(in \equal {\editor.mode insert}, insert is the argument of
+\editor.mode, which sets the mode).
+
+The result is the condition of \if, e.g.
+
+\if \greater {$# 2} \then { \print more than two arguments }
+
+See \help if.

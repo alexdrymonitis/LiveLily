@@ -1519,6 +1519,9 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\if", {&Session::cmdIf, {ArgsMode::raw}}},
 		{"\\elseif", {&Session::cmdIf, {ArgsMode::raw}}},
 		{"\\else", {&Session::cmdIf, {ArgsMode::raw}}},
+		{"\\equal", {&Session::cmdCompare, {ArgsMode::values}}},
+		{"\\greater", {&Session::cmdCompare, {ArgsMode::values}}},
+		{"\\less", {&Session::cmdCompare, {ArgsMode::values}}},
 		{"\\repeat", {&Session::cmdRepeat, {ArgsMode::raw}}},
 		{"\\break", {&Session::cmdBreak, {ArgsMode::values}}},
 		{"\\continue", {&Session::cmdContinue, {ArgsMode::values, true}}},
@@ -2401,6 +2404,35 @@ CmdOutput Session::cmdIf(CmdInput& cmdInput, int lineNum, int numLines)
 		return parseCommand(next, lineNum, numLines);
 	}
 	return output;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdCompare(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \equal {a b} gives 1 if a and b are equal, and 0 otherwise, as numbers if both are numbers (so 2 equals 2.0), and otherwise
+	// as they are written, without quotes; \greater {a b} gives 1 if a is greater than b, and \less {a b} if it is less, and they
+	// compare numbers only; the result is a value, e.g. the condition of \if (see cmdIf())
+	const std::string& command = cmdInput.inputVec[0];
+	// at the start of a line, the curly brackets are in the arguments
+	std::vector<std::string> args(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
+	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = std::vector<std::string>(args.begin() + 1, args.end() - 1);
+	// (a command inside them takes the value after it as its argument, so it goes last, e.g. \equal {insert \editor.mode})
+	if (args.size() != 2) {
+		return genError(command + " takes two values in curly brackets, e.g. " + command + " {\\x 3}, and a command that takes an argument "
+				"goes last, e.g. \\equal {insert \\editor.mode}");
+	}
+	auto unquoted = [&](const std::string& s) { return isQuoted(s) ? s.substr(1, s.size() - 2) : s; };
+	std::string a = unquoted(args[0]), b = unquoted(args[1]);
+	bool numbers = (isNumber(a) || isFloat(a)) && (isNumber(b) || isFloat(b));
+	bool result = false;
+	if (command == "\\equal") {
+		result = (numbers ? std::stod(a) == std::stod(b) : a == b);
+	}
+	else {
+		if (!numbers) return genError(command + " compares numbers, not " + a + " and " + b);
+		result = (command == "\\greater" ? std::stod(a) > std::stod(b) : std::stod(a) < std::stod(b));
+	}
+	return genOutput(result ? "1" : "0");
 }
 
 //--------------------------------------------------------------

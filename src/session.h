@@ -356,6 +356,8 @@ class Session
 		CmdOutput cmdInstorder(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdPrint(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdIf(CmdInput& cmdInput, int lineNum, int numLines);
+		// \\equal, \\greater, and \\less {a b}, which give 1 or 0
+		CmdOutput cmdCompare(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdRepeat(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdBreak(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdContinue(CmdInput& cmdInput, int lineNum, int numLines);
