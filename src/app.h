@@ -1,7 +1,7 @@
 #ifndef APP_H
 #define APP_H
 
-#include <deque>
+#include "limiter.h"
 #include "app_window.h"
 #include "canvas.h"
 #include "osc.h"
@@ -306,6 +306,8 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		// called by the audio stream (see audio.h) from the audio thread
 		void onAudioIn(const float* in, int numFrames, int numChannels) override;
 		void onAudioOut(float* out, int numFrames, int numChannels, int sampleRate) override;
+		// the limiter of all that plays, used only by the audio thread (see onAudioOut())
+		Limiter limiter;
 		// the overall volume the last buffer ended at, which the next one ramps from (see \score.volume), on the audio thread only
 		float lastVolume = 1.0f;
 

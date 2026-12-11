@@ -1090,6 +1090,8 @@ void App::onAudioOut(float* out, int numFrames, int numChannels, int sampleRate)
 	if (!exiting) session.sharedData.soundFonts.render(out, numFrames, numChannels);
 	// the click track is added to the output (see \clicktrack)
 	if (!exiting) session.sharedData.clickTrack.process(out, numFrames, numChannels, sampleRate);
+	// all of it goes through the limiter, so that summed it doesn't go over the full scale of the outputs (see limiter.h)
+	limiter.process(out, numFrames, numChannels, sampleRate);
 	// the overall volume of all of it (see \score.volume), ramping from the volume of the last buffer, so that changing it doesn't click
 	float volume = session.volume.load();
 	if (volume != 1.0f || lastVolume != 1.0f) {

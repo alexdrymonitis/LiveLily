@@ -412,7 +412,7 @@ class WGVerbEffect:
 
 // the stack of Pyo objects of an instrument (see \instname.stack), a Python object named after the instrument
 // its signal generators are mixed, and go through its filters and effects in their order, and the last one, summed to one channel
-// goes into the Mixer of all the stacks, under the name of the instrument, which plays through a limiter to the outputs of the audio
+// goes into the Mixer of all the stacks, under the name of the instrument, which plays to the outputs of the audio (limited by LiveLily)
 // (_livelily_outs_, which LiveLily sets): from both speakers at equal power, or from one of them (see \instname.pan)
 // the sequencer calls setFreq(), setAmp(), and play() (for rhythm staffs) on it, as on an object of \instname.sendto python
 // which it passes to the generators, and sets the attributes that follow the note (e.g. \instname.lowpass freq note/2)
@@ -436,27 +436,17 @@ def _livelily_play_(obj, out):
 		obj.play()
 
 _livelily_mixer_ = None
-_livelily_limiter_ = None
+_livelily_outputs_ = None
 
 def _livelily_the_mixer_():
-	# the Mixer of the stacks, which plays through a limiter, so that the stacks summed don't go over the full scale of the outputs
-	global _livelily_mixer_, _livelily_limiter_
+	# the Mixer of the stacks, which plays to the outputs, where LiveLily limits all that plays (pyo, the SoundFonts, and the
+	# click track) and sets its overall volume (see limiter.h and \score.volume)
+	global _livelily_mixer_, _livelily_outputs_
 	if _livelily_mixer_ is None:
 		outs = max(1, _livelily_outs_)
 		_livelily_mixer_ = Mixer(outs=outs, chnls=1, time=0.025)
 		# the outputs of a Mixer are lists of its streams, which a Sig makes objects of
-		channels = [Sig(_livelily_mixer_[i]) for i in range(outs)]
-		# the limiter is linked: its gain follows the loudest output, and turns all of them down together, so that a peak
-		# on one side doesn't move the sound to the other; it acts only above -3 dB (about 0.7, quieter sounds pass untouched)
-		# as its envelope follows the level rather than every sample, which keeps the peaks under about 0.88
-		# the outputs are delayed by its lookahead, so that it turns them down before a peak arrives
-		peak = Abs(channels[0])
-		for channel in channels[1:]:
-			peak = Max(peak, Abs(channel))
-		gain = Compress(peak, thresh=-3, ratio=100, risetime=0.001, falltime=0.1, lookahead=5, knee=0, outputAmp=True)
-		# (the overall volume, after it, is set by LiveLily's audio output, see \score.volume)
-		outputs = [(SDelay(channel, delay=0.005, maxdelay=0.01) * gain).out(chnl=i) for i, channel in enumerate(channels)]
-		_livelily_limiter_ = (channels, peak, gain, outputs)
+		_livelily_outputs_ = [Sig(_livelily_mixer_[i]).out(chnl=i) for i in range(outs)]
 	return _livelily_mixer_
 
 def _livelily_connected_(value, controls):

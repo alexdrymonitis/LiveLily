@@ -21,7 +21,8 @@ method, from 0 to 127 (see \help \insts):
 
 \inst1.level 70
 
-The SoundFonts are added to the output after the limiter of
-the stacks, so a gain that is too high distorts when many
-notes play together. If they distort, lower the gain, or
-\score.volume, the volume of all of LiveLily.
+All that LiveLily plays goes through a limiter, which turns
+it down when it would go over -1 dB, so a high gain doesn't
+distort, but it makes the loud passages as loud as the
+limiter lets them, and squashes them. If they sound
+squashed, lower the gain.

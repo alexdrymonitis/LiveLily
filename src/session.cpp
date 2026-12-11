@@ -2023,7 +2023,7 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 
 	else if (commands[0].compare("volume") == 0) {
 		// the overall volume of LiveLily, from 0 to 1, of all that its audio output plays (see App::onAudioOut())
-		// pyo (the instruments that play with it, after their limiter, and the objects of the Python panes), the SoundFonts, and the click track
+		// pyo (the instruments that play with it, and the objects of the Python panes), the SoundFonts, and the click track, after the limiter
 		if (commands.size() != 2) {
 			return genError("\"volume\" takes one argument, the volume of the instruments from 0 to 1");
 		}

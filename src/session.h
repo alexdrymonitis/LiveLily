@@ -704,7 +704,7 @@ class Session
 		AudioCallback* audioCallback = nullptr;
 		std::unique_ptr<AudioStream> audioStream = makeAudioStream();
 		// the overall volume of LiveLily, from 0 to 1 (see \score.volume), which the audio output applies to all it plays (see App::onAudioOut()):
-		// pyo (the stacks of the instruments after their limiter, and the objects of the Python panes), the SoundFonts, and the click track
+		// pyo (the stacks of the instruments, and the objects of the Python panes), the SoundFonts, and the click track, after the limiter
 		std::atomic<float> volume{1.0f};
 		bool soundStreamSet = false;
 		// \samplerate, \buffersize, \inchannels, \outchannels, and the devices of \setaudiodev, \setinaudiodev and \setoutaudiodev

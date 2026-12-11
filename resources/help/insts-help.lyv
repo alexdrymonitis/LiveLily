@@ -288,14 +288,16 @@ The number of channels of the output is set with
 \outchannels, before the audio starts (see its help).
 pan also sets where an instrument that plays a SoundFont
 plays, and the click track has its own pan (see
-\help \clicktrack). The mix goes through a limiter before the speakers, which
-turns it down only when it gets close to the full scale
-(above -3 dB), so that many stacks playing together don't
-distort. Quieter sounds pass through untouched.
-The overall volume, after the limiter, is set with
-\score.volume, from 0 to 1, which also sets the volume of
-the objects of the Python panes, the SoundFonts, and the
-click track:
+\help \clicktrack).
+All that LiveLily plays (the stacks, the objects of the
+Python panes, the SoundFonts, and the click track) goes
+through a limiter before the speakers, which turns it down
+only when it would go over -1 dB, so that many sounds
+playing together don't distort. Quieter sounds pass through
+untouched. The limiter looks 5 ms ahead, so that it turns
+the sound down before a peak arrives, which delays all of
+the audio by 5 ms. The overall volume, after the limiter,
+is set with \score.volume, from 0 to 1:
 
 \score.volume 0.8
 

@@ -183,8 +183,9 @@ octave (all).
 \score.volume sets the overall volume of everything
 LiveLily plays, from 0 (silent) to 1 (full, the default):
 the instruments that play with Pyo (see \instname.stack in
-\help \insts), after their limiter, the objects of the
-Python panes, the SoundFonts, and the click track:
+\help \insts), the objects of the Python panes, the
+SoundFonts, and the click track, after the limiter that
+all of them go through (see \help \insts):
 
 \score.volume 0.5
 
