@@ -38,7 +38,11 @@ and to go back to the longest note token (the default):
 \editor.alignment long
 
 These apply at once if alignment is on, otherwise the next
-time it is turned on.
+time it is turned on. Alignment can also be turned on with
+one of them at once:
+
+\editor.alignment on short
+
 Turning alignment on aligns all the bar definitions of
 the pane, and while it is on, every edit of a melodic
 line (typing or deleting a character, pasting, or

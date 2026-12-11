@@ -3197,8 +3197,16 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 	// which applies at once if alignment is on, and the next time it is turned on otherwise
 	if (editorCommands[0].compare("alignment") == 0) {
 		const std::vector<std::string> arguments = {"on", "off", "short", "long"};
+		const std::string usage = "\\editor.alignment takes one argument, \"on\", \"off\", \"short\", or \"long\", or \"on\" with \"short\" or \"long\"";
+		// on with short or long turns alignment on with that width (which is set first, so that the first alignment has it)
+		if (editorCommands.size() == 3) {
+			if (editorCommands[1] != "on" || (editorCommands[2] != "short" && editorCommands[2] != "long")) return genError(usage);
+			frontend->setEditorOption(whichPane, "alignment", editorCommands[2]);
+			frontend->setEditorOption(whichPane, "alignment", "on");
+			return CmdOutput();
+		}
 		if (editorCommands.size() != 2 || std::find(arguments.begin(), arguments.end(), editorCommands[1]) == arguments.end()) {
-			return genError("\\editor.alignment takes one argument, \"on\", \"off\", \"short\", or \"long\"");
+			return genError(usage);
 		}
 		frontend->setEditorOption(whichPane, "alignment", editorCommands[1]);
 	}
