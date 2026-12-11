@@ -308,16 +308,17 @@ default (see \help \sndfont):
 \sndfont.gain 1
 
 The level method sets the level of one instrument, from 0
-to 127, 100 by default, to balance a loud SoundFont against
-a quiet one (it is MIDI controller 7, the volume of the
-channel, so it also works with an instrument that plays to
-a MIDI port):
+to 127, 100 by default, to balance it against the others:
 
 \inst1.level 70
 
+It sets the level of its SoundFont and of its stack, and an
+instrument that plays to a MIDI port gets it as MIDI
+controller 7, the volume of the channel. At 100 nothing
+changes, 50 is 12 dB quieter, and 127 is 4 dB louder.
 Run alone, \inst1.level gives the level. A level set before
-the instrument loads a SoundFont applies to the one it
-loads, and it stays if the instrument loads another one.
+the instrument loads a SoundFont or gets a stack applies to
+them, and it stays if it loads another SoundFont.
 
 Tone generators, and their attributes:
 

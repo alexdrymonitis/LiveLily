@@ -405,6 +405,8 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 	}
 	// where it plays, if it was set before the stack was made (see \instname.pan)
 	if (inst.pan != 0) sharedData.pyo.eval("_livelily_stack_pan_('" + instName + "', " + std::to_string(inst.pan) + ")");
+	// and its level, if it was set before (see \instname.level)
+	if (inst.level >= 0) sharedData.pyo.eval("_livelily_stack_level_('" + instName + "', " + std::to_string(inst.level) + ")");
 	// the sequencer sends the notes of the instrument to its stack, as with \instname.sendto python
 	inst.setSendToPython(true);
 	return genNote(summary);

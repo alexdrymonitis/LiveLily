@@ -470,13 +470,21 @@ class _LiveLilyStack:
 		self.output = None
 		self.mono = None
 		self.pan = 0
+		# the gain of its level (see setLevel())
+		self.level = 1.0
 
 	def setPan(self, pan):
 		self.pan = pan
 		self.applyPan()
 
+	def setLevel(self, level):
+		# its level, from 0 to 127, as MIDI controller 7 sets the level of a SoundFont (see \instname.level), with the same curve
+		# 100 leaves it as it is, 50 is 12 dB lower, and 127 4 dB higher
+		self.level = (max(0, min(127, level)) / 100.0) ** 2
+		self.applyPan()
+
 	def applyPan(self):
-		# where it plays, as the levels of this input of the Mixer: 0 for center, the first two outputs at equal power
+		# where it plays, and its level (see setLevel()), as the levels of this input of the Mixer: 0 for center, the first two outputs at equal power
 		# (the only one of a mono output), or an output, from 1, which plays from center if the Mixer doesn't have it
 		if self.mono is None:
 			return
@@ -489,7 +497,7 @@ class _LiveLilyStack:
 				level = 1
 			else:
 				level = 0.707 if out < 2 else 0
-			mixer.setAmp(self.name, out, level)
+			mixer.setAmp(self.name, out, level * self.level)
 
 	def stage(self, name):
 		for stage in self.stages:
@@ -625,6 +633,13 @@ def _livelily_stack_set_(name, stage, attr, value):
 def _livelily_stack_pan_(name, pan):
 	try:
 		_livelily_stack_(name).setPan(pan)
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_stack_level_(name, level):
+	try:
+		_livelily_stack_(name).setLevel(level)
 		return ""
 	except Exception as e:
 		return "error: " + str(e)

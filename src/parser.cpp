@@ -7031,18 +7031,30 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("\"level\" takes one argument, a number from 0 to 127"));
 					}
 					inst.level = stoi(commands[2]);
+					// to all that it plays with: its SoundFont, its MIDI port, and its stack of pyo
+					bool applied = false;
 					if (inst.getSoundFontChannel() >= 0) {
 						sharedData.soundFonts.setLevel(inst.getSoundFontChannel(), inst.level);
+						applied = true;
 					}
 					else if (inst.isMidi() && inst.getMidiPort() >= 0 && midi->isOpen(inst.getMidiPort())) {
 						// on the channels of its voices, as the sequencer sends its notes (see Sequencer::midiVoiceChannel())
 						for (int voice = 0; voice < std::max(1, inst.numMidiVoices); voice++) {
 							midi->controlChange(inst.getMidiPort(), ((inst.getMidiChan() - 1 + voice) % 16) + 1, 7, inst.level);
 						}
+						applied = true;
 					}
-					else {
-						return std::make_pair(instrumentExists, genWarning("\\" + inst.getName() + " has no SoundFont or MIDI port yet, "
-								"the level applies to the SoundFont it loads"));
+#ifdef USEPYO
+					// (with the same curve as a SoundFont, see setLevel() of the stack in pyo_classes.cpp)
+					if (!inst.pyoStack.empty()) {
+						std::string answer = sharedData.pyo.eval("_livelily_stack_level_('" + inst.getName() + "', " + std::to_string(inst.level) + ")");
+						if (startsWith(answer, "error: ")) return std::make_pair(instrumentExists, genError("level: " + answer.substr(7)));
+						applied = true;
+					}
+#endif
+					if (!applied) {
+						return std::make_pair(instrumentExists, genWarning("\\" + inst.getName() + " has no SoundFont, MIDI port, or stack yet, "
+								"the level applies to what it plays with"));
 					}
 				}
 				else if (commands[1].compare("pan") == 0) {
