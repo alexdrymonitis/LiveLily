@@ -1699,7 +1699,7 @@ void Notes::storeSlurCoords(int bar)
 					for (int j = (int)allNotes[prevBar].size() - 1; j >= 0; j--) {
 						dirAccum += stemDirections[prevBar][j];
 					}
-					slurLinks[bar][i].first++;
+					// (the links of the slur to the bars before are counted below, once slurLinks has this bar)
 				}
 				else {
 					for (int j = (int)slurIndexes[prevBar].size() - 1; j >= 0; j--) {
