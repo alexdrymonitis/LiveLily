@@ -609,6 +609,15 @@ class Session
 		std::string lastLoopCommand;
 		// the name of the bars of \bars, and the counter of its passes, one for every bar
 		std::string multiBarsName;
+		// a \bars that is defined again (see cmdBars()): the number of its bars, which it must keep, so that they keep their indexes
+		// one after the other (which the score needs, e.g. for slurs from one to the next), 0 if none is, and its text as it was
+		// which is parsed again if its new definition has an error, so that it stays as it was (see parseLines())
+		int redefiningBarsCount = 0;
+		std::string redefiningBarsOldText;
+		// the text every \bars was defined with, by its name (without the backslash)
+		std::map<std::string, std::string> barsTexts;
+		// the number of bars of a \bars by its name, if its loop is still the loop of its bars, or 0
+		int barsSetCount(const std::string& name);
 		int barsIterCounter{};
 		// whether all the instruments of \bars have the same number of bars, and that number
 		bool numBarsToParseSet{};

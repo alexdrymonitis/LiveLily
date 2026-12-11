@@ -412,7 +412,17 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 			if (parsingBar) {
 				// must clear bars from all passed instruments
 				// and entries in barsIndexes and loopsIndexes std::maps
-				if (parsingBars) {
+				if (parsingBars && redefiningBarsCount > 0) {
+					// a \bars that is defined again isn't deleted, but defined as it was, from its text (see below)
+					if (!restoringBar) restoreText = redefiningBarsOldText;
+					barsIterCounter = 0;
+					numBarsToParse = 0;
+					numBarsToParseSet = false;
+					barsCmdNumBars = 0;
+					parsingBars = false;
+					firstInstForBarsSet = false;
+				}
+				else if (parsingBars) {
 					for (int i = 0; i < barsIterCounter; i++) {
 						// when an error occurs not in the first bar of all the bars in the \bars command
 						// only in the first iteration of deleting the last bar we must leave the passed
@@ -448,9 +458,16 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 				parsingLoop = false;
 			}
 			if (parsingBars) {
+				// an error before the bar of this pass is made (e.g. a bar more than a \bars defined again has, see cmdBars())
+				if (redefiningBarsCount > 0 && !restoringBar && restoreText.empty()) restoreText = redefiningBarsOldText;
+				barsIterCounter = 0;
+				numBarsToParse = 0;
+				numBarsToParseSet = false;
+				barsCmdNumBars = 0;
 				parsingBars = false;
 				firstInstForBarsSet = false;
 			}
+			redefiningBarsCount = 0;
 			if (storingList) storingList = false;
 			collectingIf = false;
 			ifLines.clear();
@@ -462,7 +479,7 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 		}
 		if (!noErrors) break;
 	}
-	// a bar defined again with an error is defined from its text as it was, at its index, so it stays as it was
+	// a bar (or \bars) defined again with an error is defined from its text as it was, at its index, so it stays as it was
 	// without messages at the lines of the editor (which it doesn't come from) and without connecting them to it (see restoringBar)
 	if (!restoreText.empty()) {
 		std::vector<std::pair<int, std::string>> oldLines;
@@ -545,6 +562,25 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 		if (!parsingBarsDone) {
 			return parseLines(lines, numLines, stopOnError, true);
 		}
+		else if (redefiningBarsCount > 0 && barsIterCounter != redefiningBarsCount) {
+			// a \bars defined again with fewer bars than it has, which is defined as it was (see cmdBars())
+			std::string error = "\\bars " + multiBarsName + " has " + std::to_string(redefiningBarsCount) + " bars, and can be defined again only with " +
+				std::to_string(redefiningBarsCount);
+			setEditorTraceback(3, error, index);
+			barsIterCounter = 0;
+			parsingBars = false;
+			firstInstForBarsSet = false;
+			redefiningIndex = -1;
+			redefiningBarsCount = 0;
+			if (!restoringBar) {
+				std::vector<std::pair<int, std::string>> oldLines;
+				for (std::string line : tokenizeString(redefiningBarsOldText, "\n")) oldLines.push_back(std::make_pair((int)oldLines.size(), line));
+				restoringBar = true;
+				parseLines(oldLines, (int)oldLines.size(), false);
+				restoringBar = false;
+			}
+			return std::make_pair(3, error);
+		}
 		else {
 			int barIndex = sharedData.barsIndexes["\\"+multiBarsName+"-1"];
 			frontend->setNotePositions(barIndex, barsIterCounter);
@@ -565,7 +601,19 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 			multiBarsLoop += ("\\" + multiBarsName + "-" + std::to_string(barsIterCounter) + "}");
 			// the loop is sent to the parts as it is parsed (see parseBarLoop()), so it isn't sent again here
 			// (where the parts would get it twice, and say that it already exists)
+			// a \bars defined again defines its loop again too, which keeps its index (see cmdLoop())
 			parseCommand(genCmdInput(multiBarsLoop), index, 1);
+			redefiningIndex = -1;
+			redefiningBarsCount = 0;
+			// the text it is defined with, to define it as it was if it is defined again with an error, without a call after its closing
+			// curly bracket (see below)
+			std::string text;
+			for (const std::pair<int, std::string>& line : lines) {
+				std::string str = line.second;
+				if (&line == &lines.back() && startsWith(str, "}")) str = "}";
+				text += (text.empty() ? "" : "\n") + str;
+			}
+			barsTexts[multiBarsName] = text;
 			barsIterCounter = 0;
 			// lastly, check if we're calling the loop to be played, in case the sequencer is already running
 			int lineNdx = lines.back().first;
@@ -3237,7 +3285,8 @@ CmdOutput Session::cmdBar(CmdInput& cmdInput, int lineNum, int numLines)
 	if (barExists != sharedData.barsIndexes.end()) {
 		// a bar can be defined again, unless it is in the loop the sequencer plays, or it is one of the bars of \bars
 		// (which are defined together, one after the other), and it keeps its index, so the loops that include it get its new notes
-		if (parsingBars) {
+		// (the bars of a \bars that is defined again are, see cmdBars())
+		if (parsingBars && redefiningBarsCount == 0) {
 			barError = true;
 			return genError((std::string)"bar " + barName.substr(1) + (std::string)" already exists");
 		}
@@ -3246,8 +3295,8 @@ CmdOutput Session::cmdBar(CmdInput& cmdInput, int lineNum, int numLines)
 			return genError("can't update bar while it's playing");
 		}
 		redefiningIndex = barExists->second;
-		// what the bar was, unless it is being restored to it (see parseLines())
-		if (!restoringBar) {
+		// what the bar was, unless it is being restored to it (see parseLines()), or it is a bar of \bars, which is restored as a whole
+		if (!restoringBar && !parsingBars) {
 			redefiningOldText = sharedData.barLines[barName];
 			int b = barExists->second;
 			redefiningOldTiming = {sharedData.numerator[b], sharedData.denominator[b], sharedData.numBeats[b], sharedData.tempoMs[b],
@@ -3366,11 +3415,34 @@ CmdOutput Session::cmdBars(CmdInput& cmdInput, int lineNum, int numLines)
 	// have the backslash in the beginning when we call the \bar command
 	multiBarsName = p.second.substr(1);
 	auto barsExist = sharedData.loopsIndexes.find("\\" + multiBarsName);
-	if (barsExist != sharedData.loopsIndexes.end()) {
-		// the lines of the bars are not parsed, as with the other errors of \bars
+	if (barsIterCounter == 0) {
+		redefiningBarsCount = 0;
+		if (barsExist != sharedData.loopsIndexes.end()) {
+			// \bars can be defined again, as \bar, unless any of it plays, with as many bars as it has, which keep their indexes
+			// so that the loops that include them get their new notes (the lines of the bars are not parsed after an error)
+			int count = barsSetCount(multiBarsName);
+			if (count == 0) {
+				barError = true;
+				parsingBars = false;
+				return genError("loop " + multiBarsName + " already exists, and is not a set of \\bars");
+			}
+			bool playing = inPlayingLoop(barsExist->second);
+			for (int i = 1; i <= count && !playing; i++) playing = inPlayingLoop(sharedData.barsIndexes["\\" + multiBarsName + "-" + std::to_string(i)]);
+			if (playing) {
+				barError = true;
+				parsingBars = false;
+				return genError("can't update bars while they're playing");
+			}
+			redefiningBarsCount = count;
+			// what they were, unless they are being restored to it (see parseLines())
+			if (!restoringBar) redefiningBarsOldText = barsTexts[multiBarsName];
+		}
+	}
+	else if (redefiningBarsCount > 0 && barsIterCounter >= redefiningBarsCount) {
+		// a bar more than it had, which would get an index after the bars defined since, away from the others
 		barError = true;
-		parsingBars = false;
-		return genError((std::string)"bars " + multiBarsName + (std::string)" already exist");
+		return genError("\\bars " + multiBarsName + " has " + std::to_string(redefiningBarsCount) + " bars, and can be defined again only with " +
+				std::to_string(redefiningBarsCount));
 	}
 	barsIterCounter++;
 	numBarsToParse = 0;

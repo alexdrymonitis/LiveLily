@@ -1164,7 +1164,8 @@ int Session::storeNewBar(std::string barName)
 	}
 	// a bar that is defined again from its old text, after an error in its new definition (see parseLines())
 	// gets the meter and tempo it had, as its text doesn't have them if it took them from the bar before it
-	if (restoringBar && redefining) {
+	// (not a bar of \bars, which is restored from the text of all of its bars, see cmdBars())
+	if (restoringBar && redefining && !parsingBars) {
 		const BarTiming& t = redefiningOldTiming;
 		sharedData.numerator[barIndex] = t.numerator;
 		sharedData.denominator[barIndex] = t.denominator;
@@ -1203,6 +1204,22 @@ void Session::storeNewLoop(std::string loopName)
 	sharedData.tempLoopIndex = loopIndex;
 	partsReceivedOKCounters[loopIndex] = 0;
 	if (!redefining) keywords.push_back(loopName);
+}
+
+//--------------------------------------------------------------
+int Session::barsSetCount(const std::string& name)
+{
+	// a \bars has its text (see barsTexts), and its loop has its bars, name-1, name-2, etc., in order (unless \loop defined it again)
+	if (barsTexts.find(name) == barsTexts.end()) return 0;
+	auto loop = sharedData.loopsIndexes.find("\\" + name);
+	if (loop == sharedData.loopsIndexes.end()) return 0;
+	auto data = sharedData.loopData.find(loop->second);
+	if (data == sharedData.loopData.end() || data->second.empty()) return 0;
+	for (size_t i = 0; i < data->second.size(); i++) {
+		auto bar = sharedData.barsIndexes.find("\\" + name + "-" + std::to_string(i + 1));
+		if (bar == sharedData.barsIndexes.end() || bar->second != data->second[i]) return 0;
+	}
+	return (int)data->second.size();
 }
 
 //--------------------------------------------------------------

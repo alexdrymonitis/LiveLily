@@ -36,3 +36,10 @@ of the same set, also from another instrument:
     \inst2 c2 g | \name-1 | \name-1.\inst1
 
 The same naming rules as with \bar apply.
+
+\bars can be defined again with the same name, as \bar
+can, with as many bars as it has: its bars keep their
+places, so the loops that include them play their new
+notes. It can't while any of its bars plays, and a
+definition with an error, or with another number of bars,
+leaves it as it was.
