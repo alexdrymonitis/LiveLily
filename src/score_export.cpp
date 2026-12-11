@@ -251,6 +251,9 @@ std::string ScoreExporter::musicXML(const std::vector<int>& bars, const std::str
 			}
 			const std::vector<std::vector<int>>& notes = inst.scoreNotes[bar];
 			size_t textNdx = 0;
+			// a hairpin that is open at the end of the bar goes on into the next one, where the next dynamic or \! ends it
+			// (LiveLily ends it at the last note of the bar, see Instrument::openDynamicsRamp)
+			bool rampGoesOn = (inst.openDynamicsRamp.count(bar) && inst.openDynamicsRamp[bar].first >= 0);
 			// the alterations in effect in the measure, by the step and octave of a note, which an accidental changes until the end
 			// of the measure (as the key has none, a note without an accidental is natural)
 			std::map<std::pair<int, int>, double> alterationsInEffect;
@@ -264,7 +267,10 @@ std::string ScoreExporter::musicXML(const std::vector<int>& bars, const std::str
 							xmlEscape(inst.scoreTexts[bar][textNdx++]) + "</words>\n        </direction-type>\n      </direction>\n";
 					}
 				}
-				if (wedgeOpen && i < (int)inst.scoreDynamicsRampEnd[bar].size() && inst.scoreDynamicsRampEnd[bar][i] == i) {
+				bool rampEnds = (i < (int)inst.scoreDynamicsRampEnd[bar].size() && inst.scoreDynamicsRampEnd[bar][i] == i &&
+						!(rampGoesOn && i == (int)notes.size() - 1));
+				bool dynamicHere = (i < (int)inst.scoreDynamics[bar].size() && inst.scoreDynamics[bar][i] >= 0);
+				if (wedgeOpen && (rampEnds || dynamicHere)) {
 					xml += "      <direction>\n        <direction-type>\n          <wedge type=\"stop\"/>\n        </direction-type>\n      </direction>\n";
 					wedgeOpen = false;
 				}
@@ -397,6 +403,11 @@ std::string ScoreExporter::musicXML(const std::vector<int>& bars, const std::str
 					if (!notations.empty()) xml += "        <notations>\n" + notations + "        </notations>\n";
 					xml += "      </note>\n";
 				}
+			}
+			// a hairpin still open at the end of the last bar ends there
+			if (wedgeOpen && m + 1 == bars.size()) {
+				xml += "      <direction>\n        <direction-type>\n          <wedge type=\"stop\"/>\n        </direction-type>\n      </direction>\n";
+				wedgeOpen = false;
 			}
 			xml += "    </measure>\n";
 		}
