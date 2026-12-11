@@ -885,6 +885,8 @@ std::string MIDIFileLoader::pitchName(int pitch, int keySignature)
 std::string MIDIFileLoader::chordOrNote(const std::set<int>& pitches, int keySignature)
 {
 	if (pitches.empty()) return "r";
+	// a note of drums is its duration only, on a rhythm staff (see load())
+	if (writingDrums) return "";
 	if (pitches.size() == 1) return pitchName(*pitches.begin(), keySignature);
 	std::string chord = "<";
 	for (int p : pitches) {
@@ -1138,6 +1140,15 @@ std::vector<std::string> MIDIFileLoader::load(const std::string& filePath)
 	for (auto& group : pianoGroups) {
 		lines.push_back("\\group \\" + staves[group.first].name + " \\" + staves[group.second].name);
 	}
+	// the drums (channel 10) are rhythm staves, which play the note they have, if they have one (e.g. 42, a closed hi-hat)
+	// as a rhythm staff plays 59 otherwise (a staff of more drums plays them all as one)
+	for (const Staff& staff : staves) {
+		if (!staff.drums) continue;
+		lines.push_back("\\" + staff.name + " rhythm");
+		std::set<int> drumNotes;
+		for (const Note& n : staff.notes) drumNotes.insert(n.pitch);
+		if (drumNotes.size() == 1 && *drumNotes.begin() != 59) lines.push_back("\\" + staff.name + ".note " + std::to_string(*drumNotes.begin()));
+	}
 	lines.push_back("");
 	for (int b = 0; b < numBars; b++) {
 		const Bar& bar = bars[b];
@@ -1160,7 +1171,11 @@ std::vector<std::string> MIDIFileLoader::load(const std::string& filePath)
 		lines.push_back(tabStr + "\\tempo " + tempoUnit + " = " + std::to_string(std::max(1L, std::lround(bpm))));
 		for (size_t s = 0; s < staves.size(); s++) {
 			spanGrids = allSpanGrids[s];
-			lines.push_back(withoutRepeatedDurations(tabStr + "\\" + staves[s].name + " \\clef " + clefs[s][b] + writeBar(allEvents[s], b)));
+			// (a rhythm staff has its own clef)
+			writingDrums = staves[s].drums;
+			std::string clef = (writingDrums ? "" : " \\clef " + clefs[s][b]);
+			lines.push_back(withoutRepeatedDurations(tabStr + "\\" + staves[s].name + clef + writeBar(allEvents[s], b)));
+			writingDrums = false;
 		}
 		lines.push_back("}");
 		lines.push_back("");

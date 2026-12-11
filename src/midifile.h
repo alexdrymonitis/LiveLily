@@ -96,6 +96,8 @@ class MIDIFileLoader
 		// conversion of a staff to LiveLily
 		std::vector<Event> quantize(const Staff& staff);
 		std::string writeBar(const std::vector<Event>& events, int barNdx);
+		// whether the staff that writeBar() writes is of drums, a rhythm staff, whose notes are their durations only
+		bool writingDrums = false;
 		std::string pitchName(int pitch, int keySignature);
 		std::string chordOrNote(const std::set<int>& pitches, int keySignature);
 		// splits a duration in units into note values that can be written, e.g. 60 at the start of a beat is a quarter tied to a 16th
