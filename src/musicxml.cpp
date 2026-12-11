@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cctype>
 #include <algorithm>
+#include <set>
 #include <iterator>
 #include <utility>
 #include <cstdint>
@@ -361,7 +362,9 @@ std::string MusicXMLLoader::orderNoteMarks(const std::string& marks)
 	// a dynamic after the start of a hairpin ends the hairpin, so on the same note
 	// the stop of a hairpin (\!) comes first, then dynamics, then text, and the start of a hairpin (\< or \>) comes last
 	// e.g. a diminuendo and a mezzo forte on the same note are written as \mf\>, not \>\mf
+	// a slur stops before another one starts on the same note, and the slurs come before the other marks, e.g. c'4)(\p
 	std::string stops, dynamics, texts, starts;
+	bool slurStop = false, slurStart = false;
 	// a hairpin that starts and stops on the same note (the start comes before the stop) lasts no time, so it's dropped
 	// (a stop before a start on the same note ends one hairpin and starts another, which is fine)
 	int startsWithoutStop = 0;
@@ -397,12 +400,18 @@ std::string MusicXMLLoader::orderNoteMarks(const std::string& marks)
 			dynamics += marks.substr(i, end - i);
 			i = end;
 		}
+		else if (marks[i] == ')' || marks[i] == '(') {
+			// (the notes of a chord can each have the slur, which the chord has once)
+			if (marks[i] == ')') slurStop = true;
+			else slurStart = true;
+			i++;
+		}
 		else {
 			texts += marks[i];
 			i++;
 		}
 	}
-	return stops + dynamics + texts + starts;
+	return std::string(slurStop ? ")" : "") + std::string(slurStart ? "(" : "") + stops + dynamics + texts + starts;
 }
 
 //--------------------------------------------------------------
@@ -715,7 +724,7 @@ void MusicXMLLoader::convert(const std::string& xml)
 	int clefOffset = 0;
 	bool isGroupped = false;
 	bool clefFollows = false;
-	std::map<std::string, int> clefNdxs {{"G", 0}, {"F", 1}, {"C", 2}};
+	std::map<std::string, int> clefNdxs {{"G", 0}, {"F", 1}, {"C", 2}, {"percussion", 3}};
 	std::map<int, std::map<int, std::pair<bool, int>>> instClefs;
 	// we have read the instruments, we now read the rest of the score to store clef changes
 	file.clear();
@@ -917,6 +926,8 @@ void MusicXMLLoader::convert(const std::string& xml)
 	bool foundChordSym = false;
 	bool isChord = false;
 	bool isRest = false;
+	// the staves with unpitched notes (e.g. drums), which are rhythm staves in LiveLily, whose notes are durations only
+	std::set<int> rhythmStaves;
 	bool firstChordNote = false;
 	bool foundDynamic = false;
 	bool foundArticulation = false;
@@ -943,11 +954,11 @@ void MusicXMLLoader::convert(const std::string& xml)
 	int instNdxOffset = 0;
 	lineNum = 1;
 	int tupletNumerator = 3, tupletDenominator = 2;
-	int alter = 0;
 	int octave;
 	size_t tupletNdx;
-	std::map<std::string, std::string> articulations{{"marcato", "^"}, {"trill", "+"}, {"tenuto", "-"}, {"staccatissimo", "!"},
-		{"accent", ">"}, {"staccato", "."}, {"portando", "_"}};
+	// (MusicXML calls marcato strong-accent, and portato detached-legato)
+	std::map<std::string, std::string> articulations{{"marcato", "^"}, {"strong-accent", "^"}, {"trill", "+"}, {"tenuto", "-"},
+		{"staccatissimo", "!"}, {"accent", ">"}, {"staccato", "."}, {"portando", "_"}, {"detached-legato", "_"}};
 	std::string xmlDurs[7] = {"whole", "half", "quarter", "eighth", "16th", "32nd", "64th"};
 	// std::map with instrument index as key and another std::map as value
 	// value std::map has the bar number as key, and the Lilypond std::string as value
@@ -1340,32 +1351,26 @@ void MusicXMLLoader::convert(const std::string& xml)
 			}
 		}
 		else if (startsWith(lineWithoutSpaces, "<alter>")) {
-			alter = xmlInt(lineWithoutSpaces.substr(7), 0);
-			size_t alterInsertNdx;
-			switch (alter) {
-				case -1:
-					if (!isChord) {
-						notes[instNdx+instNdxOffset][barNum].second += "es";
-					}
-					else {
-						alterInsertNdx = findChordEnd(notes[instNdx+instNdxOffset][barNum].second);
-						notes[instNdx+instNdxOffset][barNum].second.insert(alterInsertNdx, "es");
-					}
-					break;
-				case 1:
-					if (!isChord) {
-						notes[instNdx+instNdxOffset][barNum].second += "is";
-					}
-					else {
-						alterInsertNdx = findChordEnd(notes[instNdx+instNdxOffset][barNum].second);
-						notes[instNdx+instNdxOffset][barNum].second.insert(alterInsertNdx, "is");
-					}
-					break;
-				default:
-					break;
+			// the alteration in semitones, which can be a quarter tone (e.g. 0.5, or -1.5), written with is and es for every semitone
+			// and ih or eh for a quarter tone, e.g. isih for 1.5, and eses for -2
+			std::string alterStr = lineWithoutSpaces.substr(7, lineWithoutSpaces.find('<', 7) - 7);
+			char* parsedEnd = nullptr;
+			double alterValue = std::strtod(alterStr.c_str(), &parsedEnd);
+			if (parsedEnd == alterStr.c_str() || !std::isfinite(alterValue)) alterValue = 0;
+			int quarterTones = (int)std::lround(alterValue * 2);
+			quarterTones = std::max(-4, std::min(4, quarterTones));
+			std::string accidental;
+			for (int semitone = 0; semitone < std::abs(quarterTones) / 2; semitone++) accidental += (quarterTones > 0 ? "is" : "es");
+			if (std::abs(quarterTones) % 2 == 1) accidental += (quarterTones > 0 ? "ih" : "eh");
+			if (!accidental.empty()) {
+				if (!isChord) {
+					notes[instNdx+instNdxOffset][barNum].second += accidental;
+				}
+				else {
+					size_t alterInsertNdx = findChordEnd(notes[instNdx+instNdxOffset][barNum].second);
+					notes[instNdx+instNdxOffset][barNum].second.insert(alterInsertNdx, accidental);
+				}
 			}
-			// reset alter for safety
-			alter = 0;
 		}
 		// time modification concerns tuplets
 		else if (startsWith(lineWithoutSpaces, "<time-modification>")) {
@@ -1421,6 +1426,28 @@ void MusicXMLLoader::convert(const std::string& xml)
 					}
 				}
 			}
+		}
+		// an unpitched note (e.g. of a drum), written as its duration only, on a rhythm staff (see rhythmStaves)
+		// a rhythm staff has no chords, so the notes of a chord after its first are left out
+		else if (startsWith(lineWithoutSpaces, "<unpitched")) {
+			if (foundChordSym) {
+				// the rest of the note is skipped, as a grace note is (its duration and marks are those of the first note)
+				foundChordSym = false;
+				noteIsChord = false;
+				skipCurrentNote = true;
+			}
+			else {
+				addTextOfCurrentNote();
+				if (tupletStops) {
+					notes[instNdx+instNdxOffset][barNum].second += " }";
+					tupletStops = false;
+					areWeInsideTuplet = false;
+				}
+				notes[instNdx+instNdxOffset][barNum].second += " ";
+				startNewNote();
+				isChord = false;
+			}
+			rhythmStaves.insert(instNdx + instNdxOffset);
 		}
 		else if (startsWith(lineWithoutSpaces, "<rest")) {
 			addTextOfCurrentNote();
@@ -1484,6 +1511,12 @@ void MusicXMLLoader::convert(const std::string& xml)
 			if (!isChord) {
 				notes[instNdx+instNdxOffset][barNum].second += ".";
 			}
+		}
+		// slurs, which are marks of the note, before its dynamics (see orderNoteMarks()), e.g. <slur type="start" number="1"/>
+		else if (isXmlElement(line, "slur")) {
+			std::string slurType = xmlAttribute(line, "type");
+			if (slurType == "start") addMark("(");
+			else if (slurType == "stop") addMark(")");
 		}
 		else if (startsWith(lineWithoutSpaces, "<tiedtype")) {
 			if (lineWithoutSpaces.find("start") != std::string::npos) {
@@ -1930,9 +1963,15 @@ void MusicXMLLoader::convert(const std::string& xml)
 		tempi[notesIt->first] = std::make_pair(tempiIt->second.first, tempiIt->second.second);
 	}
 	// now write the notes in LiveLily notation
+	// after the staves with unpitched notes are made rhythm staves (see rhythmStaves)
+	for (int staff : rhythmStaves) {
+		if (insts.find(staff) == insts.end()) continue;
+		createNewLine("\\" + insts[staff].second.second + " rhythm", 0);
+		cursorLineIndex++;
+	}
 	createNewLine("", 0);
 	cursorLineIndex++;
-	std::map<int, std::string> clefSymbols {{0, "treble"}, {1, "bass"}, {2, "alto"}};
+	std::map<int, std::string> clefSymbols {{0, "treble"}, {1, "bass"}, {2, "alto"}, {3, "percussion"}};
 	// all parts have the same number of bars, so we query the first one
 	// to determine how many bars we have to write
 	for (auto it = notes[0].begin(); it != notes[0].end(); ++it) {
@@ -1951,9 +1990,12 @@ void MusicXMLLoader::convert(const std::string& xml)
 		for (auto it2 = insts.begin(); it2 != insts.end(); ++it2) {
 			std::string instLine = tabStr + "\\" + it2->second.second.second;
 			// the clef in effect at this bar, and not the last clef of the staff in the whole score
-			instLine += " \\clef ";
-			// the clef chosen for this bar (to avoid ottavas), or the one in effect
-			instLine += clefSymbols[clefOfBar(it2->first, it->first)];
+			// (a rhythm staff has its own, see rhythmStaves)
+			if (rhythmStaves.find(it2->first) == rhythmStaves.end()) {
+				instLine += " \\clef ";
+				// the clef chosen for this bar (to avoid ottavas), or the one in effect
+				instLine += clefSymbols[clefOfBar(it2->first, it->first)];
+			}
 			instLine += notes[it2->first][it->first].second;
 			createNewLine(withoutRepeatedDurations(instLine), 0);
 			cursorLineIndex++;
