@@ -1295,6 +1295,7 @@ void Session::deleteLastBar()
 	// sharedData.barLines is a map<string, string> so we get the correct key
 	// from the sharedData.barsOrdered map using the bar index as the key
 	sharedData.barLines.erase(sharedData.barsOrdered[bar]);
+	sharedData.barsOrdered.erase(bar);
 	sharedData.tempLoopIndex = getLastLoopIndex();
 	if (!sequencer.isThreadRunning()) {
 		sharedData.loopIndex = sharedData.tempLoopIndex;
