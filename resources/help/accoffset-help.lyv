@@ -1,10 +1,11 @@
 \accoffset sets how far apart accidentals are drawn when
 notes of a chord with accidentals are close to each other
-on the staff. When two such notes are close, the second
-accidental is moved to the left, so the two don't
-overlap. \accoffset sets how much it is moved, as a
-multiple of the distance between two staff lines.
-The default is 1.2.
+on the staff. Such accidentals are drawn side by side, in
+columns to the left of the chord, which touch each other
+with the default, 1.2. A larger value puts what it is more
+than 1.2 as space between them, as a multiple of the
+distance between two staff lines (e.g. 1.5 is a third of
+that distance), and a smaller one makes them overlap.
 It takes one number as its argument:
 
 \accoffset 1.5

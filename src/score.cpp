@@ -3086,39 +3086,59 @@ void Notes::drawAccidentals(int bar, float xStartPnt, float yStartPnt, float yOf
 {
 	if (tacet[bar]) return;
 	float xCoefLocal = xCoef;
-	float prevX = FLT_MIN, prevY = FLT_MIN;
 	//if (scoreOrientation > 0) xCoefLocal = 1;
+	// the accidentals of a chord that are close to each other on the staff are drawn in columns to the left of the notes, as
+	// engravers do: from the top note down, each goes into the first column (from the notes) where no accidental is close to it
+	// and every column is as far from the one to its right as the widest accidental of that column, so that the accidentals
+	// touch each other (with the default \accoffset, 1.2, and a larger one puts what it is more as space between them)
+	struct Placed {
+		int symbol;
+		float y;
+		int column;
+	};
 	for (unsigned i = 0; i < allAccidentals[bar].size(); i++) {
+		float x = allNoteCoordsX[bar][i][allChordsBaseIndexes[bar][i]];
+		if (allNoteCoordsXOffset[bar][i] > 0) {
+			x -= allNoteCoordsXOffset[bar][i];
+		}
+		// the accidentals of the note or chord, and the naturals of notes that had an accidental in the bar before (see insertNaturalSigns())
+		std::vector<Placed> placed;
 		for (unsigned j = 0; j < allAccidentals[bar][i].size(); j++) {
-			float x = allNoteCoordsX[bar][i][allChordsBaseIndexes[bar][i]];
-			if (allNoteCoordsXOffset[bar][i] > 0) {
-				x -= allNoteCoordsXOffset[bar][i];
-			}
+			if (allNotes[bar][i][j] < 0) continue;
 			float y = allNoteHeadCoordsY[bar][i][j];
-			// escape lack of accidental, accidentals that are not repeated, and rests
-			if (isDrawnAccidental(allAccidentals[bar][i][j]) && allNotes[bar][i][j] > -1) {
-				if (abs(y-prevY) < staffDist * 3 && j > 0) {
-					if (prevX == (allNoteCoordsX[bar][i][allChordsBaseIndexes[bar][i]] - allNoteCoordsXOffset[bar][i])) {
-						x -= (staffDist * accidentalsOffsetCoef);
+			if (isDrawnAccidental(allAccidentals[bar][i][j])) placed.push_back({allAccidentals[bar][i][j], y, 0});
+			else if (naturalSignsNotWritten[bar][i][j]) placed.push_back({4, y, 0});
+			naturalSignsNotWritten[bar][i][j] = 0;
+		}
+		if (placed.empty()) continue;
+		std::sort(placed.begin(), placed.end(), [](const Placed& a, const Placed& b) { return a.y < b.y; });
+		int numColumns = 0;
+		for (size_t k = 0; k < placed.size(); k++) {
+			int column = 0;
+			while (true) {
+				bool free = true;
+				for (size_t m = 0; m < k; m++) {
+					if (placed[m].column == column && std::abs(placed[m].y - placed[k].y) < staffDist * 3) {
+						free = false;
+						break;
 					}
 				}
-				drawAccidental(allAccidentals[bar][i][j], (x*xCoefLocal)+xStartPnt-accidentalOffset(allAccidentals[bar][i][j]), y+yStartPnt+yOffset);
-				prevY = y;
-				prevX = x;
+				if (free) break;
+				column++;
 			}
-			if (naturalSignsNotWritten[bar][i][j]) {
-				if (abs(y-prevY) < staffDist * 3 && j > 0) {
-					if (prevX == (allNoteCoordsX[bar][i][allChordsBaseIndexes[bar][i]] - allNoteCoordsXOffset[bar][i])) {
-						x -= (staffDist * accidentalsOffsetCoef);
-					}
-				}
-				notationFont->draw(accSyms[4],
-						(x*xCoefLocal)+xStartPnt-accidentalOffset(4),
-						y+yStartPnt+yOffset);
-				naturalSignsNotWritten[bar][i][j] = 0;
-				prevY = y;
-				prevX = x;
-			}
+			placed[k].column = column;
+			numColumns = std::max(numColumns, column + 1);
+		}
+		// the widest accidental of every column, and the distance of every column from the notes
+		std::vector<float> widths(numColumns, 0);
+		for (const Placed& p : placed) widths[p.column] = std::max(widths[p.column], accidentalWidth(p.symbol));
+		std::vector<float> shifts(numColumns, 0);
+		for (int c = 1; c < numColumns; c++) {
+			shifts[c] = shifts[c - 1] + std::max(widths[c - 1] * 0.5f, widths[c - 1] + (staffDist * (accidentalsOffsetCoef - 1.2f)));
+		}
+		for (const Placed& p : placed) {
+			float columnX = x - (shifts[p.column] / xCoefLocal);
+			notationFont->draw(accSyms[p.symbol], (columnX*xCoefLocal)+xStartPnt-accidentalOffset(p.symbol), p.y+yStartPnt+yOffset);
 		}
 	}
 }
