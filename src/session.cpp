@@ -1119,6 +1119,10 @@ int Session::storeNewBar(std::string barName)
 	// a bar that is defined again keeps its index (see cmdBar())
 	bool redefining = (redefiningIndex >= 0);
 	int barIndex = (redefining ? redefiningIndex : getLastLoopIndex() + 1);
+	// and the score takes its new notes, as it doesn't replace the notes of a bar it has (see Notes::setNotes())
+	if (redefining) {
+		for (auto& inst : sharedData.instruments) inst.second.deleteNotesBar(barIndex);
+	}
 	if (sharedData.numerator.find(barIndex) == sharedData.numerator.end()) {
 		sharedData.numerator[barIndex] = 4;
 		sharedData.denominator[barIndex] = 4;
