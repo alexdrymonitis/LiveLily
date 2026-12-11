@@ -213,6 +213,7 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		void setEditorOption(int pane, const std::string& option, const std::string& value) override { workspace.setEditorOption(pane, option, value); }
 		void typeInEditor(int pane, const std::string& text) override { workspace.typeInPane(pane, text); }
 		std::string editorMode(int pane) override { return (workspace.editors.count(pane) ? workspace.editors[pane].modeName() : ""); }
+		std::string paneFilePath(int pane) override { return (workspace.editors.count(pane) ? workspace.editors[pane].getFileFullPath() : ""); }
 		void setEditorMode(int pane, const std::string& mode) override { workspace.setModeInPane(pane, mode); }
 		void setPaneActive(int pane, bool active) override { workspace.setPaneActive(pane, active); }
 		void sendKeysTo(int pane, const std::string& host, int targetPane) override { workspace.sendKeysTo(pane, host, targetPane); }

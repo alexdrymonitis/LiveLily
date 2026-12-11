@@ -50,6 +50,11 @@ separated by |.
 A loop can be defined again with the same name, unless it
 plays, or the name is a bar's.
 
+A loop, as a bar, can be written to a MusicXML or a MIDI
+file with its export method (see \help export):
+
+\name.export xml
+
 Errors worth knowing: a name that doesn't exist, a bar
 that is linked to another bar that doesn't follow it in
 the loop, and a name that is a LiveLily command.

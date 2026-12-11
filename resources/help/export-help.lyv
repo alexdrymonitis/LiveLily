@@ -1,0 +1,36 @@
+The export method of a bar or a loop writes its bars to a
+file, as MusicXML or as MIDI. It takes the format, xml,
+mxl, or midi:
+
+\name.export xml
+\name.export mxl
+\name.export midi
+
+xml writes uncompressed MusicXML (name.musicxml), mxl
+compressed MusicXML (name.mxl, which most notation
+programs open too), and midi a Standard MIDI File
+(name.mid). A loop writes its bars in the order it plays
+them, and a set of \bars too, by the name of its loop.
+
+The file is named after the bar or loop, in the folder of
+the file of the pane (or in the home folder, if the pane
+has no file). A path after the format writes it there
+instead, relative to the same folder, and the extension
+is added if it has none:
+
+\name.export midi ~/scores/song
+
+MusicXML has the notes and rests, chords, accidentals
+(also quarter tones), dots, tuplets, ties, slurs, dynamics
+and hairpins, articulations, texts, ottavas, glissandi,
+harmonics, the meters, tempi, and clefs, with a part for
+every instrument, in the order of the score, and rhythmic
+instruments on a percussion staff.
+
+MIDI has a track for every instrument, with the meters and
+the tempi of the bars, and the notes as LiveLily plays
+them: with their dynamics, their durations shortened as
+\notedur sets for the articulations, tied notes held,
+slurred notes legato, and quarter tones as pitch bends.
+The instruments play on channels 1, 2, 3, etc. (skipping
+channel 10), and the rhythmic instruments on channel 10.

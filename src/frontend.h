@@ -42,6 +42,8 @@ class FrontendHost
 		virtual void typeInEditor(int pane, const std::string& text) { (void)pane; (void)text; }
 		// the mode of the editor of a pane as one word (\editor.mode, see Editor::modeName()), or an empty string without editors
 		virtual std::string editorMode(int pane) { (void)pane; return ""; }
+		// the full path of the file of a pane, or an empty string if it has none (e.g. for \barname.export)
+		virtual std::string paneFilePath(int pane) { (void)pane; return ""; }
 		// sets the mode of the editor of a pane (\editor.mode insert), once no modifier key is held (see Workspace::setModeInPane())
 		virtual void setEditorMode(int pane, const std::string& mode) { (void)pane; (void)mode; }
 		// whether the code of a pane runs (\active and \inactive)

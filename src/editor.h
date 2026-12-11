@@ -317,6 +317,8 @@ class Editor
 		// an empty pane with a new file without a name, as when LiveLily starts (Ctrl+n, see Workspace::newSession())
 		void newFile();
 		std::string getFileName() { return (fileLoaded ? loadedFileStr : defaultFileNames[thisLang]); }
+		// the full path of the file of the pane, or an empty string if it has none
+		std::string getFileFullPath() { return (fileLoaded ? loadedFileFullPath : ""); }
 		// writes the LiveLily code converted from a MusicXML or a MIDI file to the editor (see loadFile())
 		void loadConvertedLines(const std::vector<std::string>& convertedLines);
 		void loadTextFile(std::string filePath);

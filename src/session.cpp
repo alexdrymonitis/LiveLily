@@ -273,7 +273,7 @@ const std::map<Session::NameKind, std::vector<std::string>>& Session::nameMethod
 	static const std::map<NameKind, std::vector<std::string>> names = {
 		{NameKind::function, {"bind", "onrelease", "setargs", "unbind"}},
 		{NameKind::list, {"traverse"}},
-		{NameKind::loop, {"check", "goto", "locate"}},
+		{NameKind::loop, {"check", "export", "goto", "locate"}},
 		{NameKind::oscClient, {"send", "setup"}},
 		{NameKind::oscServer, {"map", "setup"}},
 		{NameKind::variable, {"val"}}

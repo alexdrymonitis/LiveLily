@@ -1,5 +1,6 @@
 // the parser of LiveLily: functions of Session (see session.h), which reach the user interface only through FrontendHost
 #include "session.h"
+#include "score_export.h"
 #include "codetext.h"
 #include "tokens.h"
 #include <string>
@@ -7501,6 +7502,41 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 						commands.pop_back();
 					}
 				}
+			}
+			// \barname.export xml|mxl|midi and \loopname.export: the bars as a MusicXML file (.musicxml, or compressed, .mxl), or a MIDI
+			// file (.mid), named after the bar or loop, or at a path, which is relative to the folder of the file of the pane (or to the
+			// home folder, if it has no file), see ScoreExporter
+			if (commands.size() > 1 && commands[1] == "export") {
+				if (!hasDot) return std::make_pair(barLoopExists, genError("\"export\" is a method, must be concatenated to the bar or loop name with a dot"));
+				const std::string usage = "\"export\" takes a format, xml, mxl, or midi, and optionally the path of the file";
+				if (commands.size() < 3 || commands.size() > 4) return std::make_pair(barLoopExists, genError(usage));
+				const std::string& format = commands[2];
+				std::string extension = (format == "xml" ? ".musicxml" : (format == "mxl" ? ".mxl" : (format == "midi" ? ".mid" : "")));
+				if (extension.empty()) return std::make_pair(barLoopExists, genError(format + ": " + usage));
+				std::string path = (commands.size() == 4 ? commands[3] : commands[0].substr(1) + extension);
+				if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size() - 2);
+				if (path.empty()) return std::make_pair(barLoopExists, genError(usage));
+				if (startsWith(path, "~")) path = homeDirectory() + path.substr(1);
+				std::filesystem::path filePath(path);
+				if (!filePath.has_extension()) filePath += extension;
+				if (!filePath.is_absolute()) {
+					std::string paneFile = frontend->paneFilePath(whichPane);
+					std::filesystem::path folder = (paneFile.empty() ? std::filesystem::path(homeDirectory()) : std::filesystem::path(paneFile).parent_path());
+					filePath = folder / filePath;
+				}
+				// a bar is a loop of itself
+				std::vector<int> bars = sharedData.loopData[indexLocal];
+				if (bars.empty()) return std::make_pair(barLoopExists, genError(barLoopName + " has no bars"));
+				std::vector<int> instOrder;
+				for (const auto& ordered : sharedData.instrumentIndexesOrdered) {
+					if (sharedData.instruments.find(ordered.second) != sharedData.instruments.end()) instOrder.push_back(ordered.second);
+				}
+				if (instOrder.empty()) return std::make_pair(barLoopExists, genError("there are no instruments"));
+				ScoreExporter exporter(sharedData, instOrder);
+				std::string error = (format == "midi" ? exporter.writeMIDI(bars, filePath.string()) :
+						exporter.writeMusicXML(bars, commands[0].substr(1), filePath.string(), format == "mxl"));
+				if (!error.empty()) return std::make_pair(barLoopExists, genError(error));
+				return std::make_pair(barLoopExists, genNote("exported to " + filePath.string()));
 			}
 			// goto and locate have raw arguments (see CommandSpec): they take a bar or loop name as it is written, or a value, which is evaluated here
 			// e.g. \myloop.goto \1, or \myloop.goto {\rand 1 4}

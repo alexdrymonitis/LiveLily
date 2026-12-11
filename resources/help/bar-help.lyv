@@ -39,3 +39,5 @@ an error leaves it as it was.
 A bar name can't start with a backslash, and it can't be
 the name of a LiveLily command (e.g. \bar merge is an
 error, as \merge is a command). A bar can't copy itself.
+A bar can be written to a MusicXML or a MIDI file with its
+export method, e.g. \name.export midi (see \help export).
