@@ -1436,6 +1436,11 @@ bool Sequencer::step()
 			}
 			if (sharedData->thisBarIndex >= loopIt->second.size()) sharedData->thisBarIndex = 0;
 			int bar = loopIt->second[sharedData->thisBarIndex];
+			// a new performance starts (see \score.export)
+			{
+				std::lock_guard<std::mutex> lock(sharedData->performanceMutex);
+				sharedData->performance.clear();
+			}
 			// in here we calculate the number of beats on a microsecond basis
 			numBeats = sharedData->numBeats[bar] * sharedData->tempo[bar];
 			if (frontend->scoreShown()) {
@@ -1630,6 +1635,16 @@ bool Sequencer::step()
 						frontend->loopChanged();
 						// reset the counter for the beat durations
 						sharedData->beatAtValCounter = 0;
+					}
+					// the bar is part of the performance, with the instruments that are silent in it (see \score.export)
+					// (not the bars of the countdown, before the first bar)
+					if (!countdown) {
+						std::vector<int> silent;
+						for (auto it = sharedData->instruments.begin(); it != sharedData->instruments.end(); ++it) {
+							if (it->second.isMuted()) silent.push_back(it->first);
+						}
+						std::lock_guard<std::mutex> lock(sharedData->performanceMutex);
+						sharedData->performance.push_back({bar, std::move(silent)});
 					}
 					// instruments with a delay play ahead of the score, and must be in the bar the score plays after their delay
 					// which they are not after calling a loop, or going to another bar of the loop, while they were already in their next bar

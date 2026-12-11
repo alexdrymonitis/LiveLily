@@ -254,7 +254,7 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 {
 	static const std::map<std::string, std::vector<std::string>> names = {
 		{"\\score", {"animation", "beatsin", "beattype", "colors", "correct", "finish", "hide", "movex", "movey",
-					 "numbars", "play", "recenter", "reset", "seqres", "seqstep", "show", "stop", "stopnow", "update",
+					 "export", "numbars", "play", "recenter", "reset", "seqres", "seqstep", "show", "stop", "stopnow", "update",
 					 "volume", "view"}},
 		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "type"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},
@@ -1122,6 +1122,25 @@ int Session::storeNewBar(std::string barName)
 	// and the score takes its new notes, as it doesn't replace the notes of a bar it has (see Notes::setNotes())
 	if (redefining) {
 		for (auto& inst : sharedData.instruments) inst.second.deleteNotesBar(barIndex);
+		// if it has played in the performance, what it was is kept as a copy, which the performance plays (see \score.export)
+		if (!restoringBar) {
+			std::lock_guard<std::mutex> lock(sharedData.performanceMutex);
+			bool played = std::any_of(sharedData.performance.begin(), sharedData.performance.end(),
+					[barIndex](const SharedData::PlayedBar& p) { return p.bar == barIndex; });
+			if (played) {
+				int copyIndex = sharedData.nextCopyIndex++;
+				for (auto& inst : sharedData.instruments) inst.second.copyBar(barIndex, copyIndex);
+				auto copy = [barIndex, copyIndex](auto& map) {
+					auto it = map.find(barIndex);
+					if (it != map.end()) map[copyIndex] = it->second;
+				};
+				copy(sharedData.numerator); copy(sharedData.denominator); copy(sharedData.numBeats); copy(sharedData.tempoMs);
+				copy(sharedData.BPMTempi); copy(sharedData.BPMMultiplier); copy(sharedData.beatAtDifferentThanDivisor);
+				copy(sharedData.beatAtValues); copy(sharedData.tempoBaseForScore); copy(sharedData.BPMDisplayHasDot);
+				copy(sharedData.tempo); copy(sharedData.PPQNPerUs);
+				for (SharedData::PlayedBar& p : sharedData.performance) if (p.bar == barIndex) p.bar = copyIndex;
+			}
+		}
 	}
 	if (sharedData.numerator.find(barIndex) == sharedData.numerator.end()) {
 		sharedData.numerator[barIndex] = 4;
@@ -2043,6 +2062,18 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 			return genError("\"finish\" subcommand takes no arguments");
 		}
 		sequencer.setFinish(true);
+	}
+
+	else if (commands[0].compare("export") == 0) {
+		// what the sequencer has played since it started, every bar as it played, with the instruments that were silent in it
+		// (muted, or not soloed), and the bars that were defined again since they played as they were then (see SharedData::performance)
+		std::vector<ExportBar> bars;
+		{
+			std::lock_guard<std::mutex> lock(sharedData.performanceMutex);
+			for (const SharedData::PlayedBar& played : sharedData.performance) bars.push_back({played.bar, played.silent});
+		}
+		if (bars.empty()) return genError("nothing has played yet, start the score with \\score.play");
+		return exportScore(bars, "performance", {commands.begin() + 1, commands.end()});
 	}
 
 	else if (commands[0].compare("volume") == 0) {

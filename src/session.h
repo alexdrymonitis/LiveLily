@@ -12,6 +12,7 @@
 #include <atomic>
 #include <filesystem>
 #include "midi.h"
+#include "score_export.h"
 #include "osc.h"
 #include "serial.h"
 #include "audio.h"
@@ -379,6 +380,9 @@ class Session
 		CmdOutput cmdRandom(CmdInput& cmdInput, int lineNum, int numLines);
 		// converts a MIDI note number to a note of LiveLily, e.g. 60 to c' and 60.5 to cih'
 		CmdOutput cmdMtol(CmdInput& cmdInput, int lineNum, int numLines);
+		// writes bars to a MusicXML or MIDI file (\barname.export, \loopname.export, and \score.export, see ScoreExporter)
+		// with the arguments of the method (the format and the path, if any), and the name of the file if there is no path
+		CmdOutput exportScore(const std::vector<ExportBar>& bars, const std::string& name, const std::vector<std::string>& args);
 		// \sndfont.gain, the gain of the SoundFonts
 		CmdOutput cmdSndfont(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdList(CmdInput& cmdInput, int lineNum, int numLines);

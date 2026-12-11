@@ -20,6 +20,22 @@ is added if it has none:
 
 \name.export midi ~/scores/song
 
+\score.export writes what the score has played, a whole
+performance, in the same formats, named performance unless
+a path is given:
+
+\score.export mxl
+
+The sequencer keeps every bar it plays, from \score.play
+until it stops: the bars in the order they played, with
+their repetitions, and the loops and bars called while it
+played. A bar defined again after it played is written as
+it was when it played. An instrument that was muted in a
+bar, or not soloed, has a rest for the whole bar (\mutenow
+and \solonow from the next bar on). A new performance
+starts with every \score.play, and the last one can be
+written until then, also once the sequencer has stopped.
+
 MusicXML has the notes and rests, chords, accidentals
 (also quarter tones), dots, tuplets, ties, slurs, dynamics
 and hairpins, articulations, texts, ottavas, glissandi,

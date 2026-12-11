@@ -874,3 +874,22 @@ void Instrument::attachDisplay(std::shared_ptr<InstrumentDisplay> newDisplay)
 	display->setMute(muteState);
 	if (voiceSet) display->setVoice(voice, numVoices);
 }
+
+//--------------------------------------------------------------
+void Instrument::copyBar(int from, int to)
+{
+	// every map of the data of a bar, which the score and the exports read (see ScoreExporter)
+	auto copy = [from, to](auto& map) {
+		auto it = map.find(from);
+		if (it != map.end()) map[to] = it->second;
+	};
+	copy(notes); copy(midiNotes); copy(durs); copy(dursWithoutSlurs); copy(midiDursWithoutSlurs); copy(pitchBendVals);
+	copy(dursUnchanged); copy(dynamics); copy(midiVels); copy(dynamicsRamps); copy(midiDynamicsRampDurs); copy(glissandi);
+	copy(openDynamicsRamp); copy(glissDursMs); copy(midiGlissDurs); copy(articulations); copy(midiArticulationVals);
+	copy(isSlurred); copy(isCluster); copy(text); copy(textIndexes); copy(slurIndexes); copy(tieIndexes);
+	copy(scoreNotes); copy(scoreDurs); copy(scoreDotIndexes); copy(scoreDotsCounter); copy(scoreAccidentals);
+	copy(scoreNaturalSignsNotWritten); copy(scoreOctaves); copy(scoreOttavas); copy(scoreGlissandi); copy(scoreHarmonics);
+	copy(scoreArticulations); copy(scoreDynamics); copy(scoreDynamicsIndexes); copy(scoreDynamicsRampStart);
+	copy(scoreDynamicsRampEnd); copy(scoreDynamicsRampDir); copy(isWholeBarSlurred); copy(scoreTupletRatios);
+	copy(scoreTupletStartStop); copy(scoreTexts); copy(barLines); copy(clefs); copy(meters);
+}

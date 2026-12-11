@@ -3465,6 +3465,40 @@ CmdOutput Session::cmdBars(CmdInput& cmdInput, int lineNum, int numLines)
 }
 
 //--------------------------------------------------------------
+CmdOutput Session::exportScore(const std::vector<ExportBar>& bars, const std::string& name, const std::vector<std::string>& args)
+{
+	// \barname.export, \loopname.export, and \score.export take xml, mxl, or midi, and the path of the file, if it is not
+	// the name (of the bar, the loop, or "performance") with the extension of the format: .musicxml (uncompressed), .mxl, or .mid
+	// a path is relative to the folder of the file of the pane, or to the home folder, if it has no file (see ScoreExporter)
+	const std::string usage = "\"export\" takes a format, xml, mxl, or midi, and optionally the path of the file";
+	if (args.empty() || args.size() > 2) return genError(usage);
+	const std::string& format = args[0];
+	std::string extension = (format == "xml" ? ".musicxml" : (format == "mxl" ? ".mxl" : (format == "midi" ? ".mid" : "")));
+	if (extension.empty()) return genError(format + ": " + usage);
+	std::string path = (args.size() == 2 ? args[1] : name + extension);
+	if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size() - 2);
+	if (path.empty()) return genError(usage);
+	if (startsWith(path, "~")) path = homeDirectory() + path.substr(1);
+	std::filesystem::path filePath(path);
+	if (!filePath.has_extension()) filePath += extension;
+	if (!filePath.is_absolute()) {
+		std::string paneFile = frontend->paneFilePath(whichPane);
+		std::filesystem::path folder = (paneFile.empty() ? std::filesystem::path(homeDirectory()) : std::filesystem::path(paneFile).parent_path());
+		filePath = folder / filePath;
+	}
+	std::vector<int> instOrder;
+	for (const auto& ordered : sharedData.instrumentIndexesOrdered) {
+		if (sharedData.instruments.find(ordered.second) != sharedData.instruments.end()) instOrder.push_back(ordered.second);
+	}
+	if (instOrder.empty()) return genError("there are no instruments");
+	ScoreExporter exporter(sharedData, instOrder);
+	std::string error = (format == "midi" ? exporter.writeMIDI(bars, filePath.string()) :
+			exporter.writeMusicXML(bars, name, filePath.string(), format == "mxl"));
+	if (!error.empty()) return genError(error);
+	return genNote("exported to " + filePath.string());
+}
+
+//--------------------------------------------------------------
 CmdOutput Session::cmdSndfont(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	// \sndfont.gain 1 sets the gain of the synthesizer of the SoundFonts, for all of them, from 0 to 10 (0.2 by default, which is
@@ -7508,35 +7542,11 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 			// home folder, if it has no file), see ScoreExporter
 			if (commands.size() > 1 && commands[1] == "export") {
 				if (!hasDot) return std::make_pair(barLoopExists, genError("\"export\" is a method, must be concatenated to the bar or loop name with a dot"));
-				const std::string usage = "\"export\" takes a format, xml, mxl, or midi, and optionally the path of the file";
-				if (commands.size() < 3 || commands.size() > 4) return std::make_pair(barLoopExists, genError(usage));
-				const std::string& format = commands[2];
-				std::string extension = (format == "xml" ? ".musicxml" : (format == "mxl" ? ".mxl" : (format == "midi" ? ".mid" : "")));
-				if (extension.empty()) return std::make_pair(barLoopExists, genError(format + ": " + usage));
-				std::string path = (commands.size() == 4 ? commands[3] : commands[0].substr(1) + extension);
-				if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size() - 2);
-				if (path.empty()) return std::make_pair(barLoopExists, genError(usage));
-				if (startsWith(path, "~")) path = homeDirectory() + path.substr(1);
-				std::filesystem::path filePath(path);
-				if (!filePath.has_extension()) filePath += extension;
-				if (!filePath.is_absolute()) {
-					std::string paneFile = frontend->paneFilePath(whichPane);
-					std::filesystem::path folder = (paneFile.empty() ? std::filesystem::path(homeDirectory()) : std::filesystem::path(paneFile).parent_path());
-					filePath = folder / filePath;
-				}
 				// a bar is a loop of itself
-				std::vector<int> bars = sharedData.loopData[indexLocal];
+				std::vector<ExportBar> bars;
+				for (int bar : sharedData.loopData[indexLocal]) bars.push_back({bar, {}});
 				if (bars.empty()) return std::make_pair(barLoopExists, genError(barLoopName + " has no bars"));
-				std::vector<int> instOrder;
-				for (const auto& ordered : sharedData.instrumentIndexesOrdered) {
-					if (sharedData.instruments.find(ordered.second) != sharedData.instruments.end()) instOrder.push_back(ordered.second);
-				}
-				if (instOrder.empty()) return std::make_pair(barLoopExists, genError("there are no instruments"));
-				ScoreExporter exporter(sharedData, instOrder);
-				std::string error = (format == "midi" ? exporter.writeMIDI(bars, filePath.string()) :
-						exporter.writeMusicXML(bars, commands[0].substr(1), filePath.string(), format == "mxl"));
-				if (!error.empty()) return std::make_pair(barLoopExists, genError(error));
-				return std::make_pair(barLoopExists, genNote("exported to " + filePath.string()));
+				return std::make_pair(barLoopExists, exportScore(bars, commands[0].substr(1), {commands.begin() + 2, commands.end()}));
 			}
 			// goto and locate have raw arguments (see CommandSpec): they take a bar or loop name as it is written, or a value, which is evaluated here
 			// e.g. \myloop.goto \1, or \myloop.goto {\rand 1 4}

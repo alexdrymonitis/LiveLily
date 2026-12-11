@@ -137,6 +137,18 @@ struct SharedData
 	std::map<int, std::string> barsOrdered;
 	// the map below stores the bar indexes for every defined loop
 	std::map<int, std::vector<int>> loopData;
+	// what the sequencer has played since it started (see \score.export): every bar, in order, with the instruments that were
+	// silent in it (muted, or not soloed), which the sequencer adds and the parser reads, with performanceMutex locked
+	// a bar that is defined again after it has played keeps what it was as a copy at an index from firstCopyIndex on
+	// which isn't a bar of the session, and the bars of the performance that played it point to the copy (see Session::storeNewBar())
+	struct PlayedBar {
+		int bar;
+		std::vector<int> silent;
+	};
+	std::vector<PlayedBar> performance;
+	std::mutex performanceMutex;
+	static constexpr int firstCopyIndex = 1000000;
+	int nextCopyIndex = firstCopyIndex;
 	// the map below stores the strings of each defined bar, since these can be edited or deleted in the editor.
 	// These can be used elsewhere, like sent to an AI model that is trained on LiveLily files
 	// the key is the bar name and the value is another string assembled by the strings of the bar lines

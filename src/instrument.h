@@ -100,6 +100,8 @@ class Instrument
 		int getClef(int bar);
 		void createEmptyMelody(int barIndex);
 		void deleteNotesBar(int bar);
+		// copies the data of a bar to another index, as it is, for the performance (see SharedData::performance)
+		void copyBar(int from, int to);
 		void setMeter(int bar, int numerator, int denominator, int numBeats);
 		void setAccidentalsOffsetCoef(float coef);
 		void setGlissandoStart(bool startGliss);

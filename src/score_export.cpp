@@ -148,7 +148,7 @@ static std::string numberStr(double value)
 }
 
 //--------------------------------------------------------------
-std::string ScoreExporter::musicXML(const std::vector<int>& bars, const std::string& title)
+std::string ScoreExporter::musicXML(const std::vector<ExportBar>& bars, const std::string& title)
 {
 	// durations are in divisions of a quarter note: the 64 ticks of a quarter (see MINDUR), times what the tuplets need
 	// so that every note inside a tuplet has a whole number of them (the scale of a note in nested tuplets is their product)
@@ -162,7 +162,8 @@ std::string ScoreExporter::musicXML(const std::vector<int>& bars, const std::str
 		}
 	};
 	long multiplier = 1;
-	for (int bar : bars) {
+	for (const ExportBar& exportBar : bars) {
+		int bar = exportBar.bar;
 		for (int ndx : order) {
 			Instrument& inst = data.instruments[ndx];
 			for (int i = 0; i < (int)inst.scoreNotes[bar].size(); i++) {
@@ -212,7 +213,8 @@ std::string ScoreExporter::musicXML(const std::vector<int>& bars, const std::str
 		std::string prevTempoMark;
 		bool slurOpen = false, tieToNext = false, wedgeOpen = false, glissToNext = false;
 		for (size_t m = 0; m < bars.size(); m++) {
-			int bar = bars[m];
+			int bar = bars[m].bar;
+			bool silent = (std::find(bars[m].silent.begin(), bars[m].silent.end(), order[p]) != bars[m].silent.end());
 			xml += "    <measure number=\"" + std::to_string(m + 1) + "\">\n";
 			int numerator = data.numerator[bar], denominator = data.denominator[bar];
 			int clef = (rhythm ? 3 : inst.getClef(bar));
@@ -248,6 +250,15 @@ std::string ScoreExporter::musicXML(const std::vector<int>& bars, const std::str
 					"</beat-unit>\n" + std::string(dot ? "            <beat-unit-dot/>\n" : "") + "            <per-minute>" + numberStr(perMinute) +
 					"</per-minute>\n          </metronome>\n        </direction-type>\n        <sound tempo=\"" + numberStr(qpm) + "\"/>\n      </direction>\n";
 				prevTempo = tempo;
+			}
+			// an instrument that is silent in the bar (muted, or not soloed, in a performance) has a whole bar rest
+			// and what was open in it before (a hairpin, a slur, a tie, a glissando) ends there
+			if (silent) {
+				if (wedgeOpen) xml += "      <direction>\n        <direction-type>\n          <wedge type=\"stop\"/>\n        </direction-type>\n      </direction>\n";
+				wedgeOpen = slurOpen = tieToNext = glissToNext = false;
+				xml += "      <note>\n        <rest measure=\"yes\"/>\n        <duration>" + std::to_string((long)data.numBeats[bar] * multiplier) +
+					"</duration>\n        <voice>1</voice>\n      </note>\n    </measure>\n";
+				continue;
 			}
 			const std::vector<std::vector<int>>& notes = inst.scoreNotes[bar];
 			size_t textNdx = 0;
@@ -418,7 +429,7 @@ std::string ScoreExporter::musicXML(const std::vector<int>& bars, const std::str
 }
 
 //--------------------------------------------------------------
-std::string ScoreExporter::writeMusicXML(const std::vector<int>& bars, const std::string& title, const std::string& path, bool compressed)
+std::string ScoreExporter::writeMusicXML(const std::vector<ExportBar>& bars, const std::string& title, const std::string& path, bool compressed)
 {
 	std::string xml = musicXML(bars, title);
 	if (!compressed) return writeFile(path, xml);
@@ -485,13 +496,14 @@ static std::string metaEvent(int type, const std::string& data)
 }
 
 //--------------------------------------------------------------
-std::string ScoreExporter::midiFile(const std::vector<int>& bars)
+std::string ScoreExporter::midiFile(const std::vector<ExportBar>& bars)
 {
 	// 960 ticks per quarter note, which is 64 ticks of LiveLily (see MINDUR), so 15 for each of them
 	const long ticksPerQuarter = 960, scale = 15;
 	std::vector<long> barStarts;
 	long total = 0;
-	for (int bar : bars) {
+	for (const ExportBar& exportBar : bars) {
+		int bar = exportBar.bar;
 		barStarts.push_back(total);
 		total += (long)data.numBeats[bar] * scale;
 	}
@@ -501,7 +513,7 @@ std::string ScoreExporter::midiFile(const std::vector<int>& bars)
 	int prevNumerator = -1, prevDenominator = -1;
 	double prevTempo = -1;
 	for (size_t m = 0; m < bars.size(); m++) {
-		int bar = bars[m];
+		int bar = bars[m].bar;
 		int numerator = data.numerator[bar], denominator = data.denominator[bar];
 		if (numerator != prevNumerator || denominator != prevDenominator) {
 			int power = 0;
@@ -560,8 +572,14 @@ std::string ScoreExporter::midiFile(const std::vector<int>& bars)
 		};
 		std::vector<Played> played;
 		for (size_t m = 0; m < bars.size(); m++) {
-			int bar = bars[m];
+			int bar = bars[m].bar;
 			long onset = barStarts[m];
+			// an instrument that is silent in the bar (muted, or not soloed) plays nothing in it, as a rest of the whole bar
+			if (std::find(bars[m].silent.begin(), bars[m].silent.end(), ndx) != bars[m].silent.end()) {
+				Played n = {onset, (long)data.numBeats[bar] * scale, {}, 72, 0, 0, true, false, false};
+				played.push_back(n);
+				continue;
+			}
 			for (int i = 0; i < (int)inst.durs[bar].size(); i++) {
 				Played n;
 				n.onset = onset;
@@ -653,7 +671,7 @@ std::string ScoreExporter::midiFile(const std::vector<int>& bars)
 }
 
 //--------------------------------------------------------------
-std::string ScoreExporter::writeMIDI(const std::vector<int>& bars, const std::string& path)
+std::string ScoreExporter::writeMIDI(const std::vector<ExportBar>& bars, const std::string& path)
 {
 	return writeFile(path, midiFile(bars));
 }
