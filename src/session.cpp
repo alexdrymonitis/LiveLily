@@ -260,6 +260,7 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 		{"\\insts", {"add", "clear", "init", "remove"}},
 		{"\\python", {"send"}},
 		{"\\clicktrack", {"pan", "tune", "volume"}},
+		{"\\sndfont", {"gain"}},
 		{"\\maestro", {"levareaddr", "mainaddr", "toggleaddr", "valndx", "valthresh"}},
 		{"\\notedur", {"normal", "staccatissimo", "staccato", "tenuto"}}
 	};
@@ -284,7 +285,7 @@ const std::map<Session::NameKind, std::vector<std::string>>& Session::nameMethod
 const std::vector<std::string>& Session::instrumentMethodNames()
 {
 	static const std::vector<std::string> names = {"accoffset", "ahead", "beatcolor", "brightness", "buffersize", "clicktrack", "cursor",
-		"fullscreen", "listaudiodev", "midichan", "midiport", "note", "numbars", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
+		"fullscreen", "level", "listaudiodev", "midichan", "midiport", "note", "numbars", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
 		"setoutaudiodev", "size", "sndfont", "stack", "transpose", "update", "volume", "pan", "xnote"};
 	return names;
 }

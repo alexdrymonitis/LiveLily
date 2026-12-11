@@ -1,0 +1,27 @@
+\sndfont.gain sets the gain of the SoundFonts that the
+instruments load with their sndfont method (e.g.
+\inst1.sndfont "piano.sf2"), all of them together. It takes
+a number from 0 to 10:
+
+\sndfont.gain 1
+
+The gain is 0.2 by default, which is FluidSynth's, and is
+low, so that many notes together don't distort, so
+SoundFonts can sound quiet. 1 is five times as loud as the
+default (14 dB more). LiveLily plays the SoundFonts with
+FluidSynth built in, so the settings of the fluidsynth
+program don't apply to them.
+
+Run alone, \sndfont.gain gives the gain:
+
+\print \sndfont.gain
+
+To balance one instrument against another, use its level
+method, from 0 to 127 (see \help \insts):
+
+\inst1.level 70
+
+The SoundFonts are added to the output after the limiter of
+the stacks, so a gain that is too high distorts when many
+notes play together. If they distort, lower the gain, or
+\score.volume, the volume of all of LiveLily.

@@ -299,6 +299,24 @@ click track:
 
 \score.volume 0.8
 
+SoundFonts play quietly by default. \sndfont.gain raises
+(or lowers) all of them together, from 0 to 10, 0.2 by
+default (see \help \sndfont):
+
+\sndfont.gain 1
+
+The level method sets the level of one instrument, from 0
+to 127, 100 by default, to balance a loud SoundFont against
+a quiet one (it is MIDI controller 7, the volume of the
+channel, so it also works with an instrument that plays to
+a MIDI port):
+
+\inst1.level 70
+
+Run alone, \inst1.level gives the level. A level set before
+the instrument loads a SoundFont applies to the one it
+loads, and it stays if the instrument loads another one.
+
 Tone generators, and their attributes:
 
 blit        freq, harms (band-limited impulse train)

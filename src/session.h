@@ -379,6 +379,8 @@ class Session
 		CmdOutput cmdRandom(CmdInput& cmdInput, int lineNum, int numLines);
 		// converts a MIDI note number to a note of LiveLily, e.g. 60 to c' and 60.5 to cih'
 		CmdOutput cmdMtol(CmdInput& cmdInput, int lineNum, int numLines);
+		// \sndfont.gain, the gain of the SoundFonts
+		CmdOutput cmdSndfont(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdList(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdExpand(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdFromosc(CmdInput& cmdInput, int lineNum, int numLines);

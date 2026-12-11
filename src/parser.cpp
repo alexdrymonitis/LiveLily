@@ -1550,6 +1550,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\inactive", {&Session::cmdInactive, {ArgsMode::values, true}}},
 		{"\\buffersize", {&Session::cmdBuffersize, {ArgsMode::values}}},
 		{"\\clicktrack", {&Session::cmdClicktrack, {ArgsMode::values}, true}},
+		{"\\sndfont", {&Session::cmdSndfont, {ArgsMode::values}, true}},
 		{"\\closeserialport", {&Session::cmdCloseserialport, {ArgsMode::values, true}}},
 		{"\\cursor", {&Session::cmdCursor, {ArgsMode::values}}},
 		{"\\framerate", {&Session::cmdFramerate, {ArgsMode::values}}},
@@ -3383,6 +3384,29 @@ CmdOutput Session::cmdBars(CmdInput& cmdInput, int lineNum, int numLines)
 	CmdOutput barOutput = parseCommand(cmdInputLocal, lineNum, numLines);
 	if (barOutput.errorCode == 3) return barOutput;
 	return cmdOutput;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdSndfont(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \sndfont.gain 1 sets the gain of the synthesizer of the SoundFonts, for all of them, from 0 to 10 (0.2 by default, which is
+	// FluidSynth's, low so that many notes don't distort), and \sndfont.gain alone gives it (see SoundFontPlayer::setGain())
+	const std::string& command = cmdInput.inputVec[0];
+	if (command == "\\sndfont") return genError("\\sndfont takes a method, e.g. \\sndfont.gain 1");
+	std::string method = command.substr(command.find('.') + 1);
+	if (method != "gain") return genError(method + ": unknown method of \\sndfont");
+	if (cmdInput.inputVec.size() == 1) {
+		std::ostringstream gain;
+		gain << sharedData.soundFonts.getGain();
+		return genOutput(gain.str());
+	}
+	if (cmdInput.inputVec.size() != 2 || (!isNumber(cmdInput.inputVec[1]) && !isFloat(cmdInput.inputVec[1]))) {
+		return genError("\\sndfont.gain takes one argument, the gain of the SoundFonts from 0 to 10 (0.2 by default)");
+	}
+	double gain = std::stod(cmdInput.inputVec[1]);
+	if (gain < 0 || gain > 10) return genError("the gain of the SoundFonts must be from 0 to 10, not " + cmdInput.inputVec[1]);
+	sharedData.soundFonts.setGain(gain);
+	return CmdOutput();
 }
 
 //--------------------------------------------------------------
@@ -6860,6 +6884,8 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						if (!error.empty()) return std::make_pair(instrumentExists, genError(error));
 					}
 					sharedData.instruments[lastInstrumentIndex].setSoundFontChannel(channel);
+					// its level, if it was set before it loaded a SoundFont (see \instname.level)
+					if (sharedData.instruments[lastInstrumentIndex].level >= 0) sharedData.soundFonts.setLevel(channel, sharedData.instruments[lastInstrumentIndex].level);
 					// the instrument sends MIDI, which the sequencer sends to its SoundFont instead of a MIDI port
 					sharedData.instruments[lastInstrumentIndex].setMidi(true);
 					sharedData.instruments[lastInstrumentIndex].setSendMIDI(true);
@@ -6989,6 +7015,34 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					}
 					else {
 						return std::make_pair(instrumentExists, genError("unknown argument to \"cursor\""));
+					}
+				}
+				else if (commands[1].compare("level") == 0) {
+					// the level of the instrument, MIDI controller 7 (the volume of its channel), from 0 to 127, of its SoundFont, or sent
+					// to its MIDI port; without an argument, it gives the level (100, the default of SoundFonts, if it has none)
+					if (!hasDot) {
+						return std::make_pair(instrumentExists, genError("\"level\" is a method, must be concatenated to instrument name with a dot"));
+					}
+					Instrument& inst = sharedData.instruments[lastInstrumentIndex];
+					if (commands.size() == 2) {
+						return std::make_pair(instrumentExists, genOutput(std::to_string(inst.level < 0 ? 100 : inst.level)));
+					}
+					if (commands.size() != 3 || !isNumber(commands[2]) || stoi(commands[2]) < 0 || stoi(commands[2]) > 127) {
+						return std::make_pair(instrumentExists, genError("\"level\" takes one argument, a number from 0 to 127"));
+					}
+					inst.level = stoi(commands[2]);
+					if (inst.getSoundFontChannel() >= 0) {
+						sharedData.soundFonts.setLevel(inst.getSoundFontChannel(), inst.level);
+					}
+					else if (inst.isMidi() && inst.getMidiPort() >= 0 && midi->isOpen(inst.getMidiPort())) {
+						// on the channels of its voices, as the sequencer sends its notes (see Sequencer::midiVoiceChannel())
+						for (int voice = 0; voice < std::max(1, inst.numMidiVoices); voice++) {
+							midi->controlChange(inst.getMidiPort(), ((inst.getMidiChan() - 1 + voice) % 16) + 1, 7, inst.level);
+						}
+					}
+					else {
+						return std::make_pair(instrumentExists, genWarning("\\" + inst.getName() + " has no SoundFont or MIDI port yet, "
+								"the level applies to the SoundFont it loads"));
 					}
 				}
 				else if (commands[1].compare("pan") == 0) {

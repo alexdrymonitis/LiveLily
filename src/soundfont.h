@@ -39,6 +39,12 @@ class SoundFontPlayer
 		void pitchBend(int handle, int value);
 		void allSoundOff(int handle);
 		void controlChange(int handle, int controller, int value);
+		// the gain of the synthesizer, for all SoundFonts, from 0 to 10 (FluidSynth's synth.gain, 0.2 by default, see \sndfont.gain)
+		void setGain(double value);
+		double getGain();
+		// the level of an instrument (MIDI controller 7, the volume of its channel), from 0 to 127, which stays when it loads another
+		// SoundFont or plays to another destination (see \instname.level), returns false if the instrument has no SoundFont
+		bool setLevel(int handle, int level);
 		// the handle of a voice of an instrument, for the notes of chords with glissandi, which bend separately (see Sequencer::startGlissando())
 		// voice 0 is the instrument, and every other voice gets a channel of its own (the first time it is used)
 		// with the same SoundFont, preset, and destination as the instrument
@@ -80,7 +86,11 @@ class SoundFontPlayer
 			int soundFontId;
 			int bank;
 			int preset;
+			// the level of the instrument (MIDI controller 7), FluidSynth's default if it has none
+			int level = -1;
 		};
+		// the gain of the synthesizer, which it is made with (see makeSynth())
+		double gain = 0.2;
 		// the SoundFont, bank, and preset of every instrument, by its handle
 		std::map<int, ChannelProgram> programs;
 		// the destination of every instrument, by its handle (center if it has none)

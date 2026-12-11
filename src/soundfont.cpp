@@ -23,6 +23,7 @@ bool SoundFontPlayer::makeSynth()
 	// every group with its own reverb and chorus (a FluidSynth older than 2.2 has one for all, which plays from center)
 	fluid_settings_setint(fluidSettings, "synth.effects-groups", wanted);
 	if (synthRate > 0) fluid_settings_setnum(fluidSettings, "synth.sample-rate", (double)synthRate);
+	fluid_settings_setnum(fluidSettings, "synth.gain", gain);
 	synth = new_fluid_synth(fluidSettings);
 	if (!synth) return false;
 	fluid_synth_t* fluidSynth = (fluid_synth_t*)synth;
@@ -106,6 +107,8 @@ bool SoundFontPlayer::selectProgram(int channel, const ChannelProgram& program)
 	}
 	// LiveLily sends glissandi and quarter tones as pitch bends over 12 semitones up and down, but SoundFonts bend 2 semitones by default
 	fluid_synth_pitch_wheel_sens((fluid_synth_t*)synth, channel, 12);
+	// the level of the instrument, on every channel it gets (see setLevel())
+	if (program.level >= 0) fluid_synth_cc((fluid_synth_t*)synth, channel, 7, program.level);
 	return true;
 }
 
@@ -254,6 +257,9 @@ std::string SoundFontPlayer::assign(const std::string& path, int bank, int prese
 		handle = nextHandle++;
 	}
 	ChannelProgram program = {soundFontId, bank, preset};
+	// an instrument that loads another SoundFont keeps its level
+	auto previous = programs.find(handle);
+	if (previous != programs.end()) program.level = previous->second.level;
 	bool placed = (channelOf[handle] >= 0);
 	programs[handle] = program;
 	if (!placed) {
@@ -346,6 +352,40 @@ void SoundFontPlayer::controlChange(int handle, int controller, int value)
 	int c = (synth ? channel(handle) : -1);
 	if (c < 0) return;
 	fluid_synth_cc((fluid_synth_t*)synth, c, controller, std::max(0, std::min(127, value)));
+}
+
+//--------------------------------------------------------------
+void SoundFontPlayer::setGain(double value)
+{
+	std::lock_guard<std::mutex> lock(synthMutex);
+	gain = value;
+	if (synth) fluid_synth_set_gain((fluid_synth_t*)synth, (float)gain);
+}
+
+//--------------------------------------------------------------
+double SoundFontPlayer::getGain()
+{
+	std::lock_guard<std::mutex> lock(synthMutex);
+	return gain;
+}
+
+//--------------------------------------------------------------
+bool SoundFontPlayer::setLevel(int handle, int level)
+{
+	std::lock_guard<std::mutex> channels(channelMutex);
+	std::lock_guard<std::mutex> lock(synthMutex);
+	auto program = programs.find(handle);
+	if (program == programs.end()) return false;
+	program->second.level = std::max(0, std::min(127, level));
+	if (!synth) return true;
+	// on the channel of the instrument and of its voices
+	std::vector<int> handles = {handle};
+	auto voices = voiceHandles.find(handle);
+	if (voices != voiceHandles.end()) handles.insert(handles.end(), voices->second.begin(), voices->second.end());
+	for (int h : handles) {
+		if (channelOf[h] >= 0) fluid_synth_cc((fluid_synth_t*)synth, channelOf[h], 7, program->second.level);
+	}
+	return true;
 }
 
 //--------------------------------------------------------------
