@@ -47,7 +47,9 @@ jumps to a bar of the loop, by its index (1-based).
 returns the lines of \inst1 in the bars of the loop,
 separated by |.
 
-Errors worth knowing: a name that doesn't exist, a loop
-name that already exists, a bar that is linked to another
-bar that doesn't follow it in the loop, and a name that is
-a LiveLily command.
+A loop can be defined again with the same name, unless it
+plays, or the name is a bar's.
+
+Errors worth knowing: a name that doesn't exist, a bar
+that is linked to another bar that doesn't follow it in
+the loop, and a name that is a LiveLily command.

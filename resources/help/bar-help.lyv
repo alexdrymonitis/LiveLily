@@ -32,7 +32,10 @@ line of another instrument of that bar:
     \inst2 \name.\inst1
 }
 
-A bar name can't be redefined, it can't start with a
-backslash, and it can't be the name of a LiveLily command
-(e.g. \bar merge is an error, as \merge is a command).
-A bar can't copy itself.
+A bar can be defined again with the same name, and the
+loops that include it play its new notes. It can't while
+it plays (in the loop that plays), and a definition with
+an error leaves it as it was.
+A bar name can't start with a backslash, and it can't be
+the name of a LiveLily command (e.g. \bar merge is an
+error, as \merge is a command). A bar can't copy itself.
