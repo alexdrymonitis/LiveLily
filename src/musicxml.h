@@ -43,4 +43,8 @@ class MusicXMLLoader
 		std::string tabStr;
 };
 
+// a line of LiveLily code without the durations that are the same as the one before them (e.g. c'4 d' e'8 f'), as the
+// converted files are written (see MusicXMLLoader and MIDIFileLoader)
+std::string withoutRepeatedDurations(const std::string& line);
+
 #endif

@@ -5,6 +5,7 @@
 #include <climits>
 #include <cstdint>
 #include "midifile.h"
+#include "musicxml.h"
 
 // all positions and durations after reading the file are in units of 1/48 of a quarter note
 // so that 64ths (3), 32nds (6), 16ths (12), 16th-note triplets (8) and eighth-note triplets (16) are whole numbers
@@ -1128,7 +1129,7 @@ std::vector<std::string> MIDIFileLoader::load(const std::string& filePath)
 		lines.push_back("");
 	}
 	lines.push_back("\\score.show");
-	lines.push_back("\\score.animate");
+	lines.push_back("\\score.animation on");
 	lines.push_back("");
 	std::string insts = "\\insts.init";
 	for (const Staff& staff : staves) insts += " " + staff.name;
@@ -1159,7 +1160,7 @@ std::vector<std::string> MIDIFileLoader::load(const std::string& filePath)
 		lines.push_back(tabStr + "\\tempo " + tempoUnit + " = " + std::to_string(std::max(1L, std::lround(bpm))));
 		for (size_t s = 0; s < staves.size(); s++) {
 			spanGrids = allSpanGrids[s];
-			lines.push_back(tabStr + "\\" + staves[s].name + " \\clef " + clefs[s][b] + writeBar(allEvents[s], b));
+			lines.push_back(withoutRepeatedDurations(tabStr + "\\" + staves[s].name + " \\clef " + clefs[s][b] + writeBar(allEvents[s], b)));
 		}
 		lines.push_back("}");
 		lines.push_back("");

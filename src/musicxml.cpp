@@ -537,7 +537,7 @@ void MusicXMLLoader::convert(const std::string& xml)
 	std::string line;
 	createNewLine("\\score.show", 0);
 	cursorLineIndex++;
-	createNewLine("\\score.animate", 0);
+	createNewLine("\\score.animation on", 0);
 	cursorLineIndex++;
 	createNewLine("", 0);
 	cursorLineIndex++;
@@ -1955,7 +1955,7 @@ void MusicXMLLoader::convert(const std::string& xml)
 			// the clef chosen for this bar (to avoid ottavas), or the one in effect
 			instLine += clefSymbols[clefOfBar(it2->first, it->first)];
 			instLine += notes[it2->first][it->first].second;
-			createNewLine(instLine, 0);
+			createNewLine(withoutRepeatedDurations(instLine), 0);
 			cursorLineIndex++;
 		}
 		createNewLine("}", 0);
@@ -1963,4 +1963,71 @@ void MusicXMLLoader::convert(const std::string& xml)
 		createNewLine("", 0);
 		cursorLineIndex++;
 	}
+}
+
+//--------------------------------------------------------------
+std::string withoutRepeatedDurations(const std::string& line)
+{
+	// a note (or rest, or chord) without a duration has the duration of the one before it, so a duration that is the same as
+	// the one before it in the line is left out, e.g. c'4 d'4 e'8 f'8 is written c'4 d' e'8 f'
+	// the first note of the line keeps its duration (the first note of a bar must have one), and so does a duration alone
+	// (a note of a rhythm staff, or a note tied to the one before it, e.g. c'4~ 4), and the arguments of commands (e.g. 3/2)
+	// are not durations
+	// (a chord is one token, with the spaces between its notes, e.g. <e' g'>8, and so is a text, e.g. ^"dolce espressivo")
+	std::vector<std::string> tokens;
+	std::string token;
+	bool inQuotes = false, inChord = false;
+	for (size_t i = 0; i < line.size(); i++) {
+		char c = line[i];
+		char before = (i > 0 ? line[i-1] : ' ');
+		if (c == '"') inQuotes = !inQuotes;
+		// (not a hairpin, \< or \>, nor an accent, ->)
+		if (!inQuotes && c == '<' && before != '\\') inChord = true;
+		else if (!inQuotes && c == '>' && inChord && before != '\\' && before != '-') inChord = false;
+		if (c == ' ' && !inQuotes && !inChord) {
+			tokens.push_back(token);
+			token.clear();
+		}
+		else token += c;
+	}
+	tokens.push_back(token);
+	static const std::vector<std::string> commandsWithArgument = {"\\tuplet", "\\tup", "\\ottava", "\\ott", "\\clef"};
+	std::string previous;
+	bool skipNext = false;
+	for (std::string& t : tokens) {
+		if (t.empty()) continue;
+		if (skipNext) {
+			skipNext = false;
+			continue;
+		}
+		if (t[0] == '\\') {
+			if (std::find(commandsWithArgument.begin(), commandsWithArgument.end(), t) != commandsWithArgument.end()) skipNext = true;
+			continue;
+		}
+		// the end of the pitch (or chord, or rest), where its duration starts
+		size_t pos;
+		if (t[0] == '<') {
+			pos = t.find('>');
+			if (pos == std::string::npos) continue;
+			pos++;
+		}
+		else if (t[0] >= 'a' && t[0] <= 'g') {
+			pos = 1;
+			while (pos < t.size() && isalpha((unsigned char)t[pos])) pos++;
+			while (pos < t.size() && (t[pos] == '\'' || t[pos] == ',')) pos++;
+		}
+		else if (t[0] == 'r') pos = 1;
+		else if (isdigit((unsigned char)t[0])) pos = 0;
+		else continue;
+		size_t end = pos;
+		while (end < t.size() && isdigit((unsigned char)t[end])) end++;
+		if (end == pos) continue;
+		while (end < t.size() && t[end] == '.') end++;
+		std::string duration = t.substr(pos, end - pos);
+		if (pos > 0 && duration == previous) t.erase(pos, end - pos);
+		previous = duration;
+	}
+	std::string result;
+	for (size_t i = 0; i < tokens.size(); i++) result += (i > 0 ? " " : "") + tokens[i];
+	return result;
 }
