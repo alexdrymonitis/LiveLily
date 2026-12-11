@@ -1850,10 +1850,15 @@ CmdOutput Session::cmdTempo(CmdInput& cmdInput, int lineNum, int numLines)
 			sharedData.beatAtValues[bar] = {sharedData.BPMMultiplier[bar]};
 			sharedData.beatAtDifferentThanDivisor[bar] = true;
 			sharedData.BPMTempi[bar] = tempoVal;
-			// convert BPM to ms
-			sharedData.tempoMs[bar] = 1000.0 / ((float)(sharedData.BPMTempi[bar]  * sharedData.BPMMultiplier[bar]) / 60.0);
-			// get the tempo of the minimum duration
-			sharedData.tempo[bar] = sharedData.tempoMs[bar] / (MINDUR / sharedData.denominator[bar]);
+			// the tempo of the minimum duration, from the length of the unit of the tempo in it (e.g. 96 for 4.), with its dots
+			// and the duration of a beat of the meter (BPMMultiplier is a whole number of beats, for the beats of the bar, see \beatat
+			// so it can't be the length of the unit, e.g. 4. in 3/4 is a beat and a half)
+			const std::string& unit = cmdInput.inputVec[1];
+			int unitBase = stoi(unit.substr(0, unit.find('.')));
+			int numDots = (int)std::count(unit.begin(), unit.end(), '.');
+			double unitTicks = ((double)MINDUR / unitBase) * (2.0 - 1.0 / (double)(1 << numDots));
+			sharedData.tempo[bar] = 60000.0 / ((double)sharedData.BPMTempi[bar] * unitTicks);
+			sharedData.tempoMs[bar] = sharedData.tempo[bar] * (MINDUR / sharedData.denominator[bar]);
 			// get the usec duration of the PPQM
 			sharedData.PPQNPerUs[bar] = (uint64_t)(sharedData.tempoMs[bar] / (float)sharedData.PPQN) * 1000;
 			if (cmdInput.inputVec[1].find(".") != std::string::npos) {
