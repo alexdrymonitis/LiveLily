@@ -265,6 +265,12 @@ void Session::setup(Color foreground)
 	// the widths of the units of \editor.alignment
 	commandsMap[livelily]['s']["short"] = Colors::skyBlue;
 	commandsMap[livelily]['l']["long"] = Colors::skyBlue;
+	// the trill notes of \trill.to
+	commandsMap[livelily]['n']["natural"] = Colors::skyBlue;
+	commandsMap[livelily]['s']["semitone"] = Colors::skyBlue;
+	commandsMap[livelily]['w']["wholetone"] = Colors::skyBlue;
+	// the last argument of \apply that fills its line without rests
+	commandsMap[livelily]['n']["norests"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["onlast"] = Colors::skyBlue;
 	commandsMap[livelily]['b']["below"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["onoctave"] = Colors::skyBlue;
