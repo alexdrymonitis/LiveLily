@@ -29,6 +29,29 @@ onset, unless it has its own, like below:
 
 There can't be more notes than onsets.
 
+Durations after the notes give the notes their durations,
+one for all of them, or one for each:
+
+\inst1 \apply {\1.\kick <c' ees'> d' fis' 4}
+\inst1 \apply {\1.\kick <c' ees'> d' fis' 8 4 2}
+
+The onsets stay where they are, so a note that is longer
+than the time until the next note (or the end of the bar)
+gets all of that time, and a shorter one is followed by a
+rest. A duration for all the notes can have a dynamic,
+which the first note gets, and articulations, which all of
+them get (e.g. 4\f-.).
+
+norests at the end, after notes without durations, makes
+every note last until the next one, over the rests of the
+line, so that the line has no rests (but one before its
+first onset, as the notes don't move):
+
+\inst1 \apply {\1.\inst2 c' <c' ees'> norests}
+
+With the line above, this gives
+c'2 <c' ees'>2
+
 With durations, the notes of the onsets of the line go to
 the durations in turn, and start again from the first note
 if there are more durations than notes:

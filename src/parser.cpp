@@ -1176,9 +1176,32 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 	}
 	// a duration is a number with dots, maybe followed by a dynamic or articulations (e.g. 4. or 8\f), and a rest starts with r
 	auto isDurationArg = [](const std::string& str) { return !str.empty() && (isdigit(str[0]) || (str[0] == 'r' && (str.size() == 1 || isdigit(str[1])))); };
-	bool durationsMode = isDurationArg(args[1]);
-	for (size_t i = 1; i < args.size(); i++) {
-		if (isDurationArg(args[i]) != durationsMode) return fail("the arguments after the bar must be either notes or durations, not both");
+	// the arguments after the bar: durations, or notes, which can be followed by durations for them (one for all of them, or one for
+	// each), or by norests, at the end
+	std::vector<std::string> values(args.begin() + 1, args.end());
+	bool noRests = (!values.empty() && values.back() == "norests");
+	if (noRests) values.pop_back();
+	if (values.empty()) return fail("norests goes after the notes");
+	bool durationsMode = isDurationArg(values[0]);
+	size_t numNoteArgs = values.size();
+	if (durationsMode) {
+		if (noRests) return fail("norests goes with notes, not with durations");
+		for (const std::string& value : values) {
+			if (!isDurationArg(value)) return fail("the arguments after the bar must be either notes or durations, not both");
+		}
+	}
+	else {
+		for (size_t i = 0; i < values.size(); i++) {
+			if (isDurationArg(values[i])) {
+				numNoteArgs = i;
+				break;
+			}
+		}
+		for (size_t i = numNoteArgs; i < values.size(); i++) {
+			if (!isDurationArg(values[i])) return fail("the durations of the notes come after all the notes");
+			if (values[i][0] == 'r') return fail(values[i] + ": the durations of the notes can't be rests");
+		}
+		if (noRests && numNoteArgs < values.size()) return fail("norests goes with notes without durations, as it gives them their durations");
 	}
 
 	if (durationsMode) {
@@ -1216,12 +1239,12 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 			return chord + ">";
 		};
 		size_t noteNdx = 0;
-		for (size_t i = 1; i < args.size(); i++) {
-			if (args[i][0] == 'r') {
-				output.push_back(args[i]);
+		for (const std::string& value : values) {
+			if (value[0] == 'r') {
+				output.push_back(value);
 				continue;
 			}
-			output.push_back(spell(onsets[noteNdx % onsets.size()]) + args[i]);
+			output.push_back(spell(onsets[noteNdx % onsets.size()]) + value);
 			noteNdx++;
 		}
 		return std::make_pair(std::string(), output);
@@ -1234,8 +1257,8 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 	}
 	// every note is its pitch (a note, or a chord in angle brackets), and what follows it (dynamics, articulations, etc.)
 	std::vector<std::pair<std::string, std::string>> argNotes;
-	for (size_t i = 1; i < args.size(); i++) {
-		const std::string& arg = args[i];
+	for (size_t i = 0; i < numNoteArgs; i++) {
+		const std::string& arg = values[i];
 		size_t pitchEnd;
 		if (arg[0] == '<') {
 			pitchEnd = arg.find('>');
@@ -1257,6 +1280,41 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 	if (argNotes.size() > onsets.size()) {
 		return fail(std::to_string(argNotes.size()) + " notes are more than the " + std::to_string(onsets.size()) + " onsets of " + source);
 	}
+	// the durations of the notes, one for all of them, or one for each, as lengths (with their dots), and the marks after them
+	// (e.g. 4\f), which the notes take, unless they have their own
+	size_t numDurations = values.size() - numNoteArgs;
+	if (numDurations > 1 && numDurations != argNotes.size()) {
+		return fail(std::to_string(numDurations) + " durations for " + std::to_string(argNotes.size()) + " notes, there can be one for all of them, or one for each");
+	}
+	std::vector<int> wantedLengths;
+	for (size_t i = numNoteArgs; i < values.size(); i++) {
+		const std::string& value = values[i];
+		size_t end = 0;
+		while (end < value.size() && isdigit((unsigned char)value[end])) end++;
+		int base = std::stoi(value.substr(0, end));
+		if (base <= 0 || base > MINDUR || (base & (base - 1)) != 0) return fail(value + ": not a duration");
+		int length = MINDUR / base, addition = length;
+		while (end < value.size() && value[end] == '.') {
+			addition /= 2;
+			length += addition;
+			end++;
+		}
+		wantedLengths.push_back(length);
+		std::string marks = value.substr(end);
+		// one duration for all the notes gives its articulations to all of them, and its dynamic (or hairpin) to the first
+		std::string articulationMarks;
+		for (size_t c = 0; c + 1 < marks.size(); c++) {
+			if ((marks[c] == '-' || marks[c] == '^' || marks[c] == '_') && std::string("^+-!>._").find(marks[c+1]) != std::string::npos) {
+				articulationMarks += marks.substr(c, 2);
+				c++;
+			}
+		}
+		for (size_t k = 0; k < argNotes.size(); k++) {
+			if (numDurations == 1) argNotes[k].second += (k == 0 ? marks : articulationMarks);
+			else if (k == i - numNoteArgs) argNotes[k].second += marks;
+		}
+	}
+	if (wantedLengths.size() == 1) wantedLengths.assign(argNotes.size(), wantedLengths[0]);
 	// the start of every event in the bar
 	std::vector<int> starts(numEvents, 0);
 	int barLength = 0;
@@ -1267,6 +1325,7 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 	// the onset of every note, the one closest to an equal part of the bar, leaving enough onsets for the notes after it
 	size_t numNotes = argNotes.size();
 	std::vector<int> noteOfEvent(numEvents, -1);
+	std::vector<size_t> eventOfNote(numNotes, 0);
 	int prevOnset = -1;
 	for (size_t k = 0; k < numNotes; k++) {
 		double target = (double)barLength * k / numNotes;
@@ -1277,6 +1336,7 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 			if (std::fabs(starts[onsets[o]] - target) < std::fabs(starts[onsets[best]] - target)) best = o;
 		}
 		noteOfEvent[onsets[best]] = (int)k;
+		eventOfNote[k] = onsets[best];
 		prevOnset = best;
 	}
 	// the durations, plain and dotted, in units of the minimum duration, from the longest to the shortest
@@ -1327,13 +1387,27 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 		size_t event; // the onset of a note
 	};
 	std::vector<Segment> segments;
+	if (!wantedLengths.empty()) {
+		// with durations, every note lasts its duration, or until the onset of the next note, if that comes first, as the onsets
+		// don't move, and a rest fills the rest of the time until then (as before the first note)
+		int firstStart = starts[eventOfNote[0]];
+		if (firstStart > 0) segments.push_back({-1, firstStart, 0});
+		for (size_t k = 0; k < numNotes; k++) {
+			int start = starts[eventOfNote[k]];
+			int next = (k + 1 < numNotes ? starts[eventOfNote[k+1]] : barLength);
+			int length = std::min(wantedLengths[k], next - start);
+			segments.push_back({(int)k, length, eventOfNote[k]});
+			if (next - start > length) segments.push_back({-1, next - start - length, 0});
+		}
+	}
 	int activeNote = -1;
-	for (size_t i = 0; i < numEvents; i++) {
+	for (size_t i = 0; i < numEvents && wantedLengths.empty(); i++) {
 		if (noteOfEvent[i] >= 0) {
 			activeNote = noteOfEvent[i];
 			segments.push_back({activeNote, durs[i], i});
 		}
-		else if (isRest(i) || activeNote < 0) {
+		// (with norests, a note lasts until the next one, also over the rests of the line)
+		else if ((isRest(i) && !noRests) || activeNote < 0) {
 			// a rest of the line, or an onset without a note after a rest, which ends the note before it
 			activeNote = -1;
 			if (!segments.empty() && segments.back().note < 0) segments.back().length += durs[i];
