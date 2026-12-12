@@ -21,7 +21,11 @@ rests of the line stay as they are, and an onset without a
 note right after a rest is a rest. If the line is
 c'4 cis'8 r c'16 ees' r ees' cis'4
 the line above gives
-c'4. r8 <c' ees'>8 r4.
+c'4. r8 <c' ees'>8 r8 r4
+The durations follow the beats of the bar (see \beatat): a
+note or rest that starts between two beats is written up to
+the next beat, and tied from there, e.g. a quarter on the
+last 16th of a beat is d'16~ 8.
 Every note gets the dynamic and the articulations of its
 onset, unless it has its own, like below:
 

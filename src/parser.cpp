@@ -1418,10 +1418,40 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 			segments.back().length += durs[i];
 		}
 	}
+	// the beats of the bar (see \beatat), in units of the minimum duration, so that the durations follow them: a note or rest that
+	// starts between two beats is written up to the next beat, and then from there, e.g. a quarter on the last 16th of a beat
+	// is written 16~ 8. (one that starts on a beat is written with the longest durations it can, also over more beats)
+	int thisBar = getLastBarIndex();
+	int beatBar = (sharedData.denominator.count(thisBar) ? thisBar : sourceBar);
+	int beatUnit = MINDUR / std::max(1, sharedData.denominator[beatBar]);
+	std::vector<int> beatValues = sharedData.beatAtValues[beatBar];
+	if (beatValues.empty()) beatValues = {1};
+	std::vector<int> beatStarts;
+	for (int pos = 0, b = 0; pos < barLength; b++) {
+		beatStarts.push_back(pos);
+		pos += std::max(1, beatValues[b % beatValues.size()]) * beatUnit;
+	}
+	auto beatParts = [&](int start, int length, std::vector<std::string>& result) {
+		while (length > 0) {
+			int chunk = length;
+			bool onBeat = (std::find(beatStarts.begin(), beatStarts.end(), start) != beatStarts.end());
+			if (!onBeat) {
+				auto nextBeat = std::upper_bound(beatStarts.begin(), beatStarts.end(), start);
+				if (nextBeat != beatStarts.end()) chunk = std::min(length, *nextBeat - start);
+			}
+			if (!durationsOf(chunk, result)) return false;
+			start += chunk;
+			length -= chunk;
+		}
+		return true;
+	};
 	int lastDynamic = -2;
+	int segmentStart = 0;
 	for (const Segment& seg : segments) {
 		std::vector<std::string> parts;
-		if (!durationsOf(seg.length, parts)) return fail("the durations of " + source + " can't be applied");
+		bool written = beatParts(segmentStart, seg.length, parts);
+		segmentStart += seg.length;
+		if (!written) return fail("the durations of " + source + " can't be applied");
 		if (seg.note < 0) {
 			for (const std::string& part : parts) output.push_back("r" + part);
 			continue;
@@ -1443,9 +1473,10 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 				if (a > 0 && a < (int)articulationChars.size()) carried += std::string("-") + articulationChars[a];
 			}
 		}
-		// a length that one duration can't write is written with ties
+		// a length that one duration can't write (or that goes over a beat) is written with ties, where the parts after the first
+		// are durations only, as a duration after a tie is the note it is tied from (e.g. d'16~ 8.)
 		for (size_t p = 0; p < parts.size(); p++) {
-			std::string token = pitch + parts[p];
+			std::string token = (p == 0 ? pitch : "") + parts[p];
 			if (p == 0) token += carried + after;
 			if (p + 1 < parts.size()) token += "~";
 			output.push_back(token);
