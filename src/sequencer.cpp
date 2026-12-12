@@ -230,6 +230,8 @@ void Sequencer::silenceInstrument(Instrument& inst)
 {
 	inst.setGlissandoStart(false);
 	inst.dynamicsRampActive = false;
+	inst.accentDropActive = false;
+	stopTrill(inst);
 	if (inst.isMidi()) {
 		for (auto& note : inst.midiNoteVoices) {
 			int channel = midiVoiceChannel(inst, note.second);
@@ -586,6 +588,173 @@ int Sequencer::startDynamicsRamp(Instrument& inst, int bar, std::pair<float, int
 }
 
 //--------------------------------------------------------------
+bool Sequencer::hasArticulation(Instrument& inst, int bar, int noteNdx, int articulation)
+{
+	auto it = inst.articulations.find(bar);
+	if (it == inst.articulations.end() || noteNdx < 0 || noteNdx >= (int)it->second.size()) return false;
+	return std::find(it->second[noteNdx].begin(), it->second[noteNdx].end(), articulation) != it->second[noteNdx].end();
+}
+
+//--------------------------------------------------------------
+std::pair<int, int> Sequencer::articulationLevels(Instrument& inst, int bar, int noteNdx, int velocity)
+{
+	// the velocity of the attack of a note, and of its body, with its articulations (1 marcato, 3 tenuto, 5 accent, 7 portato)
+	// an accent is a dynamic louder (16), and a marcato two (32), and they drop back to the dynamic of the note after the attack
+	// (at the top, e.g. at \fff, the attack can't be louder, so the body is softer instead, by as much)
+	// a tenuto and a portato are a little louder (8 and 4), for all their duration
+	int boost = 0;
+	bool drops = false;
+	if (hasArticulation(inst, bar, noteNdx, 1)) {
+		boost = 32;
+		drops = true;
+	}
+	else if (hasArticulation(inst, bar, noteNdx, 5)) {
+		boost = 16;
+		drops = true;
+	}
+	else if (hasArticulation(inst, bar, noteNdx, 3)) boost = 8;
+	else if (hasArticulation(inst, bar, noteNdx, 7)) boost = 4;
+	if (boost == 0 || velocity <= 0) return std::make_pair(velocity, velocity);
+	int attack = std::min(127, velocity + boost);
+	int body = (drops ? std::max(1, std::min(velocity, attack - boost)) : attack);
+	return std::make_pair(attack, body);
+}
+
+//--------------------------------------------------------------
+void Sequencer::startAccentDrop(Instrument& inst, float from, float to)
+{
+	// the expression of a MIDI note (127 is its velocity), or the amplitude of a note of Python, drops from its attack to its body
+	// in a short time after the attack (see runArticulations())
+	inst.accentDropActive = true;
+	inst.accentDropFrom = from;
+	inst.accentDropTo = to;
+	inst.accentDropStartMs = inst.accentDropLastMs = Clock::millis();
+}
+
+//--------------------------------------------------------------
+void Sequencer::startTrill(Instrument& inst, int bar, int noteNdx, int velocity)
+{
+	// a trill alternates the notes of a note (or chord) with their trill notes, at the speed of \trill.speed, starting and ending
+	// on the notes, until the note ends (see runArticulations())
+	// the trill note is the next note name up, natural, or a semitone or a whole tone up, or a note (see \trill.to)
+	// and a rhythmic instrument plays its note again (a roll)
+	static const int naturalSemitones[7] = {0, 2, 4, 5, 7, 9, 11};
+	if (inst.notes.find(bar) == inst.notes.end() || noteNdx >= (int)inst.notes[bar].size()) return;
+	const std::vector<float>& notes = inst.notes[bar][noteNdx];
+	const std::vector<int>& midiNotes = inst.midiNotes[bar][noteNdx];
+	if (notes.empty() || notes[0] < 0) return;
+	float top = *std::max_element(notes.begin(), notes.end());
+	inst.trillMain = midiNotes;
+	inst.trillUpper.clear();
+	inst.trillMainFreqs.clear();
+	inst.trillUpperFreqs.clear();
+	for (size_t j = 0; j < notes.size(); j++) {
+		float interval = 0;
+		if (!inst.isRhythm()) {
+			if (sharedData->trillTo == 1) interval = 1;
+			else if (sharedData->trillTo == 2) interval = 2;
+			else if (sharedData->trillTo == 3) interval = sharedData->trillToNote - top;
+			else {
+				// the next note name up, natural, from the note as it is written (with its transposition and ottava)
+				const std::vector<std::vector<int>>& letters = inst.scoreNotes[bar];
+				const std::vector<std::vector<int>>& octaves = inst.scoreOctaves[bar];
+				if (noteNdx < (int)letters.size() && j < letters[noteNdx].size() && noteNdx < (int)octaves.size() && j < octaves[noteNdx].size()) {
+					int letter = std::max(0, std::min(6, letters[noteNdx][j]));
+					int ottava = (inst.scoreOttavas.count(bar) && noteNdx < (int)inst.scoreOttavas[bar].size() ? inst.scoreOttavas[bar][noteNdx] : 0);
+					float written = notes[j] + inst.getTransposition() - 12.0f * ottava;
+					int nextLetter = (letter + 1) % 7;
+					float upper = 48 + 12 * (octaves[noteNdx][j] + (letter == 6 ? 1 : 0)) + naturalSemitones[nextLetter];
+					interval = upper - written;
+				}
+				else {
+					interval = 1;
+				}
+				// a trill note that is not above the note (e.g. eis to f) is a semitone up
+				if (interval < 0.5f) interval = 1;
+			}
+			// a trill to the note itself plays it again
+			if (interval == 0) interval = 1;
+		}
+		int main = (j < midiNotes.size() ? midiNotes[j] : (int)notes[j]);
+		inst.trillUpper.push_back(main + (int)std::lround(interval));
+		inst.trillMainFreqs.push_back(midiToFreq(notes[j]));
+		inst.trillUpperFreqs.push_back(midiToFreq(notes[j] + interval));
+	}
+	int articulation = (inst.articulations.count(bar) && noteNdx < (int)inst.articulations[bar].size() && !inst.articulations[bar][noteNdx].empty() ?
+			inst.articulations[bar][noteNdx][0] : 0);
+	if (articulation < 0 || articulation > 7) articulation = 0;
+	int64_t now = Clock::millis();
+	int64_t soundMs = (int64_t)((double)inst.durs[bar][noteNdx] * sharedData->tempo[bar] * inst.durPercentages[articulation]);
+	inst.trillStepMs = std::max((int64_t)10, (int64_t)std::lround(1000.0 / std::max(1.0f, sharedData->trillSpeed)));
+	inst.trillNextMs = now + inst.trillStepMs;
+	inst.trillEndMs = now + soundMs;
+	inst.trillVel = std::max(1, std::min(127, velocity));
+	inst.trillUp = false;
+	inst.trillActive = true;
+}
+
+//--------------------------------------------------------------
+void Sequencer::stopTrill(Instrument& inst)
+{
+	// the trill notes that play stop (the notes of the note are stopped by the note off of the note)
+	if (!inst.trillActive) return;
+	inst.trillActive = false;
+	if (inst.trillUp && inst.isMidi()) {
+		for (int note : inst.trillUpper) midiNoteOff(inst, note);
+	}
+	inst.trillUp = false;
+}
+
+//--------------------------------------------------------------
+void Sequencer::runArticulations(int instNdx)
+{
+	Instrument& inst = sharedData->instruments.at(instNdx);
+	int64_t now = Clock::millis();
+	// the drop of an accent, in 80ms after its attack, in steps of GLISSGRAIN
+	if (inst.accentDropActive && now - inst.accentDropLastMs >= GLISSGRAIN) {
+		inst.accentDropLastMs = now;
+		const float dropMs = 80;
+		float progress = std::clamp((float)(now - inst.accentDropStartMs) / dropMs, 0.0f, 1.0f);
+		float value = inst.accentDropFrom + ((inst.accentDropTo - inst.accentDropFrom) * progress);
+		if (inst.isMidi()) {
+			midiExpression(inst, (int)std::lround(value));
+		}
+		else if (inst.sendToPython()) {
+#ifdef USEPYO
+			execPyo(inst.getName() + ".setAmp(" + std::to_string(value) + ")");
+#endif
+		}
+		if (progress >= 1) inst.accentDropActive = false;
+	}
+	// a trill goes to its trill notes and back, at its speed, and only up if it has the time to come back before the note ends
+	// and to end on the note for a whole step
+	if (!inst.trillActive || now < inst.trillNextMs) return;
+	inst.trillNextMs += inst.trillStepMs;
+	bool up = !inst.trillUp;
+	if (up && now + (2 * inst.trillStepMs) > inst.trillEndMs) return;
+	if (inst.isMidi()) {
+		const std::vector<int>& from = (up ? inst.trillMain : inst.trillUpper);
+		const std::vector<int>& to = (up ? inst.trillUpper : inst.trillMain);
+		for (int note : from) midiNoteOff(inst, note);
+		for (int note : to) midiNoteOn(inst, note, inst.trillVel, 0);
+	}
+	else if (inst.sendToPython()) {
+#ifdef USEPYO
+		if (inst.isRhythm()) {
+			execPyo(inst.getName() + ".play()");
+		}
+		else {
+			const std::vector<float>& freqs = (up ? inst.trillUpperFreqs : inst.trillMainFreqs);
+			std::string list;
+			for (size_t f = 0; f < freqs.size(); f++) list += (f > 0 ? "," : "") + std::to_string(freqs[f]);
+			execPyo(inst.getName() + ".setFreq(" + (freqs.size() > 1 ? "[" + list + "]" : list) + ")");
+		}
+#endif
+	}
+	inst.trillUp = up;
+}
+
+//--------------------------------------------------------------
 void Sequencer::runDynamicsRamp(int instNdx)
 {
 	Instrument& inst = sharedData->instruments.at(instNdx);
@@ -898,8 +1067,10 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 						// a glissando that is still running stops when the next note starts, so that its last pitch doesn't bend the new note
 						// (its last step can come at the same time as the next note, after it)
 						instMapIt->second.setGlissandoStart(false);
-						// the same for a crescendo or diminuendo during the previous note
+						// the same for a crescendo or diminuendo during the previous note, and for its articulation (an accent's drop, or a trill)
 						instMapIt->second.dynamicsRampActive = false;
+						instMapIt->second.accentDropActive = false;
+						stopTrill(instMapIt->second);
 						bool sendData;
 						if (instMapIt->second.getBarDataCounter() > 0) {
 							if (!instMapIt->second.isNoteTied(bar, instMapIt->second.getBarDataCounter()-1)) {
@@ -965,9 +1136,26 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 							}
 							if (instMapIt->second.sendToPython()) {
 #ifdef USEPYO
+								// the articulations of the note set its amplitude as they set the velocity of a MIDI note (see above)
+								// and an accent drops from its attack to the level of the note (a note in a crescendo or diminuendo
+								// has its amplitude from them, see startDynamicsRamp())
+								std::pair<float, int> rampCheck;
+								float amp = dynamics.first;
+								if (!dynamicsRampTarget(instMapIt->second, bar, instMapIt->second.getBarDataCounter(), rampCheck)) {
+									std::pair<int, int> levels = articulationLevels(instMapIt->second, bar, instMapIt->second.getBarDataCounter(), dynamics.second);
+									if (dynamics.second > 0 && (levels.first != dynamics.second || levels.second != dynamics.second)) {
+										float attack = dynamics.first * (float)levels.first / (float)dynamics.second;
+										float body = dynamics.first * (float)levels.second / (float)dynamics.second;
+										amp = std::min(1.0f, attack);
+										if (body < attack) startAccentDrop(instMapIt->second, amp, std::min(1.0f, body));
+									}
+								}
 								std::string pyoStr = instMapIt->second.getName();
-								pyoStr += (".setAmp(" + std::to_string(dynamics.first) + ")");
+								pyoStr += (".setAmp(" + std::to_string(amp) + ")");
 								execPyo(pyoStr);
+								if (hasArticulation(instMapIt->second, bar, instMapIt->second.getBarDataCounter(), 2)) {
+									startTrill(instMapIt->second, bar, instMapIt->second.getBarDataCounter(), dynamics.second);
+								}
 								if (instMapIt->second.isRhythm()) {
 									pyoStr.clear();
 									pyoStr = instMapIt->second.getName() + ".play()";
@@ -1011,6 +1199,8 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 					if (instMapIt->second.getSeqToggle()) {
 						if (!instMapIt->second.isNoteSlurred(bar, instMapIt->second.getBarDataCounter()) && \
 								!noteTiedToNext(instMapIt->second, bar, instMapIt->second.getBarDataCounter())) {
+							// a trill ends with the note, with the note off of its trill notes, if they play (see startTrill())
+							stopTrill(instMapIt->second);
 							sameNoteNdx = 0;
 							for (auto it = instMapIt->second.midiNotes[bar][instMapIt->second.getBarDataCounter()].begin(); it != instMapIt->second.midiNotes[bar][instMapIt->second.getBarDataCounter()].end(); ++it) {
 								if (!isNoteSame[sameNoteNdx++]) {
@@ -1024,8 +1214,10 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 						// a glissando that is still running stops when the next note starts, so that its last pitch doesn't bend the new note
 						// (its last step can come at the same time as the next note, after it)
 						instMapIt->second.setGlissandoStart(false);
-						// the same for a crescendo or diminuendo during the previous note
+						// the same for a crescendo or diminuendo during the previous note, and for its articulation (an accent's drop, or a trill)
 						instMapIt->second.dynamicsRampActive = false;
+						instMapIt->second.accentDropActive = false;
+						stopTrill(instMapIt->second);
 						bool sendData;
 						if (instMapIt->second.getBarDataCounter() > 0) {
 							if (!instMapIt->second.isNoteTied(bar, instMapIt->second.getBarDataCounter()-1)) {
@@ -1072,8 +1264,16 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 							if (dynamicsRampTarget(instMapIt->second, bar, instMapIt->second.getBarDataCounter(), rampTarget)) {
 								noteVel = startDynamicsRamp(instMapIt->second, bar, dynamics, rampTarget);
 							}
-							else if (instMapIt->second.lastExpressionSent != 127) {
-								midiExpression(instMapIt->second, 127);
+							else {
+								if (instMapIt->second.lastExpressionSent != 127) midiExpression(instMapIt->second, 127);
+								// the articulations of the note: an accent or a marcato starts louder and drops to the level of the note
+								// with the expression controller, and a tenuto or a portato is a little louder (a note in a crescendo
+								// or a diminuendo has its level from them, see startDynamicsRamp())
+								std::pair<int, int> levels = articulationLevels(instMapIt->second, bar, instMapIt->second.getBarDataCounter(), noteVel);
+								noteVel = levels.first;
+								if (levels.second < levels.first) {
+									startAccentDrop(instMapIt->second, 127, (float)std::lround(127.0 * levels.second / std::max(1, levels.first)));
+								}
 							}
 							// then send the note on messages
 							// the notes of a chord with a glissando play on a channel each, so each bends on its own (see startGlissando())
@@ -1086,6 +1286,9 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 								if ((!isNoteSame[sameNoteNdx++] && !held) || sequencerStart) {
 									midiNoteOn(instMapIt->second, *it, noteVel, voice);
 								}
+							}
+							if (hasArticulation(instMapIt->second, bar, instMapIt->second.getBarDataCounter(), 2)) {
+								startTrill(instMapIt->second, bar, instMapIt->second.getBarDataCounter(), dynamics.second);
 							}
 							visualEditorElement(instMapIt, bar, instMapIt->second.getBarDataCounter(), true);
 						}
@@ -1123,9 +1326,11 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 				}
 			}
 			else {
-				// a glissando that is still running stops at a rest too
+				// a glissando that is still running stops at a rest too, and so does the articulation of the note before it
 				instMapIt->second.setGlissandoStart(false);
 				instMapIt->second.dynamicsRampActive = false;
+				instMapIt->second.accentDropActive = false;
+				stopTrill(instMapIt->second);
 				// a rest is highlighted in the editor for its whole duration, if it is written as a rest (see Workspace::getActiveEditorNoteSpans())
 				// so it is set when it starts, and the next note or rest replaces it
 				// this branch is also called for the notes of a muted instrument, which are not highlighted, and stop the highlight of a rest
@@ -1401,6 +1606,7 @@ void Sequencer::playDelayedInstrument(std::map<int, Instrument>::iterator instMa
 	int toggleBefore = inst.getSeqToggle();
 	runGlissando(instMapIt->first, inst.soundBar);
 	runDynamicsRamp(instMapIt->first);
+	runArticulations(instMapIt->first);
 	fireNote(instMapIt, inst.soundBar, (uint64_t)now, false);
 	if (inst.barDataCounter != stepBefore || inst.getSeqToggle() != toggleBefore) inst.soundFirstStep = false;
 	aheadPass = false;
@@ -1815,6 +2021,7 @@ bool Sequencer::step()
 					}
 					runGlissando(instMapIt->first, bar); // this function determines whethere there are any active glissandi
 					runDynamicsRamp(instMapIt->first); // the same for crescendi and diminuendi during notes
+					runArticulations(instMapIt->first); // and for the drop of an accent and for trills (see startTrill())
 					fireNote(instMapIt, bar, timeStamp, false); // last argument is for loops that are being checked
 					//if (checkLoop) {
 					//	int barToCheck = sharedData->loopData[loopToCheckNdx][loopToCheckBarNdx];

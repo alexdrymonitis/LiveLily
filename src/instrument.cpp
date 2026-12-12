@@ -24,7 +24,8 @@ Instrument::Instrument()
 	durPercentages[4] = staccatissimoDur;
 	durPercentages[5] = 0.75;
 	durPercentages[6] = staccatoDur;
-	durPercentages[7] = 0.75;
+	// portato, between legato and staccato
+	durPercentages[7] = 0.85;
 
 	beatCounter = 0;
 	barCounter = 0;
@@ -257,6 +258,10 @@ int Instrument::setDuration(std::string subcommand, float dur)
 	}
 	else if (subcommand.compare("tenuto") == 0) {
 		setTenutoDur(dur);
+		return 0;
+	}
+	else if (subcommand.compare("portato") == 0) {
+		durPercentages[7] = dur;
 		return 0;
 	}
 	return 1;

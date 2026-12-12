@@ -383,6 +383,9 @@ class Session
 		// writes bars to a MusicXML or MIDI file (\barname.export, \loopname.export, and \score.export, see ScoreExporter)
 		// with the arguments of the method (the format and the path, if any), and the name of the file if there is no path
 		CmdOutput exportScore(const std::vector<ExportBar>& bars, const std::string& name, const std::vector<std::string>& args);
+		// \trill.speed and \trill.to, the speed of trills and the note they go to, as it is written for \trill.to
+		CmdOutput cmdTrill(CmdInput& cmdInput, int lineNum, int numLines);
+		std::string trillToName;
 		// \sndfont.gain, the gain of the SoundFonts
 		CmdOutput cmdSndfont(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdList(CmdInput& cmdInput, int lineNum, int numLines);

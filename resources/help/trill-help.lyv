@@ -1,0 +1,29 @@
+A note with a trill (-+, e.g. e'2-+) alternates with its
+trill note while it sounds, starting and ending on the
+note. The trill note is the next note name up, natural
+(e'-+ trills with f', b-+ with c', fis'-+ with g'), as
+LiveLily has no key signature, and a rhythmic instrument
+plays its note again and again (a roll).
+
+\trill.to sets the trill note of all the trills from then on:
+natural (the default), semitone, or wholetone, for a trill
+note a semitone or a whole tone up, or a note, which all
+trills go to:
+
+\trill.to wholetone
+\trill.to gis''
+\trill.to natural
+
+\trill.speed sets how many notes a trill plays in a second,
+from 1 to 50, 12 by default:
+
+\trill.speed 16
+
+Without an argument, they give what they are set to:
+
+\print \trill.to
+\print \trill.speed
+
+A trill lasts as long as its note sounds (see \help \notedur),
+and goes to the trill note only if it has time to come back
+to the note for a whole step before it ends.

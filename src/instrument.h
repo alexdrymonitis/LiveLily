@@ -201,6 +201,19 @@ class Instrument
 		// and the expression controller (CC 11) changes their level (127 is the full velocity)
 		int dynamicsRampVel = 127;
 		int lastExpressionSent = 127;
+		// the articulation the sequencer plays during the current note (see Sequencer::startAccentDrop() and startTrill()):
+		// the drop of an accent (or marcato) from its louder attack to the level of the note, as the expression of a MIDI note
+		// (127 is its velocity), or the amplitude of a note of Python, and a trill, which alternates the notes with their trill notes
+		bool accentDropActive = false;
+		int64_t accentDropStartMs = 0;
+		int64_t accentDropLastMs = 0;
+		float accentDropFrom = 127, accentDropTo = 127;
+		bool trillActive = false;
+		bool trillUp = false;
+		int64_t trillNextMs = 0, trillEndMs = 0, trillStepMs = 83;
+		int trillVel = 64;
+		std::vector<int> trillMain, trillUpper;
+		std::vector<float> trillMainFreqs, trillUpperFreqs;
 		// false until the sequencer sets the time of the instrument (see Sequencer::threadedFunction())
 		// an instrument added while the sequencer plays (with \insts.add) starts playing at the start of the next bar
 		bool timeSynced = false;

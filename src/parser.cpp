@@ -1705,6 +1705,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\buffersize", {&Session::cmdBuffersize, {ArgsMode::values}}},
 		{"\\clicktrack", {&Session::cmdClicktrack, {ArgsMode::values}, true}},
 		{"\\sndfont", {&Session::cmdSndfont, {ArgsMode::values}, true}},
+		{"\\trill", {&Session::cmdTrill, {ArgsMode::values}, true}},
 		{"\\closeserialport", {&Session::cmdCloseserialport, {ArgsMode::values, true}}},
 		{"\\cursor", {&Session::cmdCursor, {ArgsMode::values}}},
 		{"\\framerate", {&Session::cmdFramerate, {ArgsMode::values}}},
@@ -3612,6 +3613,65 @@ CmdOutput Session::exportScore(const std::vector<ExportBar>& bars, const std::st
 }
 
 //--------------------------------------------------------------
+CmdOutput Session::cmdTrill(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \\trill.speed sets how many notes a trill plays in a second (12 by default), and \\trill.to the note it goes to: natural
+	// (the next note name up, without accidental, the default), semitone, wholetone, or a note (e.g. gis''), which all trills go to
+	// without an argument, they give what they are set to (see Sequencer::startTrill())
+	const std::string& command = cmdInput.inputVec[0];
+	if (command == "\\trill") return genError("\\trill takes a method, speed or to, e.g. \\trill.speed 16");
+	std::string method = command.substr(command.find('.') + 1);
+	if (method == "speed") {
+		if (cmdInput.inputVec.size() == 1) {
+			std::ostringstream speed;
+			speed << sharedData.trillSpeed;
+			return genOutput(speed.str());
+		}
+		if (cmdInput.inputVec.size() != 2 || (!isNumber(cmdInput.inputVec[1]) && !isFloat(cmdInput.inputVec[1]))) {
+			return genError("\\trill.speed takes one argument, the number of notes a trill plays in a second");
+		}
+		double speed = std::stod(cmdInput.inputVec[1]);
+		if (speed < 1 || speed > 50) return genError("the speed of trills must be from 1 to 50 notes in a second, not " + cmdInput.inputVec[1]);
+		sharedData.trillSpeed = (float)speed;
+		return CmdOutput();
+	}
+	if (method != "to") return genError(method + ": unknown method of \\trill");
+	static const std::vector<std::string> modes = {"natural", "semitone", "wholetone"};
+	if (cmdInput.inputVec.size() == 1) {
+		if (sharedData.trillTo < 3) return genOutput(modes[sharedData.trillTo]);
+		return genOutput(trillToName);
+	}
+	if (cmdInput.inputVec.size() != 2) return genError("\\trill.to takes one argument, natural, semitone, wholetone, or a note");
+	const std::string& to = cmdInput.inputVec[1];
+	auto mode = std::find(modes.begin(), modes.end(), to);
+	if (mode != modes.end()) {
+		sharedData.trillTo = (int)(mode - modes.begin());
+		return CmdOutput();
+	}
+	// a note, its name with its accidentals (is, es, ih, eh) and its octave marks, where c is MIDI note 48
+	static const std::string letters = "cdefgab";
+	static const int semitones[] = {0, 2, 4, 5, 7, 9, 11};
+	size_t letter = (to.empty() ? std::string::npos : letters.find(to[0]));
+	if (letter == std::string::npos) return genError(to + ": \\trill.to takes natural, semitone, wholetone, or a note");
+	double pitch = 48 + semitones[letter];
+	size_t pos = 1;
+	while (pos + 1 < to.size() && (to[pos] == 'i' || to[pos] == 'e') && (to[pos+1] == 's' || to[pos+1] == 'h')) {
+		double step = (to[pos+1] == 's' ? 1.0 : 0.5);
+		pitch += (to[pos] == 'i' ? step : -step);
+		pos += 2;
+	}
+	while (pos < to.size() && (to[pos] == '\'' || to[pos] == ',')) {
+		pitch += (to[pos] == '\'' ? 12 : -12);
+		pos++;
+	}
+	if (pos != to.size()) return genError(to + ": \\trill.to takes natural, semitone, wholetone, or a note");
+	sharedData.trillTo = 3;
+	sharedData.trillToNote = (float)pitch;
+	trillToName = to;
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
 CmdOutput Session::cmdSndfont(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	// \sndfont.gain 1 sets the gain of the synthesizer of the SoundFonts, for all of them, from 0 to 10 (0.2 by default, which is
@@ -4280,7 +4340,7 @@ CmdOutput Session::cmdNotedur(CmdInput& cmdInput, int lineNum, int numLines)
 	if (percentage > 100) {
 		return genError("percentage to \\notedur." + subcommand + " can't be over 100%");
 	}
-	if (subcommand != "normal" && subcommand != "staccato" && subcommand != "staccatissimo" && subcommand != "tenuto") {
+	if (subcommand != "normal" && subcommand != "staccato" && subcommand != "staccatissimo" && subcommand != "tenuto" && subcommand != "portato") {
 		return genError(subcommand + ": unknown \\notedur method");
 	}
 	// stored, so that instruments created afterwards get it too (see initializeInstrument())

@@ -166,6 +166,14 @@ class Sequencer
 		// for MIDI instruments, it returns the velocity of the note, and sends the expression controller it starts with
 		int startDynamicsRamp(Instrument& inst, int bar, std::pair<float, int> from, std::pair<float, int> to);
 		void runDynamicsRamp(int instNdx);
+		// the articulations of a note: the velocity of its attack and the level of its body (see articulationLevels()), the drop of
+		// an accent from its attack to its body, after the attack, and a trill, which alternates the notes with their trill notes
+		std::pair<int, int> articulationLevels(Instrument& inst, int bar, int noteNdx, int velocity);
+		bool hasArticulation(Instrument& inst, int bar, int noteNdx, int articulation);
+		void startAccentDrop(Instrument& inst, float from, float to);
+		void startTrill(Instrument& inst, int bar, int noteNdx, int velocity);
+		void stopTrill(Instrument& inst);
+		void runArticulations(int instNdx);
 		// sends the dynamic of an instrument during a crescendo or diminuendo
 		void sendDynamic(Instrument& inst, std::pair<float, int> dynamic);
 		// sends the expression controller (CC 11) to all channels of a MIDI instrument

@@ -262,7 +262,8 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 		{"\\clicktrack", {"pan", "tune", "volume"}},
 		{"\\sndfont", {"gain"}},
 		{"\\maestro", {"levareaddr", "mainaddr", "toggleaddr", "valndx", "valthresh"}},
-		{"\\notedur", {"normal", "staccatissimo", "staccato", "tenuto"}}
+		{"\\notedur", {"normal", "portato", "staccatissimo", "staccato", "tenuto"}},
+		{"\\trill", {"speed", "to"}}
 	};
 	return names;
 }

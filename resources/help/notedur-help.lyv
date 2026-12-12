@@ -12,6 +12,7 @@ normal: notes without articulation
 staccato: notes with a staccato (default 50)
 staccatissimo: notes with a staccatissimo (default 25)
 tenuto: notes with a tenuto (default 90)
+portato: notes with a portato (-_, default 85)
 
 For example, the line below makes staccato notes last
 30% of their duration:
@@ -22,3 +23,14 @@ Instruments created after this command is called, e.g.
 with \insts.add, get the values it sets too.
 Using a method name not listed above gives an
 "unknown \notedur method" error.
+
+Besides their durations, the articulations change how the
+notes play, with MIDI, SoundFonts, and stacks of Pyo:
+an accent (->) starts a dynamic louder, and drops back to
+the dynamic of the note right after its attack, and a
+marcato (-^) starts two dynamics louder. At the top (e.g.
+at \fff) the attack can't be louder, so the note is softer
+after it instead. A tenuto (--) and a portato (-_) are a
+little louder, and a trill (-+) alternates with its trill
+note (see \help \trill). A note in a crescendo or a
+diminuendo plays with its dynamics only.
