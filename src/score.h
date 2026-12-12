@@ -196,6 +196,11 @@ class Notes
 		void setDynamicsRampOpenAtEnd(int bar, bool open);
 		void drawThickLine(float x1, float y1, float x2, float y2);
 		int drawRest(int bar, int restDur, float x, float yStartPnt, Color color, float yOffset);
+		// the notes that are clusters (see \cluster), which are drawn as LilyPond draws them (see drawClusters())
+		void setClusters(int bar, const std::vector<bool>& isCluster);
+		bool isClusterNote(int bar, unsigned noteNdx);
+		void drawClusters(int bar, float xStartPnt, float yStartPnt, float yOffset, float xCoef, bool animation);
+		std::map<int, std::vector<bool>> clusters;
 		void drawAccidentals(int bar, float xStartPnt, float yStartPnt, float yOffset, float xCoef);
 		// whether an accidental index (see accSyms) is drawn (not -1 for no accidental, or 9 for an accidental that is not repeated)
 		bool isDrawnAccidental(int ndx);

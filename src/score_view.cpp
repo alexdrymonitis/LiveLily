@@ -39,6 +39,7 @@ void ScoreView::setScoreNotes(Instrument& inst, int bar, int numerator, int deno
 {
 	//setMeter(bar, numerator, denominator, numBeats);
 	staff.setTempo(bar, BPMTempo, beatAtValue, hasDot);
+	notesObj.setClusters(bar, inst.isCluster.count(bar) ? inst.isCluster[bar] : std::vector<bool>());
 	notesObj.setNotes(bar,
 			inst.scoreNotes[bar],
 			inst.scoreAccidentals[bar],

@@ -2799,7 +2799,9 @@ void Notes::drawNotes(int bar, int loopNdx, std::vector<int> *v, float xStartPnt
 		if (loopNdx > 0) insertNaturalSigns(bar, loopNdx, v);
 		for (unsigned i = 0; i < allNotes.at(bar).size(); i++) {
 			Color restsColor = notesColor;
-			for (unsigned j = 0; j < allNotes.at(bar).at(i).size(); j++) {
+			// a cluster has no noteheads, ledger lines, dots, stem, or flag, as it is drawn as a shape (see drawClusters())
+			bool cluster = isClusterNote(bar, i);
+			for (unsigned j = 0; j < allNotes.at(bar).at(i).size() && !cluster; j++) {
 				if (hasExtraLines.at(bar).at(i).at(j)) {
 					float xStartLocal = xStartPnt + (allNoteCoordsX.at(bar).at(i).at(j) * xCoefLocal);
 					float yPos = yStartPnt + extraLinesYPos.at(bar).at(i).at(j) + yOffset;
@@ -2856,7 +2858,7 @@ void Notes::drawNotes(int bar, int loopNdx, std::vector<int> *v, float xStartPnt
 			}
 			// then draw the stems, which meet the edge of the notehead, as SMuFL attaches them: a stem up ends at the right edge of the notehead
 			// and a stem down starts at its left edge (the beams, the flags, and the brackets of tuplets are placed at the stems the same way)
-			if (hasStem.at(bar).at(i)) {
+			if (hasStem.at(bar).at(i) && !cluster) {
 				float x = xStartPnt + ((allNoteCoordsX.at(bar).at(i)[allChordsBaseIndexes.at(bar).at(i)] + (allNoteCoordsXOffset.at(bar).at(i) * allChordsChangeXCoef.at(bar).at(i))) * xCoefLocal);
 				if (stemDirections.at(bar).at(i) == 1) x += ((noteWidth / 2.0) - (lineWidth / 2.0));
 				else x -= ((noteWidth / 2.0) - (lineWidth / 2.0));
@@ -2866,7 +2868,7 @@ void Notes::drawNotes(int bar, int loopNdx, std::vector<int> *v, float xStartPnt
 			}
 			// then draw the individual tails
 			int numTailsLocal = log(actualDurs.at(bar).at(i)) / log(2) - 2;
-			if (actualDurs.at(bar).at(i) > 4 && !isNoteGroupped.at(bar).at(i) && numTailsLocal != 0 && allNotes.at(bar).at(i).at(0) > -1) {
+			if (actualDurs.at(bar).at(i) > 4 && !isNoteGroupped.at(bar).at(i) && numTailsLocal != 0 && allNotes.at(bar).at(i).at(0) > -1 && !cluster) {
 				// the flag of the duration (one glyph for the 8th, the 16th, and so on, see smufl.h), at the end of the stem
 				// from the left edge of the stem, where a SMuFL flag starts
 				float xPos = xStartPnt + ((allNoteCoordsX.at(bar).at(i)[allChordsBaseIndexes.at(bar).at(i)] + (allNoteCoordsXOffset.at(bar).at(i) * allChordsChangeXCoef.at(bar).at(i))) * xCoefLocal);
@@ -2896,6 +2898,8 @@ void Notes::drawNotes(int bar, int loopNdx, std::vector<int> *v, float xStartPnt
 						if (actualDurs.at(bar).at(j) < 8) {
 							continue;
 						}
+						// clusters have no stems, so no beams
+						if (isClusterNote(bar, j) || isClusterNote(bar, j + 1)) continue;
 						std::vector<float> xCoords(3);
 						std::vector<float> yCoords(3);
 						// the X coordinates of the two stems the beam connects, calculated the same way as the stems above
@@ -2993,6 +2997,7 @@ void Notes::drawNotes(int bar, int loopNdx, std::vector<int> *v, float xStartPnt
 				}
 			}
 		}
+		drawClusters(bar, xStartPnt, yStartPnt, yOffset, xCoef, animation);
 		drawAccidentals(bar, xStartPnt, yStartPnt, yOffset, xCoef);
 		drawGlissandi(bar, xStartPnt, yStartPnt, yOffset, xCoef, nextBar);
 		drawTuplets(bar, xStartPnt, yStartPnt, yOffset, xCoef);
@@ -3082,6 +3087,69 @@ void Notes::drawAccidental(int ndx, float x, float y)
 }
 
 //--------------------------------------------------------------
+void Notes::setClusters(int bar, const std::vector<bool>& isCluster)
+{
+	clusters[bar] = isCluster;
+}
+
+//--------------------------------------------------------------
+bool Notes::isClusterNote(int bar, unsigned noteNdx)
+{
+	auto it = clusters.find(bar);
+	return (it != clusters.end() && noteNdx < it->second.size() && it->second[noteNdx]);
+}
+
+//--------------------------------------------------------------
+void Notes::drawClusters(int bar, float xStartPnt, float yStartPnt, float yOffset, float xCoef, bool animation)
+{
+	// a cluster is drawn as LilyPond draws it (\makeClusters, in its default style, ramp): a filled shape from the top of its
+	// highest note to the bottom of its lowest one, as wide as a note head, and clusters that follow each other are one shape
+	// whose edges go straight from one cluster to the next (a rest, or a note that is not a cluster, ends it)
+	auto it = clusters.find(bar);
+	if (it == clusters.end() || allNotes.find(bar) == allNotes.end()) return;
+	unsigned numNotes = (unsigned)allNotes[bar].size();
+	unsigned i = 0;
+	while (i < numNotes) {
+		if (!isClusterNote(bar, i) || allNotes[bar][i].empty() || allNotes[bar][i][0] < 0) {
+			i++;
+			continue;
+		}
+		// the clusters in a row, each with its x, and the top and the bottom of its notes
+		struct Column {
+			float x, top, bottom;
+		};
+		std::vector<Column> columns;
+		bool active = false;
+		while (i < numNotes && isClusterNote(bar, i) && !allNotes[bar][i].empty() && allNotes[bar][i][0] >= 0) {
+			float x = xStartPnt + (allNoteCoordsX[bar][i][allChordsBaseIndexes[bar][i]] * xCoef);
+			float top = FLT_MAX, bottom = -FLT_MAX;
+			for (float y : allNoteHeadCoordsY[bar][i]) {
+				top = std::min(top, y);
+				bottom = std::max(bottom, y);
+			}
+			// the note heads are centered on their y, and half a staff space high on either side
+			columns.push_back({x, yStartPnt + top - halfStaffDist + yOffset, yStartPnt + bottom + halfStaffDist + yOffset});
+			if (animation && animate && whichNote == (int)i) active = true;
+			i++;
+		}
+		float halfWidth = noteWidth / 2.0f;
+		cv().setColor(atBrightness(active ? activeNotesColor : notesColor, cv().brightness));
+		cv().setFill(true);
+		cv().beginShape();
+		for (const Column& c : columns) {
+			cv().vertex(c.x - halfWidth, c.top);
+			cv().vertex(c.x + halfWidth, c.top);
+		}
+		for (auto c = columns.rbegin(); c != columns.rend(); ++c) {
+			cv().vertex(c->x + halfWidth, c->bottom);
+			cv().vertex(c->x - halfWidth, c->bottom);
+		}
+		cv().endShape(true);
+		cv().setColor(atBrightness(notesColor, cv().brightness));
+	}
+}
+
+//--------------------------------------------------------------
 void Notes::drawAccidentals(int bar, float xStartPnt, float yStartPnt, float yOffset, float xCoef)
 {
 	if (tacet[bar]) return;
@@ -3097,6 +3165,8 @@ void Notes::drawAccidentals(int bar, float xStartPnt, float yStartPnt, float yOf
 		int column;
 	};
 	for (unsigned i = 0; i < allAccidentals[bar].size(); i++) {
+		// a cluster has no accidentals, as it covers all the notes between its two notes
+		if (isClusterNote(bar, i)) continue;
 		float x = allNoteCoordsX[bar][i][allChordsBaseIndexes[bar][i]];
 		if (allNoteCoordsXOffset[bar][i] > 0) {
 			x -= allNoteCoordsXOffset[bar][i];
