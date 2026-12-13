@@ -109,6 +109,8 @@ class Editor
 		void setLanguage(int langNdx);
 		int getLanguage();
 		void setAutocomplete(bool autocomp);
+		// whether brackets and quotes are closed as they are typed (which \editor.autobrackets sets with setAutocomplete())
+		bool autobracketsOn() { return autobrackets; }
 		// turns the pop-up of autocompletion on and off (see updateCompletions()), with \editor.autocomplete on or off
 		void setAutocompletion(bool state);
 		void setPaneRow(int row);

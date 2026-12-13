@@ -589,11 +589,32 @@ void Workspace::updateTyping()
 		// every character is a key pressed and released in the pane, in this frame, as if it were typed on the keyboard
 		// so it does what the key does in the mode of the pane (e.g. i in normal mode goes to insert mode)
 		// a new line is Return and a tab is Tab
-		for (unsigned char c : item.text) {
-			int key = (c == '\n' ? Key::enter : (c == '\t' ? Key::tab : (int)c));
+		// brackets and quotes are typed as they are, without closing them automatically (see \editor.autobrackets), as the text has them
+		Editor& editor = editors[item.pane];
+		bool autobrackets = editor.autobracketsOn();
+		editor.setAutocomplete(false);
+		auto press = [&](int key) {
 			keyPressedInPane(key, item.pane);
 			keyReleasedInPane(key, item.pane);
+		};
+		const std::string& text = item.text;
+		for (size_t i = 0; i < text.size(); i++) {
+			unsigned char c = (unsigned char)text[i];
+			press(c == '\n' ? Key::enter : (c == '\t' ? Key::tab : (int)c));
+			// in insert mode, Return indents the new line as the line before it (see Editor), so the tabs of the line of the text are
+			// typed only as many as it has more than that, and a line with fewer (e.g. a closing curly bracket) deletes the ones it
+			// doesn't have, with backspace, so the lines are indented as the text has them
+			if (c == '\n' && editor.modeName() == "insert") {
+				size_t tabs = 0;
+				while (i + 1 + tabs < text.size() && text[i + 1 + tabs] == '\t') tabs++;
+				// (the editor indents with spaces, TABSIZE of them for a tab)
+				size_t indented = (size_t)editor.getNumTabsInStr(editor.allLines[editor.cursorLineIndex].str);
+				for (size_t t = indented; t < tabs; t++) press(Key::tab);
+				for (size_t t = tabs; t < indented; t++) press(Key::backspace);
+				i += tabs;
+			}
 		}
+		editor.setAutocomplete(autobrackets);
 	}
 }
 
