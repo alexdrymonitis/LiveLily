@@ -1104,14 +1104,23 @@ CmdOutput Session::traverseList(int numLines)
 //--------------------------------------------------------------
 void Session::storeList(std::string str)
 {
-	std::vector<std::string> items = tokenizeString(str, " ");
-	for (std::string item : items) {
-		if (item.compare("{") == 0) continue;
-		if (item.compare("}") == 0) continue;
-		if (startsWith(item, "{")) listMap[lastListIndex].push_back(item.substr(1));
-		else if (endsWith(item, "}")) listMap[lastListIndex].push_back(item.substr(0, item.size()-1));
-		else listMap[lastListIndex].push_back(item);
+	// the items of a line of a list, separated by white space, without the curly brackets of the list around them
+	// a quoted item is one item, with its quotes, and its spaces and curly brackets are part of it (e.g. "one {1}")
+	std::string item;
+	bool inQuotes = false;
+	auto endItem = [&]() {
+		if (!item.empty()) listMap[lastListIndex].push_back(item);
+		item.clear();
+	};
+	for (char c : str) {
+		if (c == '"') inQuotes = !inQuotes;
+		if (!inQuotes && (isspace((unsigned char)c) || c == '{' || c == '}')) {
+			endItem();
+			continue;
+		}
+		item += c;
 	}
+	endItem();
 }
 
 //--------------------------------------------------------------
