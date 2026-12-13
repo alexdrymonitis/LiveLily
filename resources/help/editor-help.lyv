@@ -87,7 +87,14 @@ which types hello world! without the quotes, as if it were
 typed on the keyboard: every character is a key pressed in
 the pane, which does what it does in the mode of the pane,
 so in normal mode \editor.type "ihello" goes to insert mode
-with i and types hello. \n is Return and \t is Tab. The
+with i and types hello. \n is Return and \t is Tab, unless
+they start a command or a name of the session (e.g. \time,
+\then, or an instrument called trumpet), which is typed as
+it is, so \editor.type "\t\time 4/4" types a tab and
+\time 4/4. Brackets are typed as they are, without closing
+them automatically, and in insert mode every line is
+indented as the text has it, as Return indents it like the
+line before it, so a text of a bar is typed as it is. The
 text is typed once no modifier key (Ctrl, Shift, or Alt)
 is held, so the keys that execute the line (e.g.
 Ctrl+Return) are released first.

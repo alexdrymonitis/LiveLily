@@ -3345,15 +3345,23 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		// the arguments are joined as \print joins them, without a space at the line breaks of a text of many lines (e.g. of a bar)
 		std::string text = genStrFromVec({editorCommands.begin() + 1, editorCommands.end()});
 		if (isQuoted(text)) text = text.substr(1, text.size() - 2);
-		// \n is a new line and \t a horizontal tab (e.g. in a string received with OSC)
+		// \n is a new line and \t a horizontal tab (e.g. in a string received with OSC), unless they start a word that is a command
+		// or a name of the session (e.g. \time, \then, \notedur, or an instrument called trumpet), which is typed as it is
 		// and any other backslash stays (e.g. \bar, typed as LiveLily code)
 		std::string typed;
 		for (size_t i = 0; i < text.size(); i++) {
 			if (text[i] == '\\' && i + 1 < text.size() && (text[i+1] == 'n' || text[i+1] == 't')) {
-				typed += (text[i+1] == 'n' ? '\n' : '\t');
-				i++;
+				// the word from the backslash, as a name is written (a method after a dot is not part of it)
+				size_t end = i + 1;
+				while (end < text.size() && (isalnum((unsigned char)text[end]) || text[end] == '-' || text[end] == '_')) end++;
+				std::string word = text.substr(i, end - i);
+				if (commandHandler(word) == nullptr && nameKind(word) == NameKind::none) {
+					typed += (text[i+1] == 'n' ? '\n' : '\t');
+					i++;
+					continue;
+				}
 			}
-			else typed += text[i];
+			typed += text[i];
 		}
 		text = typed;
 		if (text.empty()) return genError("\\editor.type has no text to type");
