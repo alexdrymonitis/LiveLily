@@ -39,4 +39,4 @@ send method:
 This works only after \python has been called once,
 otherwise you get the error "python has not been
 initialized". Any other method gives an error.
-To switch the pane back, use \livelily or \lua.
+To switch the pane back, use \livelily.

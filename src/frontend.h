@@ -29,7 +29,7 @@ class FrontendHost
 		virtual void showMouseCursor(bool show) = 0;
 		virtual float frameRate() = 0;
 		virtual void setFrameRate(int framesPerSecond) = 0;
-		// the language of the code of a pane: 0 for LiveLily, 1 for Python, 2 for Lua (\livelily, \python, \lua)
+		// the language of the code of a pane: 0 for LiveLily, 1 for Python (\livelily, \python)
 		virtual void setPaneLanguage(int pane, int language) = 0;
 		// opens a help file in a pane, in place of its text, or in a new pane beside it (newPane is 1) or below it (newPane is 2)
 		// and returns false if the file can't be opened (\help)

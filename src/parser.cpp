@@ -1772,7 +1772,6 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\setinaudiodev", {&Session::cmdSetinaudiodev, {ArgsMode::values}}},
 		{"\\setoutaudiodev", {&Session::cmdSetoutaudiodev, {ArgsMode::values}}},
 		{"\\python", {&Session::cmdPython, {ArgsMode::values}, true}},
-		{"\\lua", {&Session::cmdLua, {ArgsMode::values}}},
 		{"\\livelily", {&Session::cmdLivelily, {ArgsMode::values}}},
 		{"\\maestro", {&Session::cmdMaestro, {ArgsMode::values}, true}},
 		{"\\numinsts", {&Session::cmdNuminsts, {ArgsMode::values, true}}},
@@ -4911,16 +4910,6 @@ CmdOutput Session::cmdPython(CmdInput& cmdInput, int lineNum, int numLines)
 		initPyo();
 		frontend->setPaneLanguage(whichPane, python);
 	}
-	return CmdOutput();
-}
-
-//--------------------------------------------------------------
-CmdOutput Session::cmdLua(CmdInput& cmdInput, int lineNum, int numLines)
-{
-	if (cmdInput.inputVec.size() > 1) {
-		return genError("language command takes no arguments");
-	}
-	frontend->setPaneLanguage(whichPane, lua);
 	return CmdOutput();
 }
 

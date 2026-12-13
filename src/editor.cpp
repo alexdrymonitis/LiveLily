@@ -19,7 +19,7 @@ EditorHost* Editor::host = nullptr;
 //--------------------------------------------------------------
 Editor::Editor()
 {
-	thisLang = 0; // 0 is livelily, 1 is python, and 2 is lua
+	thisLang = 0; // 0 is livelily, and 1 is python
 	objID = 0;
 	lineCount = 1;
 	lineCountOffset = 0;
@@ -201,7 +201,7 @@ std::string Editor::lineForFile(const std::string& line, const std::string& path
 {
 	// a tab of the editor (see tabStr) is written as a tab to a LiveLily file, wherever it is in the line, and spaces typed as spaces stay
 	// spaces, and loading the file turns its tabs to tabs of the editor (see loadFile())
-	// (a Python or Lua file is written with spaces, as Python doesn't take indentation of tabs and spaces mixed, e.g. a line aligned with spaces)
+	// (a Python file is written with spaces, as Python doesn't take indentation of tabs and spaces mixed, e.g. a line aligned with spaces)
 	if (!endsWith(path, ".lyv")) return withSpaces(line);
 	return replaceCharInStr(line, tabStr, "\t");
 }
@@ -335,8 +335,7 @@ bool Editor::isBlankOrComment(const std::string& str)
 {
 	size_t pos = str.find_first_not_of(" \t");
 	if (pos == std::string::npos) return true;
-	std::string commentStr = (thisLang == 2 ? "--" : "#");
-	return str.compare(pos, commentStr.size(), commentStr) == 0;
+	return str.compare(pos, 1, "#") == 0;
 }
 
 //--------------------------------------------------------------
@@ -428,7 +427,6 @@ std::map<int, bool> Editor::findContinuationLines()
 	bool nextIsContinuation = false;
 	for (auto it = allLines.begin(); it != allLines.end(); ++it) {
 		continuation[it->first] = nextIsContinuation;
-		// only Python is scanned, for Lua every line is a statement of its own
 		if (thisLang == 1) nextIsContinuation = scanPythonLine(it->second.str, brackets, tripleQuote);
 	}
 	return continuation;
@@ -2308,7 +2306,7 @@ void Editor::assembleString(int key)
 		// would go wrong as text is edited elsewhere): an opening bracket inserts its closing one after it, unless it is typed right
 		// before a word (e.g. to put brackets around it), and a closing bracket (or quote) that is the character at the cursor is
 		// stepped over, so the closing brackets typed after nested ones (e.g. {{}}) don't double them; a quote inserts a pair
-		// unless it closes a word (e.g. after "text, or an apostrophe in Python), and a single quote is a quote in Python and Lua
+		// unless it closes a word (e.g. after "text, or an apostrophe in Python), and a single quote is a quote in Python
 		// panes only, as it is an octave mark in LiveLily
 		const std::string& line = allLines[cursorLineIndex].str;
 		int pos = cursorPos + allLines[cursorLineIndex].startPos;
@@ -4158,7 +4156,7 @@ void Editor::saveDialog()
 void Editor::saveFile(std::string fileName)
 {
 	//std::cout << "saving \"" << fileName << "\"\n";
-	if (!endsWith(fileName, ".lyv") && !endsWith(fileName, ".py") && !endsWith(fileName, ".lua")) {
+	if (!endsWith(fileName, ".lyv") && !endsWith(fileName, ".py")) {
 		fileName += ".lyv";
 	}
 	std::ofstream file(fileName.c_str());
@@ -4182,7 +4180,6 @@ void Editor::saveFile(std::string fileName)
 	convertedFile = false;
 	if (endsWith(loadedFileStr, ".lyv")) thisLang = 0;
 	else if (endsWith(loadedFileStr, ".py")) thisLang = 1;
-	else if (endsWith(loadedFileStr, ".lua")) thisLang = 2;
 	else thisLang = 0;
 	fileEdited = false;
 }
@@ -4258,7 +4255,7 @@ void Editor::loadTextFile(std::string filePath)
 //--------------------------------------------------------------
 void Editor::loadDialog()
 {
-	std::string fileName = host->chooseFileToOpen("Select a .lyv, .xml, .musicxml, .mxl, .mid, .py or .lua file");
+	std::string fileName = host->chooseFileToOpen("Select a .lyv, .xml, .musicxml, .mxl, .mid, or .py file");
 	if (!fileName.empty()) loadFile(fileName);
 }
 
@@ -4270,7 +4267,7 @@ bool Editor::loadFile(std::string fileName)
 	lineCount = 1;
 	cursorPos = 0;
 	if (!endsWith(fileName, ".lyv") && !endsWith(fileName, ".xml") && !endsWith(fileName, ".musicxml") && !endsWith(fileName, ".mxl") && \
-			!endsWith(fileName, ".py") && !endsWith(fileName, ".lua") && !endsWith(fileName, ".mid") && !endsWith(fileName, ".midi")) {
+			!endsWith(fileName, ".py") && !endsWith(fileName, ".mid") && !endsWith(fileName, ".midi")) {
 		fileName += ".lyv";
 	}
 	std::ifstream file(fileName.c_str());
@@ -4331,9 +4328,6 @@ bool Editor::loadFile(std::string fileName)
 	else if (endsWith(loadedFileStr, ".py")) {
 		host->editorSession().initPyo();
 		thisLang = 1;
-	}
-	else if (endsWith(loadedFileStr, ".lua")) {
-		thisLang = 2;
 	}
 	else {
 		thisLang = 0;

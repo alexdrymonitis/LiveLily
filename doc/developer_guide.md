@@ -448,7 +448,7 @@ explained before a snapshot is saved again.
 | `session.h` | `Session`, the engine: the state of a session, the parser's declarations, `CmdInput`/`CmdOutput`, `CommandSpec` and the command table, the names of a session by kind, the audio settings, the stacks of Pyo |
 | `session.cpp` | the engine's helpers: bars, loops and instruments, the parts of LiveLily-part (`askPart()`, sending bars), the stacks of Pyo (`stackPyo()`, `setPyoStage()`), pan (`setPan()`, `outputDestination()`), pyo and the audio stream (`initPyo()`, `startSoundStream()`), `\score` commands, and the generic outputs (`genError()`...) |
 | `parser.cpp` | the parser: tokenizing and evaluating lines, the command table and every `cmd...()` handler, melodic lines, bars, loops, functions, lists, variables, the methods of instruments (`isInstrument()`), groups and OSC names |
-| `session_setup.cpp` | the defaults of a session, and the tables of the names of LiveLily, Python and Lua (colors, completion, reserved names) |
+| `session_setup.cpp` | the defaults of a session, and the tables of the names of LiveLily and Python (colors, completion, reserved names) |
 | `session_dump.h`, `session_dump.cpp` | the text of the test dumps, shared by the app's test mode and the headless runner |
 | `utils.h` | `SharedData`, the state that the parser and the sequencer share, with its mutexes, and small helpers |
 | `instrument.h`, `instrument.cpp` | `Instrument`: the notes of an instrument in every bar, its outputs, its part, its state while it plays; `InstrumentDisplay`, what the front end draws of it |

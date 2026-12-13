@@ -5,6 +5,6 @@ It takes no arguments:
 \livelily
 
 Use it to switch back a pane that has been set to Python
-with \python or to Lua with \lua.
+with \python.
 Passing any argument gives the error "language command
 takes no arguments".

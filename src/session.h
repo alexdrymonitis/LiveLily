@@ -435,7 +435,6 @@ class Session
 		CmdOutput cmdOutchannels(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdLivelily(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdPython(CmdInput& cmdInput, int lineNum, int numLines);
-		CmdOutput cmdLua(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdAccoffset(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdHelp(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput defineVariable(CmdInput& cmdInput, int lineNum, int numLines);
@@ -489,7 +488,7 @@ class Session
 		std::vector<std::filesystem::path> searchPaths;
 
 		// the languages of the code of the panes
-		enum languages {livelily, python, lua};
+		enum languages {livelily, python};
 		// the names of the code (commands, and the names defined in a session) with their colors in the editor
 		// by language and first character, and the colors that can be set by name
 		std::map<int, std::map<char, std::map<std::string, Color>>> commandsMap;

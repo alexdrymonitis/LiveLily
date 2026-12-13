@@ -133,7 +133,7 @@ class Editor
 		bool isActive();
 		int getNumTabsInStr(std::string str);
 		// finding the code chunk to execute
-		// LiveLily code chunks are defined by curly brackets, Python (and Lua) code chunks by indentation
+		// LiveLily code chunks are defined by curly brackets, Python code chunks by indentation
 		// these don't depend on the contents of the editor, so they are static, to be used by the workspace on function bodies
 		static std::string bracketsInLine(const std::string& str) { return CodeText::bracketsInLine(str); }
 		int scanBraces(const std::string& str, int depth);
@@ -370,8 +370,7 @@ class Editor
 		int thisLang;
 		std::string lyvDelimiter = "{ }[]*.\"";
 		std::string pyDelimiter = "{ }[]():*.,\"'=/";
-		std::string luaDelimiter = "[]"; // random stuff for now
-		std::string delimiters[3] = {lyvDelimiter, pyDelimiter, luaDelimiter};
+		std::string delimiters[2] = {lyvDelimiter, pyDelimiter};
 
 		int paneRow;
 		int paneCol;
@@ -394,7 +393,7 @@ class Editor
 		std::string fileErrorStr;
 		std::string tempFileName;
 		std::string loadedFileFullPath;
-		std::string defaultFileNames[3] = {"untitled.lyv", "untitled.py", "untitled.lua"};
+		std::string defaultFileNames[2] = {"untitled.lyv", "untitled.py"};
 		bool couldNotLoadFile;
 		bool couldNotSaveFile;
 		uint64_t fileLoadErrorTimeStamp;
@@ -503,8 +502,8 @@ class Editor
 		std::string highlightManyCharsStr;
 		// counters for auto-inserting quotes and curly brackets
 		// the brackets and quotes that are closed as they are typed (see assembleString()): the opening ones, the quotes, and in
-		// Python and Lua the single quote, and the closing character of each (or '\0')
-		bool isAutoPairKey(int key) { return key == '{' || key == '[' || key == '(' || key == ')' || key == ']' || key == '}' || key == '"' || (key == '\'' && thisLang != 0); }
+		// Python the single quote, and the closing character of each (or '\0')
+		bool isAutoPairKey(int key) { return key == '{' || key == '[' || key == '(' || key == ')' || key == ']' || key == '}' || key == '"' || (key == '\'' && thisLang == 1); }
 		char closingOf(char c) { return (c == '{' ? '}' : (c == '[' ? ']' : (c == '(' ? ')' : (c == '"' || c == '\'' ? c : '\0')))); }
 
 		float cursorHeight;
