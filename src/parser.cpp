@@ -3342,8 +3342,8 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		if (editorCommands.size() < 2) {
 			return genError("\\editor.type takes the text to type, e.g. \\editor.type \"hello world!\"");
 		}
-		std::string text;
-		for (size_t i = 1; i < editorCommands.size(); i++) text += (i > 1 ? " " : "") + editorCommands[i];
+		// the arguments are joined as \print joins them, without a space at the line breaks of a text of many lines (e.g. of a bar)
+		std::string text = genStrFromVec({editorCommands.begin() + 1, editorCommands.end()});
 		if (isQuoted(text)) text = text.substr(1, text.size() - 2);
 		// \n is a new line and \t a horizontal tab (e.g. in a string received with OSC)
 		// and any other backslash stays (e.g. \bar, typed as LiveLily code)
