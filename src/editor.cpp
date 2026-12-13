@@ -49,10 +49,6 @@ Editor::Editor()
 	highlightedCharIndex = 0;
 	stringExceededWindow = false;
 
-	quoteCounter = 0;
-	curlyBracketCounter = 0;
-	squareBracketCounter = 0;
-	roundBracketCounter = 0;
 
 	fileLoaded = false;
 	convertedFile = false;
@@ -2061,6 +2057,13 @@ void Editor::assembleString(int key, bool executing, bool lineBreaking)
 		}
 		else if ((allLines[cursorLineIndex].str.size() > 0) && (cursorPos > 0)) {
 			int numCharsToDelete = 1;
+			// between the brackets or quotes of an empty pair (e.g. {}), the closing one is deleted with the opening one
+			int pairPos = cursorPos + allLines[cursorLineIndex].startPos;
+			std::string& pairLine = allLines[cursorLineIndex].str;
+			if (autobrackets && pairPos > 0 && pairPos < (int)pairLine.size() && isAutoPairKey((unsigned char)pairLine[pairPos-1]) &&
+					closingOf(pairLine[pairPos-1]) == pairLine[pairPos]) {
+				pairLine.erase(pairPos, 1);
+			}
 			// check if the cursor is at the end of the string
 			if (cursorPos == (int)allLines[cursorLineIndex].str.size()-allLines[cursorLineIndex].startPos) {
 				if (isThisATab(cursorPos-TABSIZE)) numCharsToDelete = TABSIZE;
@@ -2090,23 +2093,6 @@ void Editor::assembleString(int key, bool executing, bool lineBreaking)
 				arrowCursorPos = cursorPos;
 				if (cursorPos == 0) releaseTraceback(cursorLineIndex);
 			}
-			// if we're deleting a quote sign
-			if (deletedChar.compare("\"") == 0) {
-				quoteCounter--;
-				if (quoteCounter < 0) quoteCounter = 0;
-			}
-			else if (deletedChar.compare("}") == 0) {
-				curlyBracketCounter--;
-				if (curlyBracketCounter < 0) curlyBracketCounter = 0;
-			}
-			else if (deletedChar.compare("]") == 0) {
-				squareBracketCounter--;
-				if (squareBracketCounter < 0) squareBracketCounter = 0;
-			}
-			else if (deletedChar.compare(")") == 0) {
-				roundBracketCounter--;
-				if (roundBracketCounter < 0) roundBracketCounter = 0;
-			}
 		}
 		else if (cursorPos == 0 && cursorLineIndex > 0) {
 			int thisLineStrLength = allLines[cursorLineIndex].str.size();
@@ -2131,10 +2117,6 @@ void Editor::assembleString(int key, bool executing, bool lineBreaking)
 
 	// 13 is return
 	else if (key == 13) {
-		quoteCounter = 0; // reset on newline
-		curlyBracketCounter = 0;
-		squareBracketCounter = 0;
-		roundBracketCounter = 0;
 		if (executing) {
 			int executingLineLocal = executingLine;
 			int numExecutingLines = 1;
@@ -2287,15 +2269,6 @@ void Editor::assembleString(int key, bool executing, bool lineBreaking)
 			if ((cursorPos == 0) && (allLines[cursorLineIndex].str.size() == 0)) {
 				releaseTraceback(cursorLineIndex);
 			}
-			// if we're deleting a quote sign
-			if (deletedChar.compare("\"") == 0) {
-				quoteCounter--;
-				if (quoteCounter < 0) quoteCounter = 0;
-			}
-			else if (deletedChar.compare("}") == 0) {
-				curlyBracketCounter--;
-				if (curlyBracketCounter < 0) curlyBracketCounter = 0;
-			}
 		}
 		else {
 			// if we're not at the last line
@@ -2330,119 +2303,36 @@ void Editor::assembleString(int key)
 		charToInsert = tabStr;
 		cursorPosIncrement = TABSIZE;
 	}
-	else if (key == 34) { // "
-		if (autobrackets) {
-			if (quoteCounter == 0) {
-				// insert two quotation marks but increment the cursor by only one position
-				// so it stays in between the quotation marks
-				charToInsert = "\"\"";
-				doubleChar = true;
-			}
-			else {
-				// the second time we type the quotation mark don't insert it
-				charToInsert = "";
-			}
-			quoteCounter++;
-			if (quoteCounter > 1) quoteCounter = 0;
+	else if (autobrackets && isAutoPairKey(key)) {
+		// brackets and quotes are closed as they are typed, from the characters around the cursor (with nothing to count, which
+		// would go wrong as text is edited elsewhere): an opening bracket inserts its closing one after it, unless it is typed right
+		// before a word (e.g. to put brackets around it), and a closing bracket (or quote) that is the character at the cursor is
+		// stepped over, so the closing brackets typed after nested ones (e.g. {{}}) don't double them; a quote inserts a pair
+		// unless it closes a word (e.g. after "text, or an apostrophe in Python), and a single quote is a quote in Python and Lua
+		// panes only, as it is an octave mark in LiveLily
+		const std::string& line = allLines[cursorLineIndex].str;
+		int pos = cursorPos + allLines[cursorLineIndex].startPos;
+		char next = (pos >= 0 && pos < (int)line.size() ? line[pos] : '\0');
+		char prev = (pos > 0 && pos <= (int)line.size() ? line[pos-1] : '\0');
+		char c = (char)key;
+		char closing = closingOf(c);
+		bool isQuote = (c == '"' || c == '\'');
+		if ((closing == '\0' || isQuote) && next == c) {
+			// a closing bracket or a quote at the cursor is stepped over
+			charToInsert = "";
+		}
+		else if (isQuote) {
+			bool closesWord = (isalnum((unsigned char)prev) || prev == '_' || prev == '\\');
+			charToInsert = (closesWord ? std::string(1, c) : std::string(2, c));
+			doubleChar = !closesWord;
+		}
+		else if (closing != '\0') {
+			bool beforeWord = (isalnum((unsigned char)next) || next == '_' || next == '\\' || next == '"' || next == '\'');
+			charToInsert = std::string(1, c) + (beforeWord ? "" : std::string(1, closing));
+			doubleChar = !beforeWord;
 		}
 		else {
-			charToInsert = "\"";
-		}
-	}
-	else if (key == 123) { // {
-		if (autobrackets) {
-			if (curlyBracketCounter == 0) {
-				// insert opening and closing curly brackets, but move the cursor only one position
-				charToInsert = "{}";
-				curlyBracketCounter++;
-				doubleChar = true;
-			}
-			else {
-				charToInsert = "{";
-				curlyBracketCounter--;
-				if (curlyBracketCounter <= 0) curlyBracketCounter = 0;
-			}
-		}
-		else {
-			charToInsert = "{";
-		}
-	}
-	else if (key == 125) { // }
-		if (autobrackets) {
-			if (curlyBracketCounter > 0) {
-				charToInsert = "";
-				curlyBracketCounter = 0;
-			}
-			else {
-				charToInsert = "}";
-			}
-		}
-		else {
-			charToInsert = "}";
-		}
-	}
-	else if (key == 91) { // [
-		if (autobrackets) {
-			if (squareBracketCounter == 0) {
-				// insert opeining and closing square brackets, but move the cursor only one position
-				charToInsert = "[]";
-				squareBracketCounter++;
-				doubleChar = true;
-			}
-			else {
-				charToInsert = "[";
-				squareBracketCounter--;
-				if (squareBracketCounter == 0) squareBracketCounter = 0;
-			}
-		}
-		else {
-			charToInsert = "[";
-		}
-	}
-	else if (key == 93) { // ]
-		if (autobrackets) {
-			if (squareBracketCounter > 0) {
-				charToInsert = "";
-				squareBracketCounter = 0;
-			}
-			else {
-				charToInsert = "]";
-			}
-		}
-		else {
-			charToInsert = "]";
-		}
-	}
-	else if (key == 40) { // (
-		if (autobrackets) {
-			if (roundBracketCounter == 0) {
-				// insert opeining and closing round brackets, but move the cursor only one position
-				charToInsert = "()";
-				roundBracketCounter++;
-				doubleChar = true;
-			}
-			else {
-				charToInsert = "(";
-				roundBracketCounter--;
-				if (roundBracketCounter == 0) roundBracketCounter = 0;
-			}
-		}
-		else {
-			charToInsert = "(";
-		}
-	}
-	else if (key == 41) { // )
-		if (autobrackets) {
-			if (roundBracketCounter > 0) {
-				charToInsert = "";
-				roundBracketCounter = 0;
-			}
-			else {
-				charToInsert = ")";
-			}
-		}
-		else {
-			charToInsert = ")";
+			charToInsert = std::string(1, c);
 		}
 	}
 	else {
@@ -3995,7 +3885,6 @@ void Editor::restoreSnapshot(const EditorSnapshot& snapshot)
 		l.second.executionDegrade = 0;
 	}
 	highlightManyChars = false;
-	quoteCounter = curlyBracketCounter = squareBracketCounter = roundBracketCounter = 0;
 	undoGroupOpen = false;
 	fileEdited = true;
 }

@@ -502,10 +502,10 @@ class Editor
 
 		std::string highlightManyCharsStr;
 		// counters for auto-inserting quotes and curly brackets
-		int quoteCounter;
-		int curlyBracketCounter;
-		int squareBracketCounter;
-		int roundBracketCounter;
+		// the brackets and quotes that are closed as they are typed (see assembleString()): the opening ones, the quotes, and in
+		// Python and Lua the single quote, and the closing character of each (or '\0')
+		bool isAutoPairKey(int key) { return key == '{' || key == '[' || key == '(' || key == ')' || key == ']' || key == '}' || key == '"' || (key == '\'' && thisLang != 0); }
+		char closingOf(char c) { return (c == '{' ? '}' : (c == '[' ? ']' : (c == '(' ? ')' : (c == '"' || c == '\'' ? c : '\0')))); }
 
 		float cursorHeight;
 		int cursorLineIndex; // Y position of cursor
