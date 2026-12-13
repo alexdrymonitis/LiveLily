@@ -521,11 +521,12 @@ void Workspace::parseStrings(int index, int numLines)
 	std::vector<std::pair<int, std::string>> lines;
 	for (int i = index; i < (index+numLines); i++) {
 		if (editors[session.whichPane].getSessionActivity()) {
-			lines.push_back(std::make_pair(i, editors[session.whichPane].allLines[i].str));
+			// the lines with spaces for the tab characters of the editor (see withSpaces())
+			lines.push_back(std::make_pair(i, withSpaces(editors[session.whichPane].allLines[i].str)));
 			if (editors[session.whichPane].getSendLines()) {
 				OscMessage m;
 				m.setAddress("/livelily"+std::to_string(editors[session.whichPane].getSendLinesPaneNdx())+"/press");
-				m.addStringArg(editors[session.whichPane].allLines[i].str);
+				m.addStringArg(withSpaces(editors[session.whichPane].allLines[i].str));
 				editors[session.whichPane].oscKeys->send(m);
 			}
 		}

@@ -66,7 +66,7 @@ void writeState(Workspace& workspace, Session& session, std::ostream& out, float
 	}
 	// every highlighted token must be in the editor where the note highlights it, also after its line changed (e.g. by \editor.alignment)
 	std::map<int, std::string> linesById;
-	for (auto& line : workspace.editors[session.whichPane].allLines) linesById[workspace.editors[session.whichPane].getLineId(line.first)] = line.second.str;
+	for (auto& line : workspace.editors[session.whichPane].allLines) linesById[workspace.editors[session.whichPane].getLineId(line.first)] = withSpaces(line.second.str);
 	for (const auto& bar : workspace.editorNoteSpans) {
 		for (size_t n = 0; n < bar.second.size(); n++) {
 			for (const EditorNoteSpan& span : bar.second[n]) {
@@ -82,7 +82,7 @@ void writeState(Workspace& workspace, Session& session, std::ostream& out, float
 	}
 	// the text of the editor at the end, which commands like \editor.alignment change
 	out << "=== editor\n";
-	for (const auto& line : workspace.editors[session.whichPane].allLines) out << line.second.str << "\n";
+	for (const auto& line : workspace.editors[session.whichPane].allLines) out << withSpaces(line.second.str) << "\n";
 	// lines that replaced others when they moved (see Editor::changeMapKeys()), written only if there were any, so that a test that has them
 	// differs from its snapshot
 	for (auto& editor : workspace.editors) {

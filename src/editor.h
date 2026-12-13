@@ -15,6 +15,16 @@
 #include "utils.h"
 
 #define TABSIZE 4
+
+// a tab of the editor is a tab character followed by spaces, TABSIZE characters in all (see Editor::tabStr), so that it is as wide as
+// TABSIZE spaces, and it can be told from spaces that are typed as spaces: it is saved as a tab (see Editor::lineForFile()), and the spaces
+// as spaces; the code that reads the text of the editor (to draw, parse, or execute it) has it with spaces in place of the tab characters
+// which keeps every position in it
+inline std::string withSpaces(std::string str)
+{
+	for (char& c : str) if (c == '\t') c = ' ';
+	return str;
+}
 #define EXECUTIONDUR 700
 #define EXECUTIONRAMPSTART 200
 #define EXECUTIONBRIGHTNESS 220 // transparency for the executing rect
@@ -313,6 +323,8 @@ class Editor
 		// save and load files
 		void saveDialog();
 		void saveFile(std::string fileName);
+		// a line as it is written to a file (with the indentation of a LiveLily file in tabs)
+		std::string lineForFile(const std::string& line, const std::string& path);
 		void saveExistingFile();
 		// whether the text has changes that are not saved, and the name of the file (untitled.lyv etc. if it has none)
 		bool isFileEdited() { return fileEdited; }

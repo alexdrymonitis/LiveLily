@@ -99,10 +99,12 @@ inline bool endsWith(const std::string& a, const std::string& b)
 inline std::string replaceCharInStr(std::string str, const std::string& a, const std::string& b)
 {
 	if (a.empty()) return str;
+	// the search goes on after the replacement, so that a replacement that contains what it replaces (e.g. a tab with a tab and
+	// spaces, see Editor::tabStr) doesn't replace itself again
 	auto it = str.find(a);
 	while (it != std::string::npos) {
 		str.replace(it, a.size(), b);
-		it = str.find(a);
+		it = str.find(a, it + b.size());
 	}
 	return str;
 }

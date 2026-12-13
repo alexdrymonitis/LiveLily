@@ -64,8 +64,9 @@ Editor::Editor()
 	allLines[0].tracebackColor = 0;
 	allLines[0].tracebackNumLines = 1;
 	allLines[0].tracebackStrBreakPnt = false;
-	tabStr = "";
-	for (int i = 0; i < TABSIZE; i++) {
+	// a tab character and spaces (see withSpaces() in editor.h)
+	tabStr = "\t";
+	for (int i = 1; i < TABSIZE; i++) {
 		tabStr += " ";
 	}
 
@@ -200,11 +201,21 @@ int Editor::getPaneCol()
 }
 
 //--------------------------------------------------------------
+std::string Editor::lineForFile(const std::string& line, const std::string& path)
+{
+	// a tab of the editor (see tabStr) is written as a tab to a LiveLily file, wherever it is in the line, and spaces typed as spaces stay
+	// spaces, and loading the file turns its tabs to tabs of the editor (see loadFile())
+	// (a Python or Lua file is written with spaces, as Python doesn't take indentation of tabs and spaces mixed, e.g. a line aligned with spaces)
+	if (!endsWith(path, ".lyv")) return withSpaces(line);
+	return replaceCharInStr(line, tabStr, "\t");
+}
+
+//--------------------------------------------------------------
 std::string Editor::getLine(int lineNdx)
 {
 	std::map<int, line>::iterator it = allLines.find(lineNdx);
 	if (it == allLines.end()) return "";
-	else return it->second.str;
+	else return withSpaces(it->second.str);
 }
 
 //--------------------------------------------------------------
@@ -275,7 +286,7 @@ std::vector<BracketChunk> Editor::findBracketChunks(int firstLine, int lastLine)
 	std::vector<std::string> lines;
 	for (auto it = allLines.lower_bound(firstLine); it != allLines.end() && it->first <= lastLine; ++it) {
 		lineIndexes.push_back(it->first);
-		lines.push_back(it->second.str);
+		lines.push_back(withSpaces(it->second.str));
 	}
 	std::vector<BracketChunk> chunks = findBracketChunksInLines(lines);
 	// convert the indexes of the lines vector to line indexes of the editor
@@ -846,12 +857,14 @@ void Editor::drawText()
 		textGrid.selections.push_back(span);
 	};
 	for (int i = lineCountOffset; i < loopIter; i++) {
-		if (i == cursorLineIndex) strOnCursorLine = allLines[i].str;
+		// the line with spaces for its tab characters (see withSpaces()), as long as it, which is drawn and read here
+		const std::string lineText = withSpaces(allLines[i].str);
+		if (i == cursorLineIndex) strOnCursorLine = lineText;
 		// draw all strings that are not empty
-		if (allLines[i].str.size() > 0) {
+		if (lineText.size() > 0) {
 			// iterate through each word to check for keywords
 			// set last argument to tokenizeString to true to include the delimiters
-			std::vector<std::string> tokens = tokenizeString(allLines[i].str, delimiters[thisLang], true);
+			std::vector<std::string> tokens = tokenizeString(lineText, delimiters[thisLang], true);
 			bool isComment = false;
 			bool isString = false;
 			bool isCursorInsideKeyword = false;
@@ -888,7 +901,7 @@ void Editor::drawText()
 			// and $.traverse, in the body of a function, is code too
 			bool plainLine = false;
 			if (thisLang == 0) {
-				const std::string& lineStr = allLines[i].str;
+				const std::string& lineStr = lineText;
 				size_t first = lineStr.find_first_not_of(" \t}");
 				plainLine = (first != std::string::npos && lineStr[first] != '\\' && lineStr[first] != '%' && lineStr.compare(first, 2, "$.") != 0);
 				if (plainLine && (isalpha((unsigned char)lineStr[first]) || lineStr[first] == '_')) {
@@ -937,7 +950,7 @@ void Editor::drawText()
 				}
 				for (auto subit = subtokens.begin(); subit != subtokens.end(); ++subit) {
 					//if (i == cursorLineIndex && cursorX >= xOffset && cursorX <= xOffset + font.stringWidth(subtoken)) {
-					//	if ((cursorX == xOffset + font.stringWidth(subtoken) && cursorX == xOffset + (int)allLines[i].str.size()-1) || cursorX < xOffset + font.stringWidth(subtoken)) {
+					//	if ((cursorX == xOffset + font.stringWidth(subtoken) && cursorX == xOffset + (int)lineText.size()-1) || cursorX < xOffset + font.stringWidth(subtoken)) {
 					//		isCursorInsideKeyword = true;
 					//	}
 					//}
@@ -945,7 +958,7 @@ void Editor::drawText()
 						size_t tokenNdx = std::distance(tokens.begin(), it);
 						size_t subtokenNdx = std::distance(subtokens.begin(), subit);
 						bool endOfStr = (tokenNdx == tokens.size()-1 && subtokenNdx == subtokens.size()-1 ? true : false);
-						if (cursorPos - (int)subtokensSizeAccum + allLines[i].startPos < (int)(*subit).size() || (cursorPos + allLines[i].startPos == (int)allLines[i].str.size() && endOfStr)) {
+						if (cursorPos - (int)subtokensSizeAccum + allLines[i].startPos < (int)(*subit).size() || (cursorPos + allLines[i].startPos == (int)lineText.size() && endOfStr)) {
 							isCursorInsideKeyword = true;
 						}
 					}
@@ -1095,7 +1108,7 @@ void Editor::drawText()
 					int col = pos % wrapWidth;
 					int numChars = std::min(end - pos, wrapWidth - col);
 					if (row >= 0 && row < maxNumLines) {
-						addSelection(row, col, allLines[i].str.substr(pos, numChars), false);
+						addSelection(row, col, lineText.substr(pos, numChars), false);
 					}
 					pos += numChars;
 				}
@@ -1104,7 +1117,7 @@ void Editor::drawText()
 			}
 			// the column of the selection doesn't need the offset of a line scrolled horizontally
 			// but the selected text does need it
-			addSelection(count, posAndSize[0], allLines[i].str.substr(posAndSize[0] + allLines[i].startPos, posAndSize[1]), true);
+			addSelection(count, posAndSize[0], lineText.substr(posAndSize[0] + allLines[i].startPos, posAndSize[1]), true);
 		}
 		count++;
 	}
@@ -1132,7 +1145,7 @@ void Editor::drawText()
 				auto it = visibleLines.find(span.lineId);
 				if (it == visibleLines.end()) continue;
 				int i = it->second;
-				const std::string& lineStr = allLines[i].str;
+				const std::string lineStr = withSpaces(allLines[i].str);
 				if (span.start < 0 || span.start + span.length > (int)lineStr.size() || lineStr.compare(span.start, span.length, span.text) != 0) continue;
 				if (wrapLines) {
 					// a token can continue in the next row of a wrapped line
@@ -2144,7 +2157,7 @@ void Editor::assembleString(int key, bool executing, bool lineBreaking)
 					// combine all the strings to one string separated by newline characters
 					for (int i = 0; i < numExecutingLines; i++) {
 						if (i > 0) pyStr += "\n";
-						pyStr += allLines[i+executingLineLocal].str;
+						pyStr += withSpaces(allLines[i+executingLineLocal].str);
 					}
 					// execute the Python line in verbose mode with the last argument set to 1
 					// check if we want to execute this line in the main thread
@@ -3211,7 +3224,7 @@ void Editor::deleteLinesYanked(int top, int bottom)
 	yankedType = 1;
 	deleteLines(top, bottom);
 	// the cursor goes to the first character of the line that takes the place of the deleted one that is not a white space
-	size_t first = allLines[cursorLineIndex].str.find_first_not_of(" ");
+	size_t first = allLines[cursorLineIndex].str.find_first_not_of(" \t");
 	cursorPos = (first == std::string::npos ? std::max(0, (int)allLines[cursorLineIndex].str.size() - 1) : (int)first);
 	allLines[cursorLineIndex].startPos = 0;
 	fileEdited = true;
@@ -3625,7 +3638,7 @@ void Editor::pasteLinesUnrecorded(const std::vector<std::string>& lines)
 	cursorLineIndex = savedLine;
 	// the cursor goes to the first character of the first pasted line that is not a white space, as in Vim
 	cursorLineIndex = at;
-	size_t first = allLines[at].str.find_first_not_of(" ");
+	size_t first = allLines[at].str.find_first_not_of(" \t");
 	cursorPos = (first == std::string::npos ? std::max(0, (int)allLines[at].str.size() - 1) : (int)first);
 	allLines[at].startPos = 0;
 	if (cursorLineIndex >= lineCountOffset + maxNumLines) lineCountOffset = cursorLineIndex - maxNumLines + 1;
@@ -4270,7 +4283,7 @@ void Editor::saveFile(std::string fileName)
 		return;
 	}
 	for (unsigned i = 0; i < allLines.size(); i++) {
-		file << allLines[i].str << "\n";
+		file << lineForFile(allLines[i].str, fileName) << "\n";
 	}
 	file.close();
 	fileLoaded = true;
@@ -4316,7 +4329,7 @@ void Editor::saveExistingFile()
 		return;
 	}
 	for (unsigned i = 0; i < allLines.size(); i++) {
-		file << allLines[i].str << "\n";
+		file << lineForFile(allLines[i].str, loadedFileFullPath) << "\n";
 	}
 	file.close();
 	fileEdited = false;
