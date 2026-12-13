@@ -94,7 +94,14 @@ it is, so \editor.type "\t\time 4/4" types a tab and
 \time 4/4. Brackets are typed as they are, without closing
 them automatically, and in insert mode every line is
 indented as the text has it, as Return indents it like the
-line before it, so a text of a bar is typed as it is. The
+line before it, so a text of a bar is typed as it is.
+as and a name at the end type a text of the form
+\command arg1 { ... } (e.g. a bar, a loop, or a function)
+with the name in place of its first argument:
+
+\editor.type \1 as 2
+
+types the text of bar 1 as \bar 2 { ... }. The
 text is typed once no modifier key (Ctrl, Shift, or Alt)
 is held, so the keys that execute the line (e.g.
 Ctrl+Return) are released first.

@@ -271,6 +271,8 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['w']["wholetone"] = Colors::skyBlue;
 	// the last argument of \apply that fills its line without rests
 	commandsMap[livelily]['n']["norests"] = Colors::skyBlue;
+	// \editor.type ... as, which types a definition with another first argument (e.g. \editor.type \1 as 2)
+	commandsMap[livelily]['a']["as"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["onlast"] = Colors::skyBlue;
 	commandsMap[livelily]['b']["below"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["onoctave"] = Colors::skyBlue;

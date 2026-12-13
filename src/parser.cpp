@@ -3342,8 +3342,23 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		if (editorCommands.size() < 2) {
 			return genError("\\editor.type takes the text to type, e.g. \\editor.type \"hello world!\"");
 		}
+		// as and a name at the end type the text with that name in place of the first argument of its command, as a text of
+		// the form \command arg1 { ... } has it (e.g. \editor.type \1 as 2 types bar 1 as \bar 2 { ... })
+		std::vector<std::string> args(editorCommands.begin() + 1, editorCommands.end());
+		std::string asName;
+		const std::string asUsage = "\"as\" needs a name to write in place of the name of the text, e.g. \\editor.type \\1 as 2";
+		if (args.size() >= 1 && args.back() == "as") return genError(asUsage);
+		if (args.size() >= 2 && args[args.size() - 2] == "as") {
+			asName = args.back();
+			if (asName == "{" || asName == "}") return genError(asUsage);
+			args.resize(args.size() - 2);
+			if (args.empty()) return genError("\\editor.type has no text to type");
+		}
+		else if (args.size() >= 3 && std::find(args.end() - 3, args.end(), "as") != args.end()) {
+			return genError("\"as\" takes one name, to write in place of the name of the text");
+		}
 		// the arguments are joined as \print joins them, without a space at the line breaks of a text of many lines (e.g. of a bar)
-		std::string text = genStrFromVec({editorCommands.begin() + 1, editorCommands.end()});
+		std::string text = genStrFromVec(args);
 		if (isQuoted(text)) text = text.substr(1, text.size() - 2);
 		// \n is a new line and \t a horizontal tab (e.g. in a string received with OSC), unless they start a word that is a command
 		// or a name of the session (e.g. \time, \then, \notedur, or an instrument called trumpet), which is typed as it is
@@ -3365,6 +3380,19 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		}
 		text = typed;
 		if (text.empty()) return genError("\\editor.type has no text to type");
+		if (!asName.empty()) {
+			// the command, its first argument, and the opening curly bracket, from the start of the text (after white space)
+			size_t command = text.find_first_not_of(" \t\n");
+			size_t commandEnd = (command == std::string::npos ? std::string::npos : text.find_first_of(" \t\n{", command));
+			size_t arg = (commandEnd == std::string::npos ? std::string::npos : text.find_first_not_of(" \t", commandEnd));
+			size_t argEnd = (arg == std::string::npos ? std::string::npos : text.find_first_of(" \t\n{", arg));
+			size_t bracket = (argEnd == std::string::npos ? std::string::npos : text.find_first_not_of(" \t", argEnd));
+			if (command == std::string::npos || text[command] != '\\' || arg == std::string::npos || argEnd == arg ||
+					bracket == std::string::npos || text[bracket] != '{') {
+				return genError("\"as\" needs a text of the form \\command name { ... } (e.g. a bar), whose name it changes");
+			}
+			text.replace(arg, argEnd - arg, asName);
+		}
 		frontend->typeInEditor(whichPane, text);
 	}
 	else {
