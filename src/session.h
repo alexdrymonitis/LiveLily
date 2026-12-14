@@ -148,8 +148,10 @@ class Session
 			// an item of a list takes no arguments, and traverse runs its lines later
 			{{NameKind::list, ""}, {ArgsMode::values, true}}, {{NameKind::list, "*"}, {ArgsMode::values, true}},
 			{{NameKind::list, "traverse"}, {ArgsMode::raw}},
-			// the lines of a function name store their data (e.g. \myfunc.setargs 2), and its arguments are passed to its body
-			// bind takes its arguments evaluated (e.g. \myfunc.bind \random {\kick beat}, where an instrument name stands for itself)
+			// a function called takes its arguments evaluated, as any command (e.g. \myfunc \random {1 4} gets a number, \myfunc \x the value of
+			// the variable x, and \myfunc \1 the bar, while an instrument stands for itself), and its methods store their data (e.g.
+			// \myfunc.setargs 2), but bind, which takes its arguments evaluated (e.g. \myfunc.bind \random {\kick beat})
+			{{NameKind::function, ""}, {ArgsMode::values}},
 			{{NameKind::function, "*"}, {ArgsMode::raw}}, {{NameKind::function, "bind"}, {ArgsMode::values}},
 			// a variable gives its value, and takes no arguments, other than an assignment or an operation (e.g. \x = 5, or \x += 2)
 			{{NameKind::variable, ""}, {ArgsMode::values, true}}, {{NameKind::variable, "*"}, {ArgsMode::values}},

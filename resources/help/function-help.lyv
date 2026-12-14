@@ -13,6 +13,14 @@ arguments:
 \name 60 100
 
 $1, $2, etc. in the body are replaced by the arguments.
+The arguments are evaluated when the function is called,
+as the arguments of any command: \name \random {1 4} gives
+it a random number, and \name \x the value of the variable
+x, while an instrument stands for itself. A bar, a loop, or
+a list gives its contents, so to give a function its name,
+write the name without the backslash, and put the backslash
+in the body: with \print \$1 in its body, \show 1 prints
+bar 1.
 A missing argument is replaced by 0. $# is replaced by the
 number of arguments the function is called with (or of
 those set with .setargs, if there are more), so with
