@@ -454,7 +454,7 @@ class Session
 		std::pair<bool, CmdOutput> isBarLoop(std::vector<std::string>& commands, bool isMainCmd, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isFunction(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isList(std::vector<std::string>& commands, int lineNum, int numLines);
-		std::pair<int, std::string> listItemExists(size_t listItemNdx);
+		std::pair<int, std::string> listItemExists(long listItemNdx, const std::string& listName);
 		std::pair<bool, CmdOutput> isOscClient(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isOscServer(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isGroup(std::vector<std::string>& commands, int lineNum, int numLines);

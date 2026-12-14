@@ -8121,7 +8121,7 @@ std::pair<bool, CmdOutput> Session::isList(std::vector<std::string>& originalCom
 				return std::make_pair(listExists, cmdOutput);
 			}
 			else if (isNumber(commands[1])) {
-				std::pair<int, std::string> p = listItemExists(stoi(commands[1]));
+				std::pair<int, std::string> p = listItemExists(stoi(commands[1]), listName);
 				// the item (code 0) or the error of a wrong index
 				return std::make_pair(listExists, listItemOutput(p, lineNum, numLines));
 			}
@@ -8135,8 +8135,8 @@ std::pair<bool, CmdOutput> Session::isList(std::vector<std::string>& originalCom
 					if (!isNumber(cmdOutput.outputVec[0])) {
 						return std::make_pair(listExists, genError("a list can only be indexed with an integer"));
 					}
-					size_t listItemNdx = stoi(cmdOutput.outputVec[0]);
-					std::pair<int, std::string> p = listItemExists(listItemNdx);
+					long listItemNdx = stoi(cmdOutput.outputVec[0]);
+					std::pair<int, std::string> p = listItemExists(listItemNdx, listName);
 					// the item (code 0) or the error of a wrong index
 					return std::make_pair(listExists, listItemOutput(p, lineNum, numLines));
 				}
@@ -8162,13 +8162,14 @@ CmdOutput Session::listItemOutput(std::pair<int, std::string> item, int lineNum,
 }
 
 //--------------------------------------------------------------
-std::pair<int, std::string> Session::listItemExists(size_t listItemNdx)
+std::pair<int, std::string> Session::listItemExists(long listItemNdx, const std::string& listName)
 {
 	if (listItemNdx < 1) {
 		return std::make_pair(3, "lists are 1-based indexed, the first item is 1");
 	}
-	if (listItemNdx > listMap[lastListIndex].size()) {
-		return std::make_pair(3, "list index out of range");
+	if ((size_t)listItemNdx > listMap[lastListIndex].size()) {
+		size_t size = listMap[lastListIndex].size();
+		return std::make_pair(3, listName + " has " + std::to_string(size) + (size == 1 ? " item, not " : " items, not ") + std::to_string(listItemNdx));
 	}
 	listItemNdx--; // LiveLily is 1-based counting
 	auto lit = listMap[lastListIndex].begin();
