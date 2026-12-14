@@ -103,8 +103,20 @@ void Workspace::storeEditorNoteSpans(int lineNum, int instNdx, int barNdx, int n
 	std::vector<PositionedToken> tokens = positionedTokens(str);
 	// the melodic line starts after the name of the instrument, which can be at the start of the line or after \bar (e.g. \bar 1 { \inst c'1 })
 	std::string instName = "\\" + session.sharedData.instruments[instNdx].getName();
+	auto namesLine = [](const std::string& token, const std::string& name) {
+		return token == name || token.substr(0, name.size() + 1) == name + ".";
+	};
 	size_t first = 0;
-	while (first < tokens.size() && tokens[first].text != instName && tokens[first].text.substr(0, instName.size() + 1) != instName + ".") first++;
+	while (first < tokens.size() && !namesLine(tokens[first].text, instName)) first++;
+	// or after the name of a group the instrument is in, whose line is the line of all its instruments (e.g. \drums \1, see Session::isGroup())
+	if (first >= tokens.size()) {
+		for (first = 0; first < tokens.size(); first++) {
+			const std::string& token = tokens[first].text;
+			auto groupIt = session.instGroups.find(token.substr(0, token.find('.')));
+			if (groupIt == session.instGroups.end() || !namesLine(token, groupIt->first)) continue;
+			if (std::find(groupIt->second.begin(), groupIt->second.end(), instName) != groupIt->second.end()) break;
+		}
+	}
 	if (first >= tokens.size()) return;
 	first++;
 	// the melodic line ends at the end of the line, or at a closing bracket that doesn't belong to a tuplet (e.g. the end of a bar in one line)
