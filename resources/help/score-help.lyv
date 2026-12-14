@@ -24,6 +24,43 @@ score starts playing, for example:
 
 \score.beatsin 4
 
+The score can follow a performer, instead of playing at
+its own tempo. \score.follow takes the instrument they
+play, and listens to the first channel of the audio input,
+or to the channel given with chan (from 1, up to the
+channels set with \inchannels):
+
+\score.follow \violin
+\score.follow \violin chan 2
+
+It finds the notes played (one at a time) where the sound
+starts, or where its pitch changes, and a sound without a
+clear pitch is a note of a rhythm staff. A note an octave
+off counts as the note. With midi, it follows the notes
+played into the MIDI in ports instead (see \openmidiport
+and \openinmidiport), on any channel, or on the channel
+given (from 1 to 16):
+
+\score.follow \violin midi
+\score.follow \violin midi 2
+
+LiveLily doesn't play that instrument then. With a
+countdown, \score.play counts in at the tempo of the score,
+to give the performer the tempo, and from the first bar on
+the score follows them. Without a countdown, \score.play
+waits for the performer, and the first note they play
+starts the score, at its own tempo (their instrument must
+start with a note, otherwise \score.play gives an error).
+Once it plays, the score follows them: it plays at their tempo, every note
+they play moves the score to it, and the other instruments,
+the bound functions, and the bars follow. Wrong notes are
+ignored, and a missed note doesn't lose the performer.
+Between their notes, and when they stop, the score goes on
+at their last tempo. \score.unfollow stops following, and
+the score plays at its own tempo again:
+
+\score.unfollow
+
 To show the score or one of its views, call \score.show
 with one of the arguments notes, pianoroll, scope, seq
 (or sequencer), or polygon. Without an argument it shows

@@ -382,7 +382,8 @@ void Sequencer::sendBeatVizInfo(int bar)
 	// the click track clicks on the same beats, an octave higher on the first beat of a bar (the beats of a countdown are not accented)
 	// with the time of the beat (tickCounter, the start of the beat without the delay of this thread), so the click is sample-accurate
 	if (sharedData->clickTrack.isOn() && logged(sharedData->beatCounter == 0 ? "click first beat" : "click")) {}
-	else sharedData->clickTrack.trigger(sharedData->beatCounter == 0, tickCounter);
+	// (tickCounter is in the time of the score, and the click takes the real time)
+	else sharedData->clickTrack.trigger(sharedData->beatCounter == 0, scoreClock.toReal(tickCounter));
 	float stepsPerMs = (float)BEATVIZBRIGHTNESS / ((float)sharedData->tempoMs[bar] / 4.0);
 	uint64_t rampStart = sharedData->tempoMs[bar] / 4;
 	frontend->beat(timeStamp, stepsPerMs, rampStart);
@@ -1514,6 +1515,12 @@ void Sequencer::visualBoundFunction(std::map<int, Instrument>::iterator instMapI
 //--------------------------------------------------------------
 bool Sequencer::mutedForSound(Instrument& inst)
 {
+	// the instrument the score follows is played by the performer, not by LiveLily
+	int followed = followInst;
+	if (followed >= 0) {
+		auto it = sharedData->instruments.find(followed);
+		if (it != sharedData->instruments.end() && &it->second == &inst) return true;
+	}
 	if (inst.soundMuteState >= 0) return inst.soundMuteState == 1;
 	return inst.isMuted();
 }
@@ -1689,6 +1696,7 @@ bool Sequencer::step()
 			if (sendMidiClock) sendMidiByte(onNextStartMidiByte);
 			firstIter = true;
 			endOfBar = false;
+			barsStarted = false;
 			// no step has been played yet (see callStepFunctions())
 			sharedData->seqStep = 0;
 			lastStepInBar = -1;
@@ -1702,6 +1710,12 @@ bool Sequencer::step()
 			// the score starts after the longest delay of the instruments, and each instrument with a delay starts its delay before the score
 			// so the instrument with the longest delay starts now
 			int64_t now = (int64_t)Clock::micros();
+			// the time of the score starts at the real time (see ScoreClock), so the score time and the real time are the same at a rate of 1
+			scoreClock.reset((uint64_t)now, startRate);
+			// a performer the score follows starts at the tempo of the score, and what was played before the start is not followed
+			follower.start();
+			followRestoreAt = -1;
+			takeFollowInput((uint64_t)now, false);
 			int64_t maxDelay = 0;
 			for (auto instMapIt = sharedData->instruments.begin(); instMapIt != sharedData->instruments.end(); ++instMapIt) {
 				maxDelay = std::max(maxDelay, instMapIt->second.getDelayTime());
@@ -1710,6 +1724,16 @@ bool Sequencer::step()
 			delayedVisuals.clear();
 			// with a countdown, the first bar starts after the beats of the countdown
 			int64_t firstBarStart = scoreStartTime + (countdown ? (int64_t)countdownCounter * sharedData->tempoMs[bar] * 1000 : 0);
+			// a performer the score follows can start the first bar a little before its first beat, so its notes are expected already
+			// without a countdown, the score waits for them to play (\score.play doesn't start the score if their instrument starts with a rest)
+			// and with a countdown, it starts at once, with the countdown
+			waitingForPerformer = false;
+			performerStart = -1;
+			if (followInst >= 0) {
+				followBar(bar, (uint64_t)firstBarStart);
+				waitingForPerformer = (!countdown && follower.nextExpectedTime() == firstBarStart);
+				firstBarScoreStart = firstBarStart;
+			}
 			for (auto instMapIt = sharedData->instruments.begin(); instMapIt != sharedData->instruments.end(); ++instMapIt) {
 				instMapIt->second.soundSynced = false;
 				instMapIt->second.soundMuteState = -1;
@@ -1720,13 +1744,22 @@ bool Sequencer::step()
 		}
 
 		if (sequencerRunning) {
-			uint64_t timeStamp = Clock::micros();
+			// the beats and the notes are measured in the time of the score, which moves at the rate of the score clock
+			// and as every step takes the time it is late off the next one (see tickCounter below, and Instrument::mustFireStep())
+			// the score doesn't lag at any rate
+			uint64_t realNow = Clock::micros();
+			// the score waits for the performer to play the first note (see the start of the sequencer above)
+			if (waitingForPerformer && !startWithPerformer(realNow)) return true;
+			// the notes the performer has played, which move the score clock, when the score follows them (after the countdown)
+			takeFollowInput(realNow, followInst >= 0 && !countdown && (int64_t)scoreClock.now(realNow) >= scoreStartTime);
+			uint64_t timeStamp = scoreClock.now(realNow);
 			// the highlights of instruments with a delay are shown after their delay, when their notes sound
-			runDelayedVisuals((int64_t)timeStamp);
+			// (instruments with a delay play in the real time)
+			runDelayedVisuals((int64_t)realNow);
 			// before the score starts, only the instruments with a delay play (see the start of the sequencer above)
 			if ((int64_t)timeStamp < scoreStartTime) {
 				for (auto instMapIt = sharedData->instruments.begin(); instMapIt != sharedData->instruments.end(); ++instMapIt) {
-					if (instMapIt->second.getDelayTime() > 0) playDelayedInstrument(instMapIt, (int64_t)timeStamp);
+					if (instMapIt->second.getDelayTime() > 0) playDelayedInstrument(instMapIt, (int64_t)realNow);
 				}
 				return true;
 			}
@@ -1811,7 +1844,9 @@ bool Sequencer::step()
 					stopNow();
 					return false;
 				}
-				if (firstIter) tickCounter = timeStamp;
+				// the first beat starts now, or, when a performer has started the score, where they started it (see startWithPerformer())
+				// which is a little before now, so that the score is with them from its first beat
+				if (firstIter) tickCounter = (performerStart >= 0 ? (uint64_t)performerStart : timeStamp);
 				else tickCounter = timeStamp - (uint64_t)(diff - compareVal);
 				// reset all instrument note durations at the start of each bar
 				//for (auto it = sharedData->instruments.begin(); it != sharedData->instruments.end(); ++it) {
@@ -1835,7 +1870,7 @@ bool Sequencer::step()
 						for (auto it = sharedData->instruments.begin(); it != sharedData->instruments.end(); ++it) {
 							// instruments with a delay have started already (see syncDelayedInstrument())
 							if (it->second.getDelayTime() > 0) continue;
-							it->second.setTimeStamp(timeStamp);
+							it->second.setTimeStamp(tickCounter);
 						}
 					}
 					if (updateSequencer && (sharedData->thisBarIndex == 0)) {
@@ -1865,6 +1900,8 @@ bool Sequencer::step()
 						std::lock_guard<std::mutex> lock(sharedData->performanceMutex);
 						sharedData->performance.push_back({bar, std::move(silent)});
 					}
+					// a performer the score follows is expected to play the notes of their instrument in this bar
+					if (!countdown && followInst >= 0) followBar(bar, tickCounter);
 					// instruments with a delay play ahead of the score, and must be in the bar the score plays after their delay
 					// which they are not after calling a loop, or going to another bar of the loop, while they were already in their next bar
 					// or when their delay has changed (see Instrument::setDelay())
@@ -1927,6 +1964,7 @@ bool Sequencer::step()
 					}
 				}
 				else {
+					barsStarted = true;
 					sharedData->beatCounter = beatCounter;
 					// a bar starts with its first step (see callStepFunctions())
 					if (sharedData->beatCounter == 0) lastStepInBar = -1;
@@ -2013,12 +2051,14 @@ bool Sequencer::step()
 					}
 				}
 			}
-			if (!countdown) {
+			// the notes start with the first beat of the first bar, after the countdown (not between its last beat and the bar)
+			if (!countdown && barsStarted) {
 				// the functions bound to the steps of \score.seqres
 				callStepFunctions(bar, timeStamp);
 				// send MIDI clock, if set
 				// need to calculate the number of steps
-				uint64_t midiClockTimeStamp = Clock::micros();
+				// in the time of the score, so that the MIDI clock follows its rate
+				uint64_t midiClockTimeStamp = timeStamp;
 				if (sendMidiClock && \
 						(midiClockTimeStamp - sharedData->PPQNTimeStamp) >= sharedData->PPQNPerUs[bar] && \
 						sharedData->PPQNCounter < sharedData->PPQN) {
@@ -2079,7 +2119,8 @@ bool Sequencer::step()
 }
 
 //--------------------------------------------------------------
-std::vector<std::string> Sequencer::dryRun()
+std::vector<std::string> Sequencer::dryRun(const std::vector<std::pair<int64_t, double>>& rateChanges,
+		const std::vector<std::pair<int64_t, MidiInMessage>>& midiIn, const std::function<void(int64_t)>& onStep)
 {
 	std::vector<std::string> log;
 	if (isThreadRunning() || sharedData->instruments.empty()) return log;
@@ -2097,20 +2138,161 @@ std::vector<std::string> Sequencer::dryRun()
 	Clock::simulate(true);
 	dryRunLog = &log;
 	dryRunStart = Clock::micros();
+	// the rates of the score clock, by their times (see ScoreClock), where one at the start is the rate the score starts with
+	std::vector<std::pair<int64_t, double>> rates = rateChanges;
+	std::stable_sort(rates.begin(), rates.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	size_t nextRate = 0;
+	std::vector<std::pair<int64_t, MidiInMessage>> played = midiIn;
+	std::stable_sort(played.begin(), played.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	size_t nextPlayed = 0;
+	startRate = 1.0;
+	while (nextRate < rates.size() && rates[nextRate].first <= 0) startRate = rates[nextRate++].second;
+	scoreClock.reset(dryRunStart, startRate);
 	// as start() does
 	mustStop = false;
 	runSequencer = true;
 	sequencerRunning = false;
-	// the steps of the thread, every 100 microseconds of the simulated clock (see setup())
-	while ((int64_t)(Clock::micros() - dryRunStart) < duration) {
+	// the steps of the thread, every 100 microseconds of the simulated clock (see setup()), for the duration in the time of the score
+	// and at most one minute of the real time
+	while ((int64_t)(scoreClock.now(Clock::micros()) - dryRunStart) < duration && (int64_t)(Clock::micros() - dryRunStart) < 60000000) {
+		while (nextRate < rates.size() && (int64_t)(Clock::micros() - dryRunStart) >= rates[nextRate].first * 1000) {
+			scoreClock.setRate(rates[nextRate++].second, Clock::micros());
+		}
+		// the messages played into the MIDI in ports, at their times (see MidiInput::inject())
+		while (nextPlayed < played.size() && (int64_t)(Clock::micros() - dryRunStart) >= played[nextPlayed].first * 1000) {
+			MidiInMessage message = played[nextPlayed++].second;
+			message.timeUs = Clock::micros();
+			if (session && session->midiIn) session->midiIn->inject(message);
+		}
+		if (onStep) onStep((int64_t)(Clock::micros() - dryRunStart));
 		if (!step()) break;
 		Clock::advance(100);
 	}
 	// the sequencer stops, with its notes off, as when it is stopped
 	if (sequencerRunning) stopNow();
 	dryRunLog = nullptr;
+	startRate = 1.0;
 	Clock::simulate(false);
 	return log;
+}
+
+//--------------------------------------------------------------
+void Sequencer::follow(int instNdx, int midiChannel, bool audio)
+{
+	followChannel = midiChannel;
+	followAudio = audio;
+	followInst = instNdx;
+	// without following, the score plays at its own tempo again, from where it is
+	if (instNdx < 0) {
+		followRestoreAt = -1;
+		scoreClock.setRate(1.0, Clock::micros());
+	}
+}
+
+//--------------------------------------------------------------
+void Sequencer::followBar(int bar, uint64_t barStart)
+{
+	auto instIt = sharedData->instruments.find(followInst);
+	if (instIt == sharedData->instruments.end()) return;
+	Instrument& inst = instIt->second;
+	std::vector<ScoreFollower::Expected> expected;
+	// the onsets of the notes of a bar, from its start, without rests and the notes tied from the note before them
+	auto addBar = [&](int barNdx, int64_t start, bool tiedFromBefore) {
+		if (inst.durs.find(barNdx) == inst.durs.end() || sharedData->tempo.find(barNdx) == sharedData->tempo.end()) return;
+		const std::vector<int>& durs = inst.durs[barNdx];
+		int64_t onset = start;
+		for (size_t k = 0; k < durs.size(); k++) {
+			bool tied = (k == 0 ? tiedFromBefore : inst.isNoteTied(barNdx, (int)k - 1));
+			bool rest = (k >= inst.notes[barNdx].size() || inst.notes[barNdx][k].empty() || inst.notes[barNdx][k][0] < 0);
+			if (!tied && !rest) {
+				ScoreFollower::Expected note;
+				note.scoreUs = onset;
+				// a rhythm staff has no pitches, and any note played is one of its notes
+				if (!inst.isRhythm() && k < inst.midiNotes[barNdx].size()) note.pitches = inst.midiNotes[barNdx][k];
+				expected.push_back(note);
+			}
+			onset += (int64_t)((double)durs[k] * sharedData->tempo[barNdx] * 1000.0);
+		}
+	};
+	addBar(bar, (int64_t)barStart, false);
+	// and the notes of the next bar, in case the performer is early
+	int next = nextBar(bar);
+	addBar(next, (int64_t)barStart + barDurUs(bar), tiedAcrossBars(inst, bar, next));
+	follower.setExpected(expected, (int64_t)sharedData->tempoMs[bar] * 1000);
+}
+
+//--------------------------------------------------------------
+std::vector<DetectedNote> Sequencer::takePlayed(bool listening)
+{
+	std::vector<DetectedNote> played;
+	if (!session || !session->midiIn) return played;
+	std::vector<MidiInMessage> messages = session->midiIn->take();
+	std::vector<DetectedNote> detected = session->noteInput.take();
+	if (!listening) return played;
+	follower.setOctaveTolerance(followAudio);
+	if (followAudio) return detected;
+	int channel = followChannel;
+	for (const MidiInMessage& m : messages) {
+		// note ons (a note on with a velocity of 0 is a note off), on the channel followed
+		if ((m.status & 0xF0) != 0x90 || m.data2 == 0) continue;
+		if (channel > 0 && (m.status & 0x0F) != channel - 1) continue;
+		played.push_back({m.data1, m.timeUs});
+	}
+	return played;
+}
+
+//--------------------------------------------------------------
+bool Sequencer::startWithPerformer(uint64_t realNow)
+{
+	// following has been turned off while waiting, so the score starts now
+	if (followInst < 0) {
+		waitingForPerformer = false;
+		scoreClock.resetTo(realNow, (uint64_t)firstBarScoreStart);
+		return true;
+	}
+	std::vector<DetectedNote> played = takePlayed(true);
+	if (played.empty()) return false;
+	// the first note the performer plays starts the score: the score is at the start of the first bar at the time it was played
+	// at its own tempo, which the next notes correct (and the note is the first note of the bar, if it is that note)
+	// with the audio input, the onset of the note starts it, as soon as it is heard, and the note, once its pitch is found, is followed
+	const DetectedNote& note = played.front();
+	scoreClock.resetTo(note.timeUs, (uint64_t)firstBarScoreStart);
+	waitingForPerformer = false;
+	performerStart = firstBarScoreStart;
+	if (note.onsetOnly) {
+		logged("follow start with an onset");
+		// the notes found in the same step as the onset (e.g. its own note) are followed as usual
+		for (size_t i = 1; i < played.size(); i++) {
+			if (!played[i].onsetOnly) follower.notePlayed(played[i].pitch, (int64_t)scoreClock.now(played[i].timeUs), (int64_t)played[i].timeUs);
+		}
+		return true;
+	}
+	follower.notePlayed(note.pitch, firstBarScoreStart, (int64_t)note.timeUs);
+	logged("follow start with note " + std::to_string(note.pitch));
+	return true;
+}
+
+//--------------------------------------------------------------
+void Sequencer::takeFollowInput(uint64_t realNow, bool listening)
+{
+	std::vector<DetectedNote> played = takePlayed(listening);
+	for (const DetectedNote& note : played) {
+		// the onsets of the audio input start the score only (see startWithPerformer()), and the notes after them, with their pitches, are followed
+		if (note.onsetOnly) continue;
+		ScoreFollower::Correction c = follower.notePlayed(note.pitch, (int64_t)scoreClock.now(note.timeUs), (int64_t)note.timeUs);
+		if (!c.matched) continue;
+		logged("follow note " + std::to_string(note.pitch) + " rate " + std::to_string(c.rate).substr(0, 5)
+				+ (c.moveForwardUs > 0 ? " forward " + std::to_string(c.moveForwardUs / 1000) + " ms" : ""));
+		if (c.moveForwardUs > 0) scoreClock.moveForward((uint64_t)c.moveForwardUs, realNow);
+		scoreClock.setRate(c.rate, realNow);
+		followRestoreAt = c.restoreAtScoreUs;
+		followRestoreRate = c.restoreRate;
+	}
+	// a performer who was behind has been waited for, so the score plays at their tempo again
+	if (followRestoreAt >= 0 && (int64_t)scoreClock.now(realNow) >= followRestoreAt) {
+		scoreClock.setRate(followRestoreRate, realNow);
+		followRestoreAt = -1;
+	}
 }
 
 //--------------------------------------------------------------

@@ -253,9 +253,9 @@ void Session::sendToParts(OscMessage m, bool delay)
 const std::map<std::string, std::vector<std::string>>& Session::commandMethodNames()
 {
 	static const std::map<std::string, std::vector<std::string>> names = {
-		{"\\score", {"animation", "beatsin", "beattype", "colors", "correct", "finish", "hide", "movex", "movey",
-					 "export", "numbars", "play", "recenter", "reset", "seqres", "seqstep", "show", "stop", "stopnow", "update",
-					 "volume", "view"}},
+		{"\\score", {"animation", "beatsin", "beattype", "colors", "correct", "finish", "follow", "hide", "movex", "movey",
+					 "export", "numbars", "play", "recenter", "reset", "seqres", "seqstep", "show", "stop", "stopnow", "unfollow",
+					 "update", "volume", "view"}},
 		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "type"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},
 		{"\\python", {"send"}},
@@ -2041,10 +2041,26 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 			}
 			sharedData.animate = true;
 		}
+		// following a performer without a countdown, the score waits for them to play, so their instrument must start with a note
+		// (see Sequencer::startWithPerformer()), and with a countdown, it starts at once, with the countdown
+		bool waitsForPerformer = false;
+		int followed = sequencer.followedInstrument();
+		if (followed >= 0 && !sequencer.hasCountdown() && !sequencer.isThreadRunning()) {
+			const std::vector<int>& loop = sharedData.loopData[sharedData.loopIndex];
+			int bar = loop[sharedData.thisBarIndex < loop.size() ? sharedData.thisBarIndex : 0];
+			Instrument& inst = sharedData.instruments[followed];
+			auto notesIt = inst.notes.find(bar);
+			bool startsWithNote = (notesIt != inst.notes.end() && !notesIt->second.empty() && !notesIt->second[0].empty() && notesIt->second[0][0] >= 0);
+			if (!startsWithNote) {
+				return genError("\\" + inst.getName() + " starts with a rest, so the score can't wait for it to start, set a countdown with \\score.beatsin");
+			}
+			waitsForPerformer = true;
+		}
 		startSequencer = true;
 		// ties at the end of bars that are followed by other notes are ignored
 		std::string warning = tieWarning(sharedData.loopIndex);
 		if (!warning.empty()) return genWarning(warning);
+		if (waitsForPerformer) return genNote("the score waits for \\" + sharedData.instruments[followed].getName() + " to start");
 	}
 
 	else if (commands[0].compare("stop") == 0) {
@@ -2116,6 +2132,91 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 			return genError("the volume must be between 0 and 1");
 		}
 		this->volume = (float)volume;
+	}
+
+	else if (commands[0].compare("follow") == 0) {
+		// \score.follow \instname [chan channel] or \score.follow \instname midi [channel]: the score follows the performer of an instrument
+		// from a channel of the audio input (from 1, the first channel by default), or from the notes played into the MIDI in ports
+		// (on a channel from 1 to 16, or on any channel), after the countdown of \score.beatsin, and LiveLily doesn't play the instrument
+		// (see Sequencer::follow())
+		if (commands.size() < 2) {
+			return genError("\"follow\" takes the instrument the score follows, e.g. \\score.follow \\violin, or \\score.follow \\violin midi");
+		}
+		auto instIt = sharedData.instrumentIndexes.find(commands[1]);
+		if (instIt == sharedData.instrumentIndexes.end()) {
+			return genError(commands[1] + " is not an instrument");
+		}
+		if (commands.size() > 2 && commands[2] != "midi" && commands[2] != "chan") {
+			return genError(commands[2] + ": unknown argument to \"follow\", which takes chan and the audio input channel, or midi and the MIDI channel");
+		}
+		if (commands.size() > 4) {
+			return genError("\"follow\" takes the instrument, and chan or midi with a channel, not more");
+		}
+		bool midiInput = (commands.size() > 2 && commands[2] == "midi");
+		if (commands.size() == 3 && !midiInput) {
+			return genError("\"chan\" takes the channel of the audio input, from 1");
+		}
+		if (midiInput) {
+			int channel = 0;
+			if (commands.size() == 4) {
+				if (!isNumber(commands[3]) || stoi(commands[3]) < 1 || stoi(commands[3]) > 16) {
+					return genError("the MIDI channel must be a number from 1 to 16");
+				}
+				channel = stoi(commands[3]);
+			}
+			noteInput.disable();
+			sequencer.follow(instIt->second, channel, false);
+			// without an open MIDI in port, nothing can be followed yet
+			bool inPortOpen = false;
+			for (size_t i = 0; i < midiInPorts.size(); i++) {
+				if (midiIn->isOpen((int)i)) inPortOpen = true;
+			}
+			if (!inPortOpen) {
+				return genWarning("no MIDI in port is open, open one with \\openmidiport or \\openinmidiport (see \\listmidiports)");
+			}
+			return cmdOutput;
+		}
+		// the audio input, on the first channel unless one is given
+		int channel = 1;
+		if (commands.size() == 4) {
+			if (!isNumber(commands[3]) || stoi(commands[3]) < 1) {
+				return genError("the audio input channel must be a number from 1");
+			}
+			channel = stoi(commands[3]);
+		}
+		if (channel > inChannels) {
+			return genError("the audio input has " + std::to_string(inChannels) + " channels (see \\inchannels), not " + std::to_string(channel));
+		}
+		// the range of the notes of the instrument, in which the pitches played are looked for
+		int lowest = 128, highest = -1;
+		const Instrument& inst = sharedData.instruments[instIt->second];
+		for (const auto& bar : inst.midiNotes) {
+			for (const std::vector<int>& chord : bar.second) {
+				for (int note : chord) {
+					if (note < 0) continue;
+					lowest = std::min(lowest, note);
+					highest = std::max(highest, note);
+				}
+			}
+		}
+		if (highest < 0) {
+			lowest = 36;
+			highest = 96;
+		}
+		// in test mode, the test file plays the audio input (see test_run.cpp), not the audio stream
+		if (!testMode) openAudioInput();
+		// the sample rate the stream runs at, or the one set, if the stream doesn't tell it
+		double rate = (soundStreamSet && audioStream->sampleRate() > 0 ? audioStream->sampleRate() : sampleRate);
+		noteInput.configure(channel, rate, lowest, highest, !testMode);
+		sequencer.follow(instIt->second, 0, true);
+	}
+
+	else if (commands[0].compare("unfollow") == 0) {
+		if (commands.size() > 1) {
+			return genError("\"unfollow\" takes no arguments");
+		}
+		sequencer.follow(-1, 0);
+		noteInput.disable();
 	}
 
 	else if (commands[0].compare("beatsin") == 0) {
@@ -2507,12 +2608,35 @@ void Session::startSoundStream()
 }
 
 //--------------------------------------------------------------
+void Session::openAudioInput()
+{
+	// the stream is opened again with the input channels, unless it has them already
+	if (audioInputOn && soundStreamSet) return;
+	audioInputOn = true;
+	if (soundStreamSet) {
+		AudioSettings settings = audioSettings();
+		// pyo's stream keeps its input device (see initPyo())
+		if (pyoSet) {
+			settings.inDeviceSet = inSoundDeviceSet;
+			settings.inDevice = inSoundDevice;
+		}
+		audioStream->close();
+		soundStreamSet = audioStream->setup(settings, audioCallback);
+		sharedData.soundFonts.setOutputs(audioStream->sampleRate(), outChannels);
+	}
+	else startSoundStream();
+}
+
+//--------------------------------------------------------------
 AudioSettings Session::audioSettings()
 {
 	AudioSettings settings;
 	settings.outDeviceSet = outSoundDeviceSet;
 	settings.outDevice = outSoundDevice;
-	settings.inChannels = 0;
+	// the input channels only when the score follows the audio input (see openAudioInput()), as nothing else uses them
+	settings.inChannels = (audioInputOn ? inChannels : 0);
+	settings.inDeviceSet = (audioInputOn && inSoundDeviceSet);
+	if (settings.inDeviceSet) settings.inDevice = inSoundDevice;
 	settings.outChannels = outChannels;
 	settings.sampleRate = sampleRate;
 	settings.bufferSize = bufferSize;

@@ -12,6 +12,7 @@
 #include <atomic>
 #include <filesystem>
 #include "midi.h"
+#include "note_detector.h"
 #include "score_export.h"
 #include "osc.h"
 #include "serial.h"
@@ -406,6 +407,11 @@ class Session
 		CmdOutput cmdTune(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdListmidiports(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOpenmidiport(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdOpeninmidiport(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdOpenoutmidiport(CmdInput& cmdInput, int lineNum, int numLines);
+		// open a MIDI port, or give an error (see \openmidiport, \openoutmidiport, and \openinmidiport)
+		std::string openOutMidiPort(int midiPort);
+		std::string openInMidiPort(int midiPort);
 		CmdOutput cmdCtlchange(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdPgmchange(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdNotedur(CmdInput& cmdInput, int lineNum, int numLines);
@@ -678,6 +684,17 @@ class Session
 		// input and output, through the interfaces of the platform (see midi.h, osc.h, serial.h)
 		// the MIDI output, for the parser and the sequencer
 		std::unique_ptr<MidiOutput> midi = makeMidiOutput();
+		// the MIDI input, whose ports are opened with \openmidiport or \openinmidiport (e.g. for \score.follow)
+		std::unique_ptr<MidiInput> midiIn = makeMidiInput();
+		// the names of the MIDI in ports, as \listmidiports lists them
+		std::vector<std::string> midiInPorts;
+		// the notes played into a channel of the audio input, which \score.follow can follow (see note_detector.h)
+		AudioNoteInput noteInput;
+		// whether the audio stream has the input channels (\inchannels), which following the audio input opens (see openAudioInput())
+		bool audioInputOn = false;
+		void openAudioInput();
+		// test mode, where the audio input is played by the test file, not by the audio stream (see test_run.cpp)
+		bool testMode = false;
 		// OSC clients and servers (\oscclient, \oscserver), by their names, and the functions mapped to the addresses of servers
 		std::map<std::string, std::shared_ptr<OscSender>> oscClients;
 		std::map<std::string, std::shared_ptr<OscReceiver>> oscServers;

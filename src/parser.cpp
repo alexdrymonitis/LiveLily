@@ -1815,6 +1815,8 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\serialwrite", {&Session::cmdSerialwrite, {ArgsMode::values}}},
 		{"\\openserialport", {&Session::cmdOpenserialport, {ArgsMode::values}}},
 		{"\\openmidiport", {&Session::cmdOpenmidiport, {ArgsMode::values}}},
+		{"\\openinmidiport", {&Session::cmdOpeninmidiport, {ArgsMode::values}}},
+		{"\\openoutmidiport", {&Session::cmdOpenoutmidiport, {ArgsMode::values}}},
 		{"\\ctlchange", {&Session::cmdCtlchange, {ArgsMode::values}}},
 		{"\\pgmchange", {&Session::cmdPgmchange, {ArgsMode::values}}},
 		{"\\setaudiodev", {&Session::cmdSetaudiodev, {ArgsMode::values}}},
@@ -4334,46 +4336,99 @@ CmdOutput Session::cmdListmidiports(CmdInput& cmdInput, int lineNum, int numLine
 	if (cmdInput.inputVec.size() > 1) {
 		return genError("\\listmidiports command takes no arguments");
 	}
+	// the out ports, and then the in ports, each list numbered from 0, as \\openoutmidiport and \\openinmidiport take them
 	sequencer.midiOutPorts = midi->portNames();
-	if (sequencer.midiOutPorts.empty()) {
-		return genNote("no MIDI out ports available");
+	midiInPorts = midiIn->portNames();
+	std::vector<std::string> lines;
+	if (sequencer.midiOutPorts.empty()) lines.push_back("no MIDI out ports available");
+	for (unsigned i = 0; i < sequencer.midiOutPorts.size(); i++) {
+		lines.push_back("MIDI out port " + std::to_string(i) + ": " + sequencer.midiOutPorts[i]);
 	}
-	std::string noteStr = "";
-	for (unsigned i = 0; i < sequencer.midiOutPorts.size()-1; i++) {
-		noteStr += "MIDI out port " + std::to_string(i) + ": " + sequencer.midiOutPorts[i] += "\n";
+	if (midiInPorts.empty()) lines.push_back("no MIDI in ports available");
+	for (unsigned i = 0; i < midiInPorts.size(); i++) {
+		lines.push_back("MIDI in port " + std::to_string(i) + ": " + midiInPorts[i]);
 	}
-	// append the last port separately to not include the newline
-	noteStr += "MIDI out port " + std::to_string(sequencer.midiOutPorts.size()-1) + ": " + sequencer.midiOutPorts.back();
+	std::string noteStr;
+	for (size_t i = 0; i < lines.size(); i++) noteStr += (i > 0 ? "\n" : "") + lines[i];
 	return genNote(noteStr);
+}
+
+//--------------------------------------------------------------
+// the number of a MIDI port, as the argument of a command that opens one, or an error
+static std::string midiPortArgError(const CmdInput& cmdInput, const std::string& command, size_t numPorts, Session& session)
+{
+	if (cmdInput.inputVec.size() != 2) return command + " takes one argument, the MIDI port to open";
+	if (!session.isNumber(cmdInput.inputVec[1])) return "MIDI port must be a number";
+	int port = stoi(cmdInput.inputVec[1]);
+	if (port < 0) return "MIDI port must be positive";
+	if (port >= (int)numPorts) return "MIDI port doesn't exist (see \\listmidiports)";
+	return "";
+}
+
+//--------------------------------------------------------------
+// opens an out port for the messages that don't belong to an instrument (the MIDI clock, \\ctlchange and \\pgmchange), or an error
+std::string Session::openOutMidiPort(int midiPort)
+{
+	// a port that an instrument has opened (with \\instname.midiport) can also be opened with this command
+	// so that it gets the messages that don't belong to an instrument (the MIDI clock)
+	if (sequencer.isGenericMidiPort(midiPort)) return "MIDI out port " + std::to_string(midiPort) + " is already open";
+	if (!midi->isOpen(midiPort)) midi->open(midiPort);
+	sequencer.addGenericMidiPort(midiPort);
+	return "";
+}
+
+//--------------------------------------------------------------
+// opens an in port (e.g. for \\score.follow), or an error
+std::string Session::openInMidiPort(int midiPort)
+{
+	if (midiIn->isOpen(midiPort)) return "MIDI in port " + std::to_string(midiPort) + " is already open";
+	if (!midiIn->open(midiPort)) return "MIDI in port " + std::to_string(midiPort) + " could not be opened";
+	return "";
 }
 
 //--------------------------------------------------------------
 CmdOutput Session::cmdOpenmidiport(CmdInput& cmdInput, int lineNum, int numLines)
 {
-	if (cmdInput.inputVec.size() != 2) {
-		return genError("\\openmidiport takes one argument, the MIDI port to open");
-	}
-	if (!isNumber(cmdInput.inputVec[1])) {
-		return genError("MIDI port must be a number");
-	}
+	// the out port with this number, and the in port of the same device, which has the same name
+	// (the in ports are numbered in a list of their own, see \\listmidiports, so its number can be another)
+	std::string error = midiPortArgError(cmdInput, "\\openmidiport", sequencer.midiOutPorts.size(), *this);
+	if (!error.empty()) return genError(error);
 	int midiPort = stoi(cmdInput.inputVec[1]);
-	if (midiPort < 0) {
-		return genError("MIDI port must be positive");
+	int inPort = -1;
+	for (size_t i = 0; i < midiInPorts.size(); i++) {
+		if (midiInPorts[i] == sequencer.midiOutPorts[midiPort]) inPort = (int)i;
 	}
-	if (midiPort >= (int)sequencer.midiOutPorts.size()) {
-		return genError("MIDI port doesn't exist");
+	// an out port that is already open, with an in port that isn't, opens its in port, and the other way round
+	bool outOpen = sequencer.isGenericMidiPort(midiPort);
+	bool inOpen = (inPort >= 0 && midiIn->isOpen(inPort));
+	if (outOpen && (inPort < 0 || inOpen)) return genError("MIDI port " + cmdInput.inputVec[1] + " is already open");
+	if (!outOpen) openOutMidiPort(midiPort);
+	if (inPort < 0) return genNote("opened MIDI out port " + cmdInput.inputVec[1] + " (its device has no MIDI in port)");
+	if (!inOpen) {
+		error = openInMidiPort(inPort);
+		if (!error.empty()) return genWarning("opened MIDI out port " + cmdInput.inputVec[1] + ", but " + error);
 	}
-	// a port that an instrument has opened (with \instname.midiport) can also be opened with this command
-	// so that it gets the messages that don't belong to an instrument (the MIDI clock)
-	if (!sequencer.isGenericMidiPort(midiPort)) {
-		if (!midi->isOpen(midiPort)) midi->open(midiPort);
-		sequencer.addGenericMidiPort(midiPort);
-		return genNote("opened MIDI port " + cmdInput.inputVec[1]);
-	}
-	else {
-		return genError("MIDI port " + cmdInput.inputVec[1] + " is already open");
-	}
-	return CmdOutput();
+	return genNote("opened MIDI out port " + cmdInput.inputVec[1] + " and MIDI in port " + std::to_string(inPort));
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdOpenoutmidiport(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	std::string error = midiPortArgError(cmdInput, "\\openoutmidiport", sequencer.midiOutPorts.size(), *this);
+	if (!error.empty()) return genError(error);
+	error = openOutMidiPort(stoi(cmdInput.inputVec[1]));
+	if (!error.empty()) return genError(error);
+	return genNote("opened MIDI out port " + cmdInput.inputVec[1]);
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdOpeninmidiport(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	std::string error = midiPortArgError(cmdInput, "\\openinmidiport", midiInPorts.size(), *this);
+	if (!error.empty()) return genError(error);
+	error = openInMidiPort(stoi(cmdInput.inputVec[1]));
+	if (!error.empty()) return genError(error);
+	return genNote("opened MIDI in port " + cmdInput.inputVec[1]);
 }
 
 //--------------------------------------------------------------

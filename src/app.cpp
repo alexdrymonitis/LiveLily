@@ -59,7 +59,11 @@ void App::setup(int width, int height, bool testModeOn, const std::string& resou
 
 	// in test mode, the MIDI ports are made-up ones, so that the dumps don't depend on the machine (see test_midi.cpp)
 	// set before the session is set up, as the sequencer takes the MIDI output then
-	if (testMode) session.midi = makeTestMidiOutput();
+	if (testMode) {
+		session.midi = makeTestMidiOutput();
+		session.midiIn = makeTestMidiInput();
+	}
+	session.testMode = testMode;
 	// the defaults of the session and the tables of the names of its languages (see session_setup.cpp)
 	session.setup(foregroundColor);
 
@@ -1066,6 +1070,8 @@ void App::windowResized(int w, int h)
 //--------------------------------------------------------------
 void App::onAudioIn(const float* in, int numFrames, int numChannels)
 {
+	// the channel the score follows, if it follows the audio input (see \score.follow), with the time the block came in
+	session.noteInput.push(in, numFrames, numChannels, Clock::micros());
 #ifdef USEPYO
 	if (session.pyoSet && !exiting) {
 		// send audio samples to pyo

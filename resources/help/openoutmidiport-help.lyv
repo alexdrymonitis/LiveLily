@@ -1,0 +1,13 @@
+\openoutmidiport opens a MIDI output port only. It takes
+one argument, the number of the port, as printed by
+\listmidiports among the MIDI out ports:
+
+\listmidiports
+\openoutmidiport 1
+
+Once open, the port can be used by \ctlchange and
+\pgmchange, and it gets the MIDI clock (see \midiclock).
+\openmidiport opens the output port and the input port of
+a device together, and \openinmidiport an input port only.
+A port can be opened only once. Opening it again gives an
+error.

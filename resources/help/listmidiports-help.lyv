@@ -1,6 +1,6 @@
-\listmidiports prints the available MIDI output ports to
-the traceback area, each with its number.
-It takes no arguments:
+\listmidiports prints the available MIDI output ports and
+the available MIDI input ports to the traceback area, each
+list numbered from 0. It takes no arguments:
 
 \listmidiports
 
@@ -8,10 +8,13 @@ The output looks like this:
 
     MIDI out port 0: Midi Through:Midi Through Port-0 14:0
     MIDI out port 1: ...
+    MIDI in port 0: Midi Through:Midi Through Port-0 14:0
+    MIDI in port 1: ...
 
-The numbers printed are the ones used by \openmidiport,
-\ctlchange, \pgmchange and the midiport method of an
-instrument.
+The numbers of the output ports are the ones used by
+\openmidiport, \openoutmidiport, \ctlchange, \pgmchange and
+the midiport method of an instrument, and the numbers of
+the input ports are the ones used by \openinmidiport.
 Call this command before opening a port, as the list of
 ports is read only when this command is called. Call it
 again if you connect a MIDI device later on.

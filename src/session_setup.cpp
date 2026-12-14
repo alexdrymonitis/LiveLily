@@ -168,6 +168,8 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['a']["autocomplete"] = Colors::violet;
 	commandsMap[livelily]['a']["animation"] = Colors::violet;
 	commandsMap[livelily]['b']["beatsin"] = Colors::violet;
+	commandsMap[livelily]['f']["follow"] = Colors::violet;
+	commandsMap[livelily]['u']["unfollow"] = Colors::violet;
 	commandsMap[livelily]['b']["beattype"] = Colors::violet;
 	commandsMap[livelily]['b']["bind"] = Colors::violet;
 	commandsMap[livelily]['c']["check"] = Colors::violet;
@@ -260,6 +262,9 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['s']["startat"] = Colors::skyBlue;
 	commandsMap[livelily]['s']["step"] = Colors::skyBlue;
 	commandsMap[livelily]['t']["times"] = Colors::skyBlue;
+	// the input \score.follow follows (e.g. \score.follow \violin midi 1, or \score.follow \violin chan 2)
+	commandsMap[livelily]['m']["midi"] = Colors::skyBlue;
+	commandsMap[livelily]['c']["chan"] = Colors::skyBlue;
 	commandsMap[livelily]['n']["notes"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["off"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["on"] = Colors::skyBlue;

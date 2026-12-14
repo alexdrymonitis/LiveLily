@@ -1,0 +1,13 @@
+\openinmidiport opens a MIDI input port only. It takes
+one argument, the number of the port, as printed by
+\listmidiports among the MIDI in ports:
+
+\listmidiports
+\openinmidiport 0
+
+Once open, the score can follow what is played into the
+port (see \score.follow). \openmidiport opens the output
+port and the input port of a device together, and
+\openoutmidiport an output port only.
+A port can be opened only once. Opening it again gives an
+error.

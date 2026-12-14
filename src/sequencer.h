@@ -17,6 +17,9 @@
 #include <set>
 #include <mutex>
 #include "instrument.h"
+#include "score_clock.h"
+#include "score_follower.h"
+#include "note_detector.h"
 
 // SharedData is defined in utils.h
 // the sequencer only holds a pointer to it, so a declaration is enough here
@@ -48,6 +51,8 @@ class Sequencer
 		void setSequencerRunning(bool seqRun);
 		void setFinish(bool finishState);
 		void setCountdown(int num);
+		// whether a countdown is set (see \score.beatsin)
+		bool hasCountdown() const { return countdown; }
 		void setMidiTune(float tuneVal);
 		void setCheckLoop(std::string barLoopName, int numIter);
 
@@ -73,7 +78,21 @@ class Sequencer
 		// test mode: plays from the current state on a simulated clock (see clock.h), without sending anything, and returns what it would
 		// have sent (MIDI, OSC, pyo code, clicks, bound functions), one line per message with its time in milliseconds from the start
 		// it plays the loop that plays twice, after the longest delay of the instruments and the countdown, and at most one minute
-		std::vector<std::string> dryRun();
+		// rateChanges are the rates of the score clock from times of the dry run on, in milliseconds of the real time (see ScoreClock)
+		// e.g. {{0, 0.5}} plays the score at half its speed, and {{0, 1.0}, {2000, 1.5}} plays it faster from two seconds on
+		// midiIn are the messages played into the MIDI in ports during the dry run, at their times in milliseconds of the real time
+		// and onStep is called before every step, with the microseconds since the start (e.g. to play the audio input, see test_run.cpp)
+		std::vector<std::string> dryRun(const std::vector<std::pair<int64_t, double>>& rateChanges = {},
+				const std::vector<std::pair<int64_t, MidiInMessage>>& midiIn = {},
+				const std::function<void(int64_t)>& onStep = nullptr);
+		// the time of the score, which the beats and the notes are measured with, and which a performer can set (see \score.follow)
+		ScoreClock scoreClock;
+		// the score follows the performer of an instrument (its index, -1 for none), from the notes played into the MIDI in ports
+		// on a channel (1 to 16, or 0 for any), after the countdown (see \score.beatsin), and LiveLily doesn't play that instrument
+		// \score.unfollow sets -1, and the score plays at its own tempo again
+		// with audio, the notes are those found in a channel of the audio input (see AudioNoteInput), and the channel is not used here
+		void follow(int instNdx, int midiChannel, bool audio = false);
+		int followedInstrument() const { return followInst; }
 	private:
 		MidiOutput* midi = nullptr;
 		FrontendHost* frontend = nullptr;
@@ -218,11 +237,38 @@ class Sequencer
 		bool mustStop{};
 		bool mustStopCalled{};
 		int onNextStartMidiByte{};
+		// the start of the beat, in the time of the score (see scoreClock)
 		uint64_t tickCounter{};
+		// the rate the score clock starts with when the sequencer starts, which only a dry run sets (see dryRun())
+		double startRate = 1.0;
+		// following a performer (see follow()): the instrument, the MIDI channel, and the follower, which only the sequencer's thread uses
+		std::atomic<int> followInst{-1};
+		std::atomic<int> followChannel{0};
+		std::atomic<bool> followAudio{false};
+		ScoreFollower follower;
+		// a performer who is behind is waited for until the score reaches a time, and then the score plays at their tempo (see ScoreFollower)
+		int64_t followRestoreAt = -1;
+		double followRestoreRate = 1.0;
+		// the notes of the followed instrument expected from the bar that starts, in the time of the score (see ScoreFollower::setExpected())
+		void followBar(int bar, uint64_t barStart);
+		// the notes played into the MIDI in ports since the last step, which correct the score clock when it follows a performer
+		void takeFollowInput(uint64_t realNow, bool listening);
+		// the notes played since the last step (into the MIDI in ports, or into the audio input), of the input followed
+		// (the inputs are emptied also when not listening, so that what is played doesn't pile up)
+		std::vector<DetectedNote> takePlayed(bool listening);
+		// without a countdown, the score waits at its start for the performer (whose instrument starts the first bar with a note)
+		// and starts when they play (see step())
+		bool waitingForPerformer = false;
+		int64_t firstBarScoreStart = 0;
+		// the time of the score a performer started it at, which the first beat starts at, or -1 (see startWithPerformer())
+		int64_t performerStart = -1;
+		bool startWithPerformer(uint64_t realNow);
 		int beatCounter{};
 		int sendBeatVizInfoCounter{};
 		unsigned thisBarIndex{};
 		bool firstIter{};
+		// whether the first bar has started, after the countdown, if there is one (the notes play only from then on)
+		bool barsStarted{};
 		bool endOfBar{};
 		int numBeats{};
 		bool finished{};

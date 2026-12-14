@@ -1,18 +1,25 @@
-\openmidiport opens a MIDI output port.
-It takes one argument, the number of the port, as printed
-by \listmidiports:
+\openmidiport opens a MIDI port for output and for input.
+It takes one argument, the number of the output port, as
+printed by \listmidiports, and opens the input port of the
+same device too, which \listmidiports lists with the same
+name (its number in the list of input ports can be
+another):
 
 \listmidiports
 \openmidiport 1
 
 \listmidiports must be called first, otherwise you will
 get a "MIDI port doesn't exist" error, as the list of
-ports is read by that command.
+ports is read by that command. A device without an input
+port opens its output port only.
 A port can be opened only once with this command. Opening
 it again gives an error.
 
-Once open, the port can be used by \ctlchange and
-\pgmchange, and it gets the MIDI clock (see \midiclock).
+Once open, the output port can be used by \ctlchange and
+\pgmchange, and it gets the MIDI clock (see \midiclock),
+and the input port can be followed by the score (see
+\score.follow). To open only one of them, use
+\openoutmidiport or \openinmidiport.
 Instruments open their port with their midiport method, so
 you don't need this command for them:
 
