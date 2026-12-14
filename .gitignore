@@ -29,7 +29,5 @@
 /config.local.make
 
 # kept out of the published repository: the test files, their snapshots and notes (a private repository of their own, in tests/private)
-# the notation font that can not be redistributed
 /tests/private/
-/resources/fonts/sonata.ttf
 /claude_fixes.txt
