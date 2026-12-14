@@ -71,6 +71,13 @@ bool runFile(Workspace& workspace, Session& session, const std::string& file, st
 		// the messages the playback set (e.g. an error of a bound function), which are queued and applied as the front end does
 		writeChangedLines(workspace, editor, out, "=== playback lines");
 	}
+	// the area below the panes lists the messages by the millisecond they were set in, and by their lines within one millisecond
+	// (see Workspace::fillMessages()), so the messages of the file get the same time, to be listed by their lines every time
+	// and not by how fast the lines ran (e.g. the messages of a function body, which are applied after the file has run)
+	// the messages of the keys typed after this get later times, so they are listed after them, as they are in the app
+	for (auto& line : editor.allLines) {
+		if (!line.second.tracebackStr.empty()) editor.setTracebackTimeStamp(line.first, 1);
+	}
 	// the errors of the keys, after the rest, where they were written before the keys were read first
 	out << keysErrors;
 	return true;
