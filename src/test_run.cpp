@@ -33,6 +33,19 @@ bool runFile(Workspace& workspace, Session& session, const std::string& file, st
 		out << "could not load " << file << "\n";
 		return false;
 	}
+	// keys to type after the file has run, from lines like "% test keys: v$d" (see keys.h), which the front end types
+	// and the state and the screen are written once they have been typed (see writeState() and writeScreen())
+	// they are read before the file runs, as running it can replace the text of the pane (e.g. \help)
+	keys.clear();
+	std::string keysErrors;
+	static const std::string keysPrefix = "% test keys: ";
+	for (const auto& line : editor.allLines) {
+		if (line.second.str.compare(0, keysPrefix.size(), keysPrefix) != 0) continue;
+		std::string error;
+		std::vector<KeyEvent> events = parseKeys(line.second.str.substr(keysPrefix.size()), error);
+		if (!error.empty()) keysErrors += "line " + std::to_string(line.first + 1) + " keys error: " + error + "\n";
+		keys.insert(keys.end(), events.begin(), events.end());
+	}
 	out << "=== lines\n";
 	if (!editor.allLines.empty()) {
 		std::vector<BracketChunk> chunks = editor.findBracketChunks(editor.allLines.begin()->first, editor.allLines.rbegin()->first);
@@ -58,17 +71,8 @@ bool runFile(Workspace& workspace, Session& session, const std::string& file, st
 		// the messages the playback set (e.g. an error of a bound function), which are queued and applied as the front end does
 		writeChangedLines(workspace, editor, out, "=== playback lines");
 	}
-	// keys to type after the file has run, from lines like "% test keys: v$d" (see keys.h), which the front end types
-	// and the state and the screen are written once they have been typed (see writeState() and writeScreen())
-	keys.clear();
-	static const std::string keysPrefix = "% test keys: ";
-	for (const auto& line : editor.allLines) {
-		if (line.second.str.compare(0, keysPrefix.size(), keysPrefix) != 0) continue;
-		std::string error;
-		std::vector<KeyEvent> events = parseKeys(line.second.str.substr(keysPrefix.size()), error);
-		if (!error.empty()) out << "line " << line.first + 1 << " keys error: " << error << "\n";
-		keys.insert(keys.end(), events.begin(), events.end());
-	}
+	// the errors of the keys, after the rest, where they were written before the keys were read first
+	out << keysErrors;
 	return true;
 }
 
