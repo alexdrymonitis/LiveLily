@@ -85,6 +85,11 @@ For example, a release build without Python, with a local JUCE: `cmake -B build 
 
 After a change to the sources, `cmake --build build` builds again (add `-j2`, or more, to build in parallel). The tests run with `ctest --test-dir build`. The workflow of the continuous integration, `.github/workflows/ci.yml`, builds LiveLily on Linux, macOS and Windows in the same way.
 
+## License
+
+LiveLily is licensed under the GNU General Public License, version 3 (see `LICENSE`).
+The software and fonts it is built with, and their licences, are listed in `THIRD_PARTY_NOTICES.md`.
+
 ## Citing
 
 If you use this software in an academic context, please cite it as follows:
