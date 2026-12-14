@@ -1,5 +1,6 @@
 #include <cstring> // strcpy
 #include "function.h"
+#include <algorithm>
 
 /**************************************************************/
 /******************** Function class **************************/
@@ -113,8 +114,11 @@ int Function::getArgError()
 }
 
 //--------------------------------------------------------------
-void Function::setBind(int boundInstindex, int callStep, int stepIncr, int numTimes)
+void Function::setBind(int boundInstindex, int callStep, int stepIncr, int numTimes, int startAt)
 {
+	// the events are counted from the bind (see countEvent())
+	startAtEvent = startAt;
+	eventCounter = 0;
 	boundInstNdx = boundInstindex;
 	// - 1 because LiveLily is 1-based, but C++ is 0-based
 	callingStep = callStep - 1;
@@ -122,6 +126,16 @@ void Function::setBind(int boundInstindex, int callStep, int stepIncr, int numTi
 	stepIncrement = stepIncr;
 	numRepeatTimes = numTimes;
 	if (numRepeatTimes > 0) numRepeatTimesSet = true;
+}
+
+//--------------------------------------------------------------
+bool Function::countEvent()
+{
+	// e.g. with startat 3 every 3, the function is called at the third event after the bind, and then at every third one
+	eventCounter++;
+	int sinceStart = eventCounter - startAtEvent;
+	if (sinceStart < 0) return false;
+	return sinceStart % std::max(1, stepIncrement) == 0;
 }
 
 //--------------------------------------------------------------

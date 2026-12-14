@@ -1566,12 +1566,15 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 				  commands[i+1].compare("loopstart") == 0 || commands[i+1].compare("step") == 0)) {
 				return genError(commands[i+1] + (std::string)" is not a defined instrument");
 			}
+			bool boundToInstrument = (sharedData.instrumentIndexes.find(commands[i+1]) != sharedData.instrumentIndexes.end());
 			int instNdx = -1;
 			int callingStep = 1;
 			int everyOtherStep = 0;
 			int numTimes = 0;
+			int startAt = 1;
 			bool callingStepSet = false;
 			bool settingEvery = false;
+			bool settingStartAt = false;
 			bool settingTimes = false;
 			bool sendValWarning = false;
 			if (commands.size() >= i+2) {
@@ -1596,7 +1599,6 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 					instNdx = sharedData.instrumentIndexes[commands[i+1]];
 				}
 			}
-			bool boundToInstrument = (sharedData.instrumentIndexes.find(commands[i+1]) != sharedData.instrumentIndexes.end());
 			if (commands.size() > i+2) {
 				for (unsigned j = i+2; j < commands.size(); j++) {
 					if (isNumber(commands[j])) {
@@ -1610,6 +1612,10 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 						else if (settingTimes) {
 							numTimes = val;
 							settingTimes = false;
+						}
+						else if (settingStartAt) {
+							startAt = std::max(1, val);
+							settingStartAt = false;
 						}
 						else {
 							callingStep = val;
@@ -1625,6 +1631,16 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 						}
 						if (!callingStepSet) callingStep = 1;
 						settingEvery = true;
+					}
+					// the event of the first call, for the binds that are not to an instrument (e.g. the third bar with barstart)
+					else if (commands[j].compare("startat") == 0) {
+						if (boundToInstrument) {
+							return genError("argument \"startat\" to \"bind\" works with beat, barstart, loopstart, step, and framerate, not with an instrument");
+						}
+						if (commands.size() < j + 2 || !isNumber(commands[j+1])) {
+							return genError("argument \"startat\" to \"bind\" takes a number after it");
+						}
+						settingStartAt = true;
 					}
 					else if (commands[j].compare("times") == 0) {
 						if (commands.size() < j + 2) {
@@ -1644,7 +1660,7 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 			// bound to an instrument, the function is called at every note of it, unless a step or every is given
 			// (e.g. \name.bind \inst1 times 2 calls it at the first two notes, and \name.bind \inst1 1 times 2 at the first note of two bars)
 			if (boundToInstrument && !callingStepSet && everyOtherStep == 0) everyOtherStep = 1;
-			sharedData.functions[lastFunctionIndex].setBind(instNdx, callingStep, everyOtherStep, numTimes);
+			sharedData.functions[lastFunctionIndex].setBind(instNdx, callingStep, everyOtherStep, numTimes, startAt);
 			if (sendValWarning) {
 				return genWarning("starting step must be 1 or greater, setting to 1");
 			}

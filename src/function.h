@@ -23,7 +23,11 @@ class Function
 		int getNumArgs();
 		std::string getArgument(int ndx);
 		int getArgError();
-		void setBind(int boundInstindex, int callStep, int stepIncr, int numTimes);
+		// startAt is the event (e.g. the bar of barstart) of the first call, from 1, for the binds that are not to an instrument (see countEvent())
+		void setBind(int boundInstindex, int callStep, int stepIncr, int numTimes, int startAt = 1);
+		// counts an event a function that is not bound to an instrument is bound to (e.g. a beat), and whether it is called at it:
+		// at the event of startat, and then at every stepIncrement events (every one if it is not set)
+		bool countEvent();
 		int releaseBind();
 		void onUnbindFunc(int funcNdx);
 		int getBoundInst();
@@ -56,6 +60,8 @@ class Function
 		int initCallingStep;
 		int stepIncrement;
 		int stepCounter;
+		int startAtEvent = 1;
+		int eventCounter = 0;
 		int sequencerStep;
 		int boundInstNdx;
 		int numArgs;

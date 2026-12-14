@@ -255,8 +255,9 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['l']["line"] = Colors::skyBlue;
 	commandsMap[livelily]['l']["localhost"] = Colors::skyBlue;
 	commandsMap[livelily]['l']["loopstart"] = Colors::skyBlue;
-	// the options of \funcname.bind (e.g. \funcname.bind \inst 1 every 2 times 4)
+	// the options of \funcname.bind (e.g. \funcname.bind \inst 1 every 2 times 4, or \funcname.bind barstart startat 3 every 3)
 	commandsMap[livelily]['e']["every"] = Colors::skyBlue;
+	commandsMap[livelily]['s']["startat"] = Colors::skyBlue;
 	commandsMap[livelily]['s']["step"] = Colors::skyBlue;
 	commandsMap[livelily]['t']["times"] = Colors::skyBlue;
 	commandsMap[livelily]['n']["notes"] = Colors::skyBlue;

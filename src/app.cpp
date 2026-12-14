@@ -368,7 +368,8 @@ void App::update()
 		std::lock_guard<std::mutex> lock(session.sharedData.functionsMutex);
 		for (auto func = session.sharedData.functions.begin(); func != session.sharedData.functions.end(); ++func) {
 			// binding a function to the number of instruments + 2, binds to the framerate
-			if (func->second.getBoundInst() == (int)session.sharedData.instruments.size() + 2) {
+			// (called at the frames of startat and every, see Function::countEvent())
+			if (func->second.getBoundInst() == (int)session.sharedData.instruments.size() + 2 && func->second.countEvent()) {
 				framerateFuncs.push_back(func->second.getName());
 			}
 		}

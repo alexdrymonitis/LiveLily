@@ -1428,11 +1428,24 @@ void Sequencer::callStepFunctions(int bar, uint64_t timeStamp)
 			if (func->second.getBoundInst() == (int)sharedData->instruments.size() + 4) funcsToCall.push_back(func->second.getName());
 		}
 	}
+	if (funcsToCall.empty()) {
+		lastStepInBar = step;
+		sharedData->seqStep = lastStepInBar + 1;
+		return;
+	}
 	while (lastStepInBar < step) {
 		lastStepInBar++;
 		// the step of the bar, from 1 (\score.seqstep), which starts again at every bar
 		sharedData->seqStep = lastStepInBar + 1;
-		for (const std::string& funcName : funcsToCall) callBoundFunction(funcName);
+		// every step counts for startat and every (see Function::countEvent())
+		std::vector<std::string> funcsOfStep;
+		{
+			std::lock_guard<std::mutex> lock(sharedData->functionsMutex);
+			for (auto func = sharedData->functions.begin(); func != sharedData->functions.end(); ++func) {
+				if (func->second.getBoundInst() == (int)sharedData->instruments.size() + 4 && func->second.countEvent()) funcsOfStep.push_back(func->second.getName());
+			}
+		}
+		for (const std::string& funcName : funcsOfStep) callBoundFunction(funcName);
 	}
 }
 
@@ -1897,7 +1910,8 @@ bool Sequencer::step()
 						std::lock_guard<std::mutex> lock(sharedData->functionsMutex);
 						for (auto func = sharedData->functions.begin(); func != sharedData->functions.end(); ++func) {
 							// binding to the number of instruments, binds a function to the pulse of the beat
-							if (func->second.getBoundInst() == (int)sharedData->instruments.size()) {
+							// (called at the events of startat and every, see Function::countEvent())
+							if (func->second.getBoundInst() == (int)sharedData->instruments.size() && func->second.countEvent()) {
 								funcsToCall.push_back(func->second.getName());
 							}
 						}
@@ -1952,16 +1966,17 @@ bool Sequencer::step()
 						std::lock_guard<std::mutex> lock(sharedData->functionsMutex);
 						for (auto func = sharedData->functions.begin(); func != sharedData->functions.end(); ++func) {
 							// binding a function to the number of instruments + 1, binds to the start of each bar
+							// (each is called at the events of startat and every, see Function::countEvent())
 							if (func->second.getBoundInst() == (int)sharedData->instruments.size() + 1 && sharedData->beatCounter == 0) {
-								funcsToCall.push_back(func->second.getName());
+								if (func->second.countEvent()) funcsToCall.push_back(func->second.getName());
 							}
 							// binding to the number of instruments, binds a function to the pulse of the beat
 							else if (func->second.getBoundInst() == (int)sharedData->instruments.size()) {
-								funcsToCall.push_back(func->second.getName());
+								if (func->second.countEvent()) funcsToCall.push_back(func->second.getName());
 							}
 							// binding to the number of instruments + 3, binds a function to the start of the loop
 							else if (func->second.getBoundInst() == (int)sharedData->instruments.size() + 3 && \
-									sharedData->thisBarIndex == 0 && sharedData->beatCounter == 0) {
+									sharedData->thisBarIndex == 0 && sharedData->beatCounter == 0 && func->second.countEvent()) {
 								funcsToCall.push_back(func->second.getName());
 							}
 						}
