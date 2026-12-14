@@ -2401,6 +2401,32 @@ CmdOutput Session::cmdEuclide(CmdInput& cmdInput, int lineNum, int numLines)
 		}
 		return result;
 	};
+	// the beats of the bar (see \beatat), in 64ths, so that the durations follow them, as with \apply (see applyToLine()): a note or rest
+	// that starts between two beats is written up to the next beat, and then from there, e.g. a dotted eighth on the last 16th
+	// of a beat is written 16~ 8 (one that starts on a beat is written with the longest durations it can, also over more beats)
+	int beatUnit = 64 / std::max(1, sharedData.denominator[bar]);
+	std::vector<int> beatValues = sharedData.beatAtValues[bar];
+	if (beatValues.empty()) beatValues = {1};
+	std::vector<int> beatStarts;
+	for (int pos = 0, b = 0; pos < barLength; b++) {
+		beatStarts.push_back(pos);
+		pos += std::max(1, beatValues[b % beatValues.size()]) * beatUnit;
+	}
+	auto beatParts = [&](int start, int length) {
+		std::vector<std::string> result;
+		while (length > 0) {
+			int chunk = length;
+			bool onBeat = (std::find(beatStarts.begin(), beatStarts.end(), start) != beatStarts.end());
+			if (!onBeat) {
+				auto nextBeat = std::upper_bound(beatStarts.begin(), beatStarts.end(), start);
+				if (nextBeat != beatStarts.end()) chunk = std::min(length, *nextBeat - start);
+			}
+			for (const std::string& dur : durationsOf(chunk)) result.push_back(dur);
+			start += chunk;
+			length -= chunk;
+		}
+		return result;
+	};
 	// the offset takes as many whole taps as its length needs, and the onsets must fit in the taps after it
 	auto offsetTaps = [&](int numOnsets) { return (numOnsets * onsetLength + tapLength - 1) / tapLength; };
 	int requestedOffset = offset;
@@ -2436,9 +2462,17 @@ CmdOutput Session::cmdEuclide(CmdInput& cmdInput, int lineNum, int numLines)
 			if (thisDynamic != lastDynamic) dynamic = thisDynamic;
 			lastDynamic = thisDynamic;
 		}
-		output.push_back(note + noteDur.second + dynamic);
-		// rests fill the rest of the space
-		for (const std::string& restDur : durationsOf(space - noteDur.first)) output.push_back("r" + restDur);
+		// a note that goes over a beat is written in parts tied to each other, where the parts after the first are durations only
+		// as a duration after a tie is the note it is tied from (e.g. c'16~ 8)
+		int noteStart = onsetTaps[k] * tapLength;
+		std::vector<std::string> parts = beatParts(noteStart, noteDur.first);
+		for (size_t p = 0; p < parts.size(); p++) {
+			std::string token = (p == 0 ? note : "") + parts[p] + (p == 0 ? dynamic : "");
+			if (p + 1 < parts.size()) token += "~";
+			output.push_back(token);
+		}
+		// rests fill the rest of the space, along the beats too
+		for (const std::string& restDur : beatParts(noteStart + noteDur.first, space - noteDur.first)) output.push_back("r" + restDur);
 	}
 	cmdOutput.outputVec = output;
 	if (offset != requestedOffset) {

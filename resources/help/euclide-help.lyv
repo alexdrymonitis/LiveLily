@@ -31,6 +31,12 @@ written only when they change:
 
     \inst1 \euclide {16 5 4 c' cis' \f \p}
 
+The durations follow the beats of the bar (see \beatat): a
+note or rest that starts between two beats is written up to
+the next beat, and tied from there, as with \apply, e.g.
+\euclide {16 5 4 c'} writes the onset on the eighth 16th of
+the bar as c'16~ 8, instead of c'8. over the third beat.
+
 Errors worth knowing: taps and onsets must be integers
 greater than 0, the onsets can't be more than the taps, and
 the bar must be divisible into the taps (taps can't be more
