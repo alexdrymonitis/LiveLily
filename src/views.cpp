@@ -2324,25 +2324,25 @@ std::string Views::scoreViewCommand(const std::vector<std::string>& commands)
 	}
 
 	else if (commands[0].compare("hide") == 0) {
-		if (commands.size() > 1) {
-			if (commands.size() > 2) {
-				return "method \"hide\" takes up to one argument, not more";
-			}
-			if (commands[1].compare("barcount") == 0) {
-				showBarCount = false;
-			}
-			else if (commands[1].compare("tempo") == 0) {
-				showTempo = false;
-			}
-			else if (commands[1].compare("beat") == 0) {
-				view.beatAnimate = false;
-				view.setBeatAnimation = false;
-			}
-			else {
-				return "unknown argument";
+		// barcount, tempo, and beat, in any order (e.g. \score.hide barcount tempo), checked before any of them is hidden
+		for (size_t i = 1; i < commands.size(); i++) {
+			if (commands[i] != "barcount" && commands[i] != "tempo" && commands[i] != "beat") {
+				return commands[i] + ": unknown argument to method \"hide\", which takes barcount, tempo, and beat";
 			}
 		}
-		else {
+		bool hideAll = (commands.size() == 1);
+		for (size_t i = 1; i < commands.size(); i++) {
+			if (commands[i] == "barcount") showBarCount = false;
+			else if (commands[i] == "tempo") showTempo = false;
+		}
+		// without arguments, everything is hidden, also what is shown over the score, so each of them is shown again with \score.show
+		if (hideAll || std::find(commands.begin() + 1, commands.end(), "beat") != commands.end()) {
+			view.beatAnimate = false;
+			view.setBeatAnimation = false;
+		}
+		if (hideAll) {
+			showBarCount = false;
+			showTempo = false;
 			setShowScore(-1);
 		}
 	}

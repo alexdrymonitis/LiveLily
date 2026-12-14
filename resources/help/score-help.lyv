@@ -104,17 +104,20 @@ count and the tempo show as in the sequencer view.
 \score.show can also take barcount, tempo, or beat, to
 display the bar counter, the tempo, or a pulse on each beat.
 \score.hide takes the same three arguments to hide them,
-and without an argument it hides the score.
+and without an argument it hides the score and all three of
+them, so each has to be shown again with \score.show.
 
 \score.show beat
 \score.hide
 
 \score.show takes more of these arguments at once, in any
 order, with one view of the score at most, and an
-orientation only with a view:
+orientation only with a view, and \score.hide takes more
+of its arguments too:
 
 \score.show barcount tempo
 \score.show notes barcount tempo horz
+\score.hide barcount tempo
 
 To highlight the notes that play in the score, call:
 
