@@ -92,6 +92,18 @@ instead, add vert or horz:
 Running \help alone opens this tutorial. Good help files
 to start with: \insts, \bar, \loop, \score, \editor.
 
+Help files are text files, and they can be edited and
+saved like any other file (with :w, :wq, or Ctrl+S). Be
+careful with this: saving a help file changes the help of
+LiveLily itself, for every session from then on. To keep
+your own notes on a help file, save a copy with :save and
+a path instead. A help file in the help folder of your
+LiveLily folder (Documents/LiveLily/help) opens instead of
+the one that comes with LiveLily, so that is a safe place
+for a help file of your own. Closing a help file with
+changes that are not saved asks for :w (save them) or :q!
+(discard them).
+
 
 Instruments and a score
 

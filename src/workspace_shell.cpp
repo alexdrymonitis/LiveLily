@@ -645,14 +645,20 @@ void Workspace::executeShellCommand()
 	else if (shellStr == ":wq" || startsWith(shellStr, ":wq ") || shellStr == ":x" || startsWith(shellStr, ":x ")) {
 		bool onlyIfEdited = startsWith(shellStr, ":x");
 		Editor& editor = editors[session.whichPane];
+		bool hasPath = (whiteSpace != std::string::npos && shellStr.find_first_not_of(" \t\n", whiteSpace) != std::string::npos && !arg.empty());
 		if (editor.isHelpFileOpen()) {
-			// a help file is not saved, it is closed
-			editor.closeHelpFile();
-			shellStr.clear();
-			numShellLines = 0;
+			// a help file is saved as any file, and then closed, which shows the text of its pane again (the pane stays)
+			if (hasPath) editor.saveFile(arg);
+			else if (!onlyIfEdited || editor.isFileEdited()) editor.saveExistingFile();
+			if (editor.isFileEdited()) {
+				shellStr = "could not save " + editor.getFileName();
+				shellStrColor = Colors::red;
+				numShellLines = 1;
+				return;
+			}
+			closeHelp(true);
 			return;
 		}
-		bool hasPath = (whiteSpace != std::string::npos && shellStr.find_first_not_of(" \t\n", whiteSpace) != std::string::npos && !arg.empty());
 		if (onlyIfEdited && !hasPath && !editor.isFileEdited()) {
 			// nothing to save
 		}
@@ -684,7 +690,8 @@ void Workspace::executeShellCommand()
 		bool quitting = (shellStr.compare(":wqa") == 0 || shellStr.compare(":xa") == 0);
 		std::vector<std::string> notSaved;
 		for (auto& editor : editors) {
-			if (!editor.second.isFileEdited() || editor.second.isHelpFileOpen()) continue;
+			// a help file is saved as any file (the file it replaces in its pane is asked for when quitting, see quitPromptNext())
+			if (!editor.second.isFileEdited()) continue;
 			if (editor.second.fileLoaded) editor.second.saveExistingFile();
 			if (editor.second.isFileEdited()) notSaved.push_back(editor.second.getFileName() + " (pane " + std::to_string(editor.first + 1) + ")");
 		}
@@ -927,10 +934,8 @@ void Workspace::executeShellCommand()
 	}
 	else if (shellStr.compare(":q") == 0) {
 		if (editors[session.whichPane].isHelpFileOpen()) {
-			editors[session.whichPane].closeHelpFile();
-			// the command leaves nothing to show, so the area below the panes shows the error messages again (see typeShellCommand())
-			shellStr.clear();
-			numShellLines = 0;
+			// with changes that are not saved, it asks for :w or :q!
+			closeHelp(false);
 		}
 		else {
 			// a pane with changes that are not saved asks whether to save them first, as quitting does
@@ -960,10 +965,7 @@ void Workspace::executeShellCommand()
 	// :q! closes the pane when there are more panes (or the help file, if one is open), as :q does
 	else if (shellStr.compare(":q!") == 0) {
 		if (editors[session.whichPane].isHelpFileOpen()) {
-			editors[session.whichPane].closeHelpFile();
-			// the command leaves nothing to show, so the area below the panes shows the error messages again (see typeShellCommand())
-			shellStr.clear();
-			numShellLines = 0;
+			closeHelp(true);
 		}
 		// the same test removePane() uses to quit instead of closing a pane
 		else if (editors.size() <= 1) {

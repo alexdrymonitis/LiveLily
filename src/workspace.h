@@ -259,6 +259,8 @@ class Workspace
 		// closing the active pane asks the same about it, if it has changes that are not saved (:q, Ctrl+w q, as in Vim)
 		// and closing the last pane quits; y saves the file and closes the pane, n closes it without saving, and Esc keeps it
 		void requestClosePane();
+		// closes the help file open in the active pane, unless it has changes that are not saved and force is false
+		void closeHelp(bool force);
 		// 0 when not quitting, 1 when asking whether to save a pane, 2 when asking for the path to save it to
 		int quitPromptState = 0;
 		// Ctrl+n asks the same about every pane, before it closes all panes but one and clears the session
@@ -393,6 +395,8 @@ class Workspace
 		void quitPromptKey(int key);
 		// asks to save the next pane with changes that are not saved, or quits if there are none left
 		void quitPromptNext();
+		// goes on from the pane that was asked for, which asks again for the file under its help file, if it has changes
+		void quitPromptPaneDone();
 		// the messages of the lines of the active pane, or the shell, in belowGrid (see fillBelowArea())
 		void fillMessages();
 		void fillShell();

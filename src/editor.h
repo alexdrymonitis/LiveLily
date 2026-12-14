@@ -328,6 +328,8 @@ class Editor
 		void saveExistingFile();
 		// whether the text has changes that are not saved, and the name of the file (untitled.lyv etc. if it has none)
 		bool isFileEdited() { return fileEdited; }
+		// whether the help file open in the pane, or the file it replaces while it is open, has changes that are not saved
+		bool hasUnsavedChanges() { return fileEdited || (helpFileOpen && tempFileEdited); }
 		// an empty pane with a new file without a name, as when LiveLily starts (Ctrl+n, see Workspace::newSession())
 		void newFile();
 		std::string getFileName() { return (fileLoaded ? loadedFileStr : defaultFileNames[thisLang]); }

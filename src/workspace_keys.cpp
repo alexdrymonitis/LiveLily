@@ -256,7 +256,7 @@ void Workspace::executeKeyPressed(int key)
 					case 'l': moveToPane(3); break;
 					case 'q':
 					case 'c':
-						if (editors[session.whichPane].isHelpFileOpen()) editors[session.whichPane].closeHelpFile();
+						if (editors[session.whichPane].isHelpFileOpen()) closeHelp(false);
 						else requestClosePane();
 						break;
 					case 'o':
@@ -319,7 +319,7 @@ void Workspace::executeKeyPressed(int key)
 			}
 			else if (key == 119 && editors[session.whichPane].isCtrlPressed()) {
 				if (editors[session.whichPane].isHelpFileOpen()) {
-					editors[session.whichPane].closeHelpFile();
+					closeHelp(false);
 				}
 				else {
 					requestClosePane();
@@ -572,12 +572,12 @@ void Workspace::requestQuit()
 	quitPromptFor = QuitPromptFor::quit;
 	quitPromptPanes.clear();
 	for (auto& editor : editors) {
-		// a help file is not saved, it replaces the text of its pane only while it is open
+		// a help file is asked for as any file, and then the file it replaces in its pane (see quitPromptNext())
 		// and a terminal pane is asked for if a program runs in it (other than its shell), which quitting ends
 		if (editor.second.isTerminal()) {
 			if (!editor.second.getTerminal()->runningProgram().empty()) quitPromptPanes.push_back(editor.first);
 		}
-		else if (editor.second.isFileEdited() && !editor.second.isHelpFileOpen()) quitPromptPanes.push_back(editor.first);
+		else if (editor.second.hasUnsavedChanges()) quitPromptPanes.push_back(editor.first);
 	}
 	quitPromptNext();
 }
@@ -591,7 +591,7 @@ void Workspace::requestClosePane()
 		return;
 	}
 	Editor& editor = editors[session.whichPane];
-	bool ask = (editor.isTerminal() ? !editor.getTerminal()->runningProgram().empty() : (editor.isFileEdited() && !editor.isHelpFileOpen()));
+	bool ask = (editor.isTerminal() ? !editor.getTerminal()->runningProgram().empty() : editor.hasUnsavedChanges());
 	if (!ask) {
 		removePane();
 		return;
@@ -612,7 +612,7 @@ void Workspace::requestOnlyPane()
 		if (editor.second.isTerminal()) {
 			if (!editor.second.getTerminal()->runningProgram().empty()) quitPromptPanes.push_back(editor.first);
 		}
-		else if (editor.second.isFileEdited() && !editor.second.isHelpFileOpen()) quitPromptPanes.push_back(editor.first);
+		else if (editor.second.hasUnsavedChanges()) quitPromptPanes.push_back(editor.first);
 	}
 	if (quitPromptPanes.empty()) {
 		closeOtherPanes();
@@ -643,7 +643,7 @@ void Workspace::requestNewSession()
 		if (editor.second.isTerminal()) {
 			if (!editor.second.getTerminal()->runningProgram().empty()) quitPromptPanes.push_back(editor.first);
 		}
-		else if (editor.second.isFileEdited() && !editor.second.isHelpFileOpen()) quitPromptPanes.push_back(editor.first);
+		else if (editor.second.hasUnsavedChanges()) quitPromptPanes.push_back(editor.first);
 	}
 	quitPromptFor = QuitPromptFor::newSession;
 	quitPromptNext();
@@ -698,6 +698,16 @@ void Workspace::quitPromptNext()
 		return;
 	}
 	int pane = quitPromptPanes.front();
+	// a help file without changes is closed, and the file it replaced is asked for, if it has changes
+	auto helpIt = editors.find(pane);
+	if (helpIt != editors.end() && !helpIt->second.isTerminal() && helpIt->second.isHelpFileOpen() && !helpIt->second.isFileEdited()) {
+		helpIt->second.closeHelpFile();
+		if (!helpIt->second.isFileEdited()) {
+			quitPromptPanes.erase(quitPromptPanes.begin());
+			quitPromptNext();
+			return;
+		}
+	}
 	// quitting can be called while typing in the shell of another pane (with :qa), which stops here
 	for (auto& editor : editors) {
 		editor.second.setTypingShell(false);
@@ -723,6 +733,43 @@ void Workspace::quitPromptNext()
 	numShellLines = 1;
 	editors[session.whichPane].setTypingShell(false);
 	editors[session.whichPane].setShowingShell(true);
+}
+
+//--------------------------------------------------------------
+void Workspace::quitPromptPaneDone()
+{
+	// a help file that was asked for (and saved or not) is closed, and the file it replaced is asked for next, if it has changes
+	Editor& editor = editors[session.whichPane];
+	if (!editor.isTerminal() && editor.isHelpFileOpen()) {
+		editor.closeHelpFile();
+		if (editor.isFileEdited()) {
+			quitPromptState = 1;
+			quitPromptNext();
+			return;
+		}
+	}
+	quitPromptPanes.erase(quitPromptPanes.begin());
+	quitPromptNext();
+}
+
+//--------------------------------------------------------------
+void Workspace::closeHelp(bool force)
+{
+	// a help file can be edited and saved as any file, so closing it with changes that are not saved asks for :w or :q!, as Vim does
+	Editor& editor = editors[session.whichPane];
+	if (!force && editor.isFileEdited()) {
+		shellStr = editor.getFileName() + " has changes that are not saved, :w saves them, :q! discards them";
+		shellStrColor = Colors::red;
+		shellStrCursorPos = (int)shellStr.size();
+		numShellLines = 1;
+		editor.setTypingShell(false);
+		editor.setShowingShell(true);
+		return;
+	}
+	editor.closeHelpFile();
+	// the command leaves nothing to show, so the area below the panes shows the error messages again (see typeShellCommand())
+	shellStr.clear();
+	numShellLines = 0;
 }
 
 //--------------------------------------------------------------
@@ -753,15 +800,13 @@ void Workspace::quitPromptKey(int key)
 	}
 	if (quitPromptState == 1) {
 		if (key == 'n' || key == 'N') {
-			quitPromptPanes.erase(quitPromptPanes.begin());
-			quitPromptNext();
+			quitPromptPaneDone();
 		}
 		else if (key == 'y' || key == 'Y') {
 			// a file that has a path is saved to it, otherwise (or if it can't be saved there) the path is asked for
 			if (editors[session.whichPane].fileLoaded) editors[session.whichPane].saveExistingFile();
 			if (!editors[session.whichPane].isFileEdited()) {
-				quitPromptPanes.erase(quitPromptPanes.begin());
-				quitPromptNext();
+				quitPromptPaneDone();
 				return;
 			}
 			// the path is typed after :save, as when saving with :save, so Tab completion works (see completeShellCommand())
@@ -784,8 +829,7 @@ void Workspace::quitPromptKey(int key)
 		// :save expands ~ and relative paths, and saves the file
 		executeShellCommand();
 		if (!editors[session.whichPane].isFileEdited()) {
-			quitPromptPanes.erase(quitPromptPanes.begin());
-			quitPromptNext();
+			quitPromptPaneDone();
 		}
 		else {
 			// the file couldn't be saved there (e.g. a directory that doesn't exist), so the path is asked for again
