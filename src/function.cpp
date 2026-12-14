@@ -124,8 +124,10 @@ void Function::setBind(int boundInstindex, int callStep, int stepIncr, int numTi
 	callingStep = callStep - 1;
 	initCallingStep = callingStep;
 	stepIncrement = stepIncr;
+	// the calls of times are counted from this bind, also when the function is bound again before it is released
 	numRepeatTimes = numTimes;
-	if (numRepeatTimes > 0) numRepeatTimesSet = true;
+	numRepeatTimesSet = (numRepeatTimes > 0);
+	repetitionCounter = 0;
 }
 
 //--------------------------------------------------------------
