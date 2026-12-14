@@ -552,14 +552,14 @@ void Workspace::applyPendingTracebacks()
 	for (const PendingTraceback& tb : tracebacks) {
 		int pane = tb.pane;
 		int lineNum = tb.lineNum;
-		// tracebacks of bound functions go to the line where the function is defined
-		// if that line still defines it, otherwise to the dummy line they were set with
+		// tracebacks of bound functions are set with their line counted from the line where the function is defined
+		// (0 for the call itself, see Session::callBoundFunction()) so they go to that line of the body
+		// if the definition is still in its pane, otherwise they are dropped
 		if (!tb.boundFunction.empty()) {
 			std::pair<int, int> definition = findFunctionDefinitionLine(tb.boundFunction);
-			if (definition.first > -1) {
-				pane = definition.first;
-				lineNum = definition.second;
-			}
+			if (definition.first < 0) continue;
+			pane = definition.first;
+			lineNum = definition.second + tb.lineNum;
 		}
 		// the pane might have been closed and the line deleted since the traceback was queued
 		auto editorIt = editors.find(pane);

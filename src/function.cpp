@@ -22,10 +22,11 @@ Function::Function()
 }
 
 //--------------------------------------------------------------
-void Function::appendLine(const std::string& line)
+void Function::appendLine(const std::string& line, int offset)
 {
 	if (!body.empty()) body += '\n';
 	body += line;
+	lineOffsets.push_back(offset);
 }
 
 //--------------------------------------------------------------
@@ -192,6 +193,7 @@ void Function::setStepCounter(int num)
 void Function::clear()
 {
 	body.clear();
+	lineOffsets.clear();
 }
 
 //--------------------------------------------------------------

@@ -9,6 +9,23 @@
 namespace TestRun {
 
 //--------------------------------------------------------------
+// applies the queued messages of lines (see Workspace::applyPendingTracebacks()) and writes those of the lines whose message changed
+// under the title, which is written only if there are any, so the files without such messages don't get this part
+static void writeChangedLines(Workspace& workspace, Editor& editor, std::ostream& out, const std::string& title)
+{
+	std::map<int, std::string> before;
+	for (const auto& line : editor.allLines) before[line.first] = line.second.tracebackStr;
+	workspace.applyPendingTracebacks();
+	bool written = false;
+	for (const auto& line : editor.allLines) {
+		if (line.second.tracebackStr == before[line.first]) continue;
+		if (!written) out << title << "\n";
+		written = true;
+		writeLineMessage(out, line.first, line.second.str, line.second.tracebackColor, line.second.tracebackStr);
+	}
+}
+
+//--------------------------------------------------------------
 bool runFile(Workspace& workspace, Session& session, const std::string& file, std::ostream& out, std::vector<KeyEvent>& keys)
 {
 	Editor& editor = workspace.editors[session.whichPane];
@@ -29,12 +46,17 @@ bool runFile(Workspace& workspace, Session& session, const std::string& file, st
 			}
 		}
 	}
+	// the messages of lines of function bodies, which are queued while the lines that call the functions run
+	// and applied as the front end does (see Session::setTracebackAt()), written only if there are any
+	writeChangedLines(workspace, editor, out, "=== function lines");
 	// playback: what the sequencer sends, if the file started it, from the state at the end of the file
 	if (session.startSequencer) {
 		session.startSequencer = false;
 		std::vector<std::string> playback = session.sequencer.dryRun();
 		out << "=== playback\n";
 		for (const std::string& line : playback) out << line << "\n";
+		// the messages the playback set (e.g. an error of a bound function), which are queued and applied as the front end does
+		writeChangedLines(workspace, editor, out, "=== playback lines");
 	}
 	// keys to type after the file has run, from lines like "% test keys: v$d" (see keys.h), which the front end types
 	// and the state and the screen are written once they have been typed (see writeState() and writeScreen())

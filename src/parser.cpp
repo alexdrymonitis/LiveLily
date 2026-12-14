@@ -24,6 +24,15 @@
 // name of the bound function currently being called by callBoundFunction() on this thread, empty if none
 // thread_local, as bound functions are called from both the sequencer thread and the main thread
 static thread_local std::string currentBoundFunction;
+// the functions whose bodies are running on this thread, the innermost last, with the line each was called from
+// the lines of a body get their distance from the \function line as their line numbers (see Function::appendLine())
+// so a traceback set while a body runs goes to its line in the definition, and the call line is in the line numbers
+// of the body that called it, or of the editor (see setTracebackAt())
+struct BodyFrame {
+	std::string funcName;
+	int callLine;
+};
+static thread_local std::vector<BodyFrame> bodyFrames;
 
 // transposes the notes of a token of a melodic line by a number of quarter tones (see \transpose and \instname.transpose)
 static std::string transposeNotesOfToken(const std::string& token, int quarterTonesArg)
@@ -638,8 +647,10 @@ void Session::callBoundFunction(const std::string& funcName, const std::string& 
 	// any traceback set while this function runs (including by functions it calls)
 	// is queued with this name, so it can go to the line where this function is defined
 	// args are the arguments to the function, e.g. the values of an OSC message mapped to it, separated by spaces
+	// the line number of a traceback is counted from that line, so the call itself gets 0, and the lines of the body
+	// get their distance from it (see isFunction()), and the editor puts each traceback on its line (see Workspace::applyPendingTracebacks())
 	currentBoundFunction = funcName;
-	parseString(args.empty() ? funcName : funcName + " " + args, 1, 1); // dummy 2nd and 3rd arguments
+	parseString(args.empty() ? funcName : funcName + " " + args, 0, 1); // dummy 3rd argument
 	currentBoundFunction.clear();
 }
 
@@ -648,24 +659,62 @@ void Session::setEditorTraceback(int errorCode, std::string errorStr, int lineNu
 {
 	// a bar that is restored after an error in its new definition doesn't come from the lines of the editor (see parseLines())
 	if (restoringBar) return;
+	setTracebackAt((int)bodyFrames.size() - 1, errorCode, errorStr, lineNum);
+}
+
+//--------------------------------------------------------------
+// the function whose line numbers a traceback is in: that of a running body (see bodyFrames), or with no body (level -1)
+// the bound function called (whose line numbers are counted from its \function line too, see callBoundFunction()), or none, for the editor
+static const std::string& tracebackFunction(int level)
+{
+	return level < 0 ? currentBoundFunction : bodyFrames[level].funcName;
+}
+
+// the notes of a run are kept by the function whose line numbers they are in, and the line (see lineNotes), which is a line of the editor
+// so that the call of a bound function (which is its \function line) keeps the notes its body sets at that line (e.g. \function f { \print 1 })
+static std::string lineNoteKey(int level, int lineNum)
+{
+	return tracebackFunction(level) + " " + std::to_string(lineNum);
+}
+
+//--------------------------------------------------------------
+void Session::setTracebackAt(int level, int errorCode, const std::string& message, int lineNum)
+{
 	// a note of a line that has printed before in this run of a line goes below the notes it has printed (e.g. two \print in a function)
 	// and any other message replaces them
+	std::string errorStr = message;
+	std::string key = lineNoteKey(level, lineNum);
 	if (errorCode == 1) {
-		auto noted = lineNotes.find(lineNum);
+		auto noted = lineNotes.find(key);
 		if (noted != lineNotes.end()) errorStr = noted->second + "\n" + errorStr;
-		lineNotes[lineNum] = errorStr;
+		lineNotes[key] = errorStr;
 	}
-	else lineNotes.erase(lineNum);
-	frontend->setLineMessage(whichPane, lineNum, errorCode, errorStr, currentBoundFunction);
+	else lineNotes.erase(key);
+	frontend->setLineMessage(whichPane, lineNum, errorCode, errorStr, tracebackFunction(level));
+	// a note of a body shows at the line of the call too, and so on up to the editor, except at the \function line of a bound function
+	// (an error is given at the call by the function that returns it, see isFunction())
+	if (errorCode == 1 && level >= 0 && (level > 0 || currentBoundFunction.empty())) {
+		setTracebackAt(level - 1, errorCode, message, bodyFrames[level].callLine);
+	}
 }
 
 //--------------------------------------------------------------
 void Session::releaseEditorTraceback(int lineNum)
 {
 	if (restoringBar) return;
+	int level = (int)bodyFrames.size() - 1;
 	// the notes printed in this run of a line stay (see setEditorTraceback())
-	if (lineNotes.find(lineNum) != lineNotes.end()) return;
-	frontend->clearLineMessage(whichPane, lineNum, currentBoundFunction);
+	if (lineNotes.find(lineNoteKey(level, lineNum)) != lineNotes.end()) return;
+	frontend->clearLineMessage(whichPane, lineNum, tracebackFunction(level));
+}
+
+//--------------------------------------------------------------
+int Session::editorLine(int lineNum)
+{
+	// the line of the editor that runs a line, which for the lines of a function body is the line that calls the function
+	// and none for a bound function, which is called by the sequencer or a message, not by a line
+	if (!currentBoundFunction.empty()) return -1;
+	return bodyFrames.empty() ? lineNum : bodyFrames.front().callLine;
 }
 
 //--------------------------------------------------------------
@@ -706,7 +755,7 @@ std::pair<int, std::string> Session::storeFunctionLine(const std::string& str, i
 	if (first != std::string::npos) {
 		size_t last = lineToStore.find_last_not_of(" \t");
 		std::lock_guard<std::mutex> lock(sharedData.functionsMutex);
-		sharedData.functions[storingFunctionIndex].appendLine(lineToStore.substr(first, last - first + 1));
+		sharedData.functions[storingFunctionIndex].appendLine(lineToStore.substr(first, last - first + 1), lineNum - storingFunctionLine);
 	}
 	// the line is now part of the function, so an error it had from an earlier attempt is cleared
 	// (e.g. an unmatched curly bracket that has since been closed), as with any other line that is parsed without errors
@@ -4208,8 +4257,11 @@ CmdOutput Session::cmdFunction(CmdInput& cmdInput, int lineNum, int numLines)
 			storingFunctionIndex = functionNdx;
 			keywords.push_back(functionName);
 		}
-		// store where the function is defined (also when redefining it), to show errors of bound functions there
-		sharedData.functions[storingFunctionIndex].setDefinitionLocation(whichPane, lineNum);
+		// store where the function is defined (also when redefining it), to show the errors of its lines there
+		// a function defined in the body of another function is found in the pane by its \function line (see Workspace::findFunctionDefinitionLine())
+		sharedData.functions[storingFunctionIndex].setDefinitionLocation(whichPane, bodyFrames.empty() ? editorLine(lineNum) : -1);
+		// the lines of its body are counted from this line, in the line numbers this line has (those of a body, if it is defined in one)
+		storingFunctionLine = lineNum;
 	}
 	// parse any characters in the rest of this line, starting with the opening bracket
 	// which storeFunctionLine() uses to start tracking the brackets of the body
@@ -6893,9 +6945,11 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	}
 
 	sharedData.instruments.at(thisInstIndex).setPassed(true);
-	if (!restoringBar) frontend->connectLineToBar(whichPane, lineNum, thisInstIndex, barIndex);
+	// the line of the editor, which for a bar defined in a function body is the line that calls the function
+	int editorBarLine = editorLine(lineNum);
+	if (!restoringBar && editorBarLine > -1) frontend->connectLineToBar(whichPane, editorBarLine, thisInstIndex, barIndex);
 	// the tokens of the notes, for highlighting them in the editor while they play (see \editor.animate)
-	if (!restoringBar) frontend->storeEditorNoteSpans(lineNum, thisInstIndex, barIndex, (int)numNotesVertical);
+	if (!restoringBar && editorBarLine > -1) frontend->storeEditorNoteSpans(editorBarLine, thisInstIndex, barIndex, (int)numNotesVertical);
 	numInstsParsed++;
 	return std::make_pair(0, "");
 }
@@ -7916,7 +7970,9 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 	// so we copy what we need from the function while holding the lock
 	// and then execute its body without holding it, as executing it calls parseString()
 	int funcNdx = -1;
+	std::string calledFunction;
 	std::string functionBody;
+	std::vector<int> bodyLineOffsets;
 	std::vector<std::string> storedArgs;
 	std::string onReleaseFuncName;
 	{
@@ -7943,6 +7999,8 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 				if (!cmdOutput.outputVec.empty() && cmdOutput.outputVec[0].compare("noexec") == 0) executeFunction = false;
 				if (executeFunction) {
 					functionBody = sharedData.functions[funcNdx].printStr();
+					calledFunction = functionName;
+					bodyLineOffsets = sharedData.functions[funcNdx].getLineOffsets();
 					for (int i = 0; i < sharedData.functions[funcNdx].getNumArgs(); i++) {
 						storedArgs.push_back(sharedData.functions[funcNdx].getArgument(i));
 					}
@@ -7963,6 +8021,16 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 		for (size_t i = 0; i < numArgs; i++) args.push_back(i < storedArgs.size() ? storedArgs[i] : commands[i+1]);
 		FunctionCallFrame callFrame(args);
 		std::vector<std::string> functionLines = tokenizeString(functionBody, "\n");
+		// the lines of the body give their tracebacks at their lines in the definition, counted from its \function line
+		// and the call gives an error of the body at its own line too (see setTracebackAt())
+		bool atBodyLines = bodyLineOffsets.size() == functionLines.size();
+		// the bound function called by callBoundFunction(), whose call is its \function line
+		bool boundCall = atBodyLines && bodyFrames.empty() && calledFunction == currentBoundFunction;
+		struct FrameGuard {
+			bool pushed;
+			FrameGuard(bool push, const std::string& name, int line) : pushed(push) { if (pushed) bodyFrames.push_back({name, line}); }
+			~FrameGuard() { if (pushed) bodyFrames.pop_back(); }
+		} frameGuard(atBodyLines, calledFunction, lineNum);
 		std::pair<int, std::string> p = std::make_pair(0, "");
 		// the lines of the body with their $ arguments replaced
 		std::vector<std::string> bodyLines;
@@ -8013,11 +8081,15 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 			}
 			std::vector<std::pair<int, std::string>> chunkLines;
 			for (int i = chunk.top; i <= chunk.bottom; i++) {
-				// all the lines of a function body get the line number of the call, for tracebacks
-				chunkLines.push_back(std::make_pair(lineNum, bodyLines[i]));
+				// the lines of a function body get their line numbers in the definition, or the line number of the call if they are not known
+				chunkLines.push_back(std::make_pair(atBodyLines ? bodyLineOffsets[i] : lineNum, bodyLines[i]));
 			}
 			p = parseLines(chunkLines, numLines, true);
 			if (p.first == 3) { // on error, return
+				// the error of a line of a bound function's body is shown at that line, so it is not given again at the call
+				// which would show it at the \function line too, unless the line is the \function line (e.g. \function f { \print \x })
+				// where the call, which ends without an error, would clear it
+				if (boundCall && bodyLineOffsets[chunk.top] != 0) return std::make_pair(functionExists, CmdOutput());
 				return std::make_pair(functionExists, genError(p.second));
 			}
 			// \return ends the function, and the lines after it are not run
@@ -8043,7 +8115,7 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 		}
 		if (onUnbindFuncNdx > -1) {
 			CmdInput cmdInput = {{onUnbindFuncName}, std::vector<std::string>(), false, true};
-			CmdOutput unbound = parseCommand(cmdInput, 1, 1);
+			CmdOutput unbound = parseCommand(cmdInput, lineNum, numLines);
 			if (hasReturnValue && unbound.errorCode < 3) return std::make_pair(functionExists, genOutput(returnValue));
 			return std::make_pair(functionExists, unbound);
 		}
@@ -8051,7 +8123,7 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 			if (hasReturnValue) return std::make_pair(functionExists, genOutput(returnValue));
 			// if we're not unbinding the function, a warning of its last line is given again
 			// (its notes, e.g. of \print, stay at the line of the call, as its lines print them, see lineNotes)
-			if (p.first == 2) return std::make_pair(functionExists, genWarning(p.second));
+			if (p.first == 2 && !boundCall) return std::make_pair(functionExists, genWarning(p.second));
 		}
 	}
 	return std::make_pair(functionExists, cmdOutput);

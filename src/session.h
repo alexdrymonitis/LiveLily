@@ -468,6 +468,10 @@ class Session
 		// so tracebacks set from other threads are queued and applied in update()
 		void setEditorTraceback(int errorCode, std::string errorStr, int lineNum);
 		void releaseEditorTraceback(int lineNum);
+		// sets a traceback in the line numbers of a running function body (level, see bodyFrames in parser.cpp), or of the editor (level -1)
+		void setTracebackAt(int level, int errorCode, const std::string& message, int lineNum);
+		// the line of the editor a line runs from (see parser.cpp)
+		int editorLine(int lineNum);
 		// the error for defining a name that is already the name of another kind, or an empty string
 		std::string nameTakenError(const std::string& name, NameKind kind);
 		// the signature of the command of a token, e.g. \bar, \insts.init, or \myloop.goto (the default one, if it has none)
@@ -521,10 +525,11 @@ class Session
 		int traverseDepth = 0;
 		// \if condition \then { lines }: the lines run if the condition holds (see cmdIf()), and lines in more lines of the editor are collected
 		// until their closing curly bracket (collectingIf), with how many curly brackets are still open, and whether they run
-		// the notes of the lines that have printed in this run of a line (e.g. \print in the body of a function, whose lines all have
-		// the line number of the call), which aren't cleared by the lines after them, and to which more notes are added below
+		// the notes of the lines that have printed in this run of a line (e.g. \print in the body of a function, at its line and at the line
+		// of the call), by the function whose line numbers they are in and the line (see lineNoteKey() in parser.cpp)
+		// which aren't cleared by the lines after them, and to which more notes are added below
 		// (see setEditorTraceback()), and how deep parseString() is called, so that they start again with every line
-		std::map<int, std::string> lineNotes;
+		std::map<std::string, std::string> lineNotes;
 		int parseDepth = 0;
 		bool collectingIf{};
 		int ifDepth = 0;
@@ -573,6 +578,8 @@ class Session
 		// index of the function whose body is being stored, used only by the main thread
 		// kept separate from lastFunctionIndex, which is also set when a function is called from the sequencer thread
 		int storingFunctionIndex{};
+		// the line number of the \function line of the function being stored, from which the lines of its body are counted
+		int storingFunctionLine{};
 		// the curly bracket depth while storing a function body, the function's own brackets included
 		int functionBodyDepth{};
 		int lastFunctionIndex{};

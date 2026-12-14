@@ -2,13 +2,16 @@
 #define FUNCTION_H
 
 #include <string>
+#include <vector>
 
 // class for storing data concerning livelily functions
 class Function
 {
 	public:
 		Function();
-		void appendLine(const std::string& line);
+		// offset is the line of the editor the body line is in, counted from the line of \function (see Session::isFunction())
+		void appendLine(const std::string& line, int offset);
+		const std::vector<int>& getLineOffsets() const { return lineOffsets; }
 		std::string printStr();
 		void setIndex(int index);
 		int getIndex();
@@ -66,6 +69,7 @@ class Function
 		char name[51]; // again overhead
 		// the function body, with its lines separated by newline characters
 		std::string body;
+		std::vector<int> lineOffsets;
 };
 
 #endif
