@@ -18,6 +18,7 @@
 #include <mutex>
 #include "instrument.h"
 #include "score_clock.h"
+#include "clock.h"
 #include "score_follower.h"
 #include "note_detector.h"
 
@@ -87,6 +88,14 @@ class Sequencer
 				const std::function<void(int64_t)>& onStep = nullptr);
 		// the time of the score, which the beats and the notes are measured with, and which a performer can set (see \score.follow)
 		ScoreClock scoreClock;
+		// the time of the score in milliseconds, which what is timed in milliseconds goes by (glissandi, crescendi and diminuendi in notes
+		// trills, accents, the piano roll, and the beat), so that it follows the rate of the score
+		uint64_t scoreMillis() { return scoreClock.now(Clock::micros()) / 1000; }
+		// sets the rate of the score clock, and tells the parts (/scorerate), whose clocks predict the beats at it (see LiveLily-part)
+		void setScoreRate(double rate, uint64_t realUs);
+		// the delay of an instrument (see \instname.delay) in the time of the score, at the rate it plays at
+		// (the delay is a real time, e.g. of the sound of a part, so at half the speed it is half of it in the time of the score)
+		int64_t scoreDelay(Instrument& inst) { return (int64_t)std::llround((double)inst.getDelayTime() * scoreClock.getRate()); }
 		// the score follows the performer of an instrument (its index, -1 for none), from the notes played into the MIDI in ports
 		// on a channel (1 to 16, or 0 for any), after the countdown (see \score.beatsin), and LiveLily doesn't play that instrument
 		// \score.unfollow sets -1, and the score plays at its own tempo again
@@ -241,6 +250,9 @@ class Sequencer
 		uint64_t tickCounter{};
 		// the rate the score clock starts with when the sequencer starts, which only a dry run sets (see dryRun())
 		double startRate = 1.0;
+		// the rate the parts were told last (see setScoreRate()), -1 to tell them again
+		double sentRate = -1;
+		void sendScoreRate();
 		// following a performer (see follow()): the instrument, the MIDI channel, and the follower, which only the sequencer's thread uses
 		std::atomic<int> followInst{-1};
 		std::atomic<int> followChannel{0};

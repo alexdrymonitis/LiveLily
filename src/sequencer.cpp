@@ -378,7 +378,7 @@ void Sequencer::sendBeatVizInfo(int bar)
 {
 	// calculate the time stamp regardless of whether we're showing the beat
 	// or not in the editor, in case we have connected score parts
-	uint64_t timeStamp = Clock::millis();
+	uint64_t timeStamp = scoreMillis();
 	// the click track clicks on the same beats, an octave higher on the first beat of a bar (the beats of a countdown are not accented)
 	// with the time of the beat (tickCounter, the start of the beat without the delay of this thread), so the click is sample-accurate
 	if (sharedData->clickTrack.isOn() && logged(sharedData->beatCounter == 0 ? "click first beat" : "click")) {}
@@ -578,7 +578,7 @@ int Sequencer::startDynamicsRamp(Instrument& inst, int bar, std::pair<float, int
 	inst.dynamicsRampTo = to;
 	// the ramp lasts the whole duration of the note
 	inst.dynamicsRampDurMs = std::max((int64_t)1, (int64_t)((double)inst.durs[bar][inst.getBarDataCounter()] * sharedData->tempo[bar]));
-	inst.dynamicsRampStartMs = inst.dynamicsRampLastMs = Clock::millis();
+	inst.dynamicsRampStartMs = inst.dynamicsRampLastMs = scoreMillis();
 	if (inst.isMidi()) {
 		// the note starts with the velocity of the louder end of the ramp, and the expression controller sets the level of its start
 		inst.dynamicsRampVel = std::max(1, std::max(from.second, to.second));
@@ -629,7 +629,7 @@ void Sequencer::startAccentDrop(Instrument& inst, float from, float to)
 	inst.accentDropActive = true;
 	inst.accentDropFrom = from;
 	inst.accentDropTo = to;
-	inst.accentDropStartMs = inst.accentDropLastMs = Clock::millis();
+	inst.accentDropStartMs = inst.accentDropLastMs = scoreMillis();
 }
 
 //--------------------------------------------------------------
@@ -684,7 +684,8 @@ void Sequencer::startTrill(Instrument& inst, int bar, int noteNdx, int velocity)
 	int articulation = (inst.articulations.count(bar) && noteNdx < (int)inst.articulations[bar].size() && !inst.articulations[bar][noteNdx].empty() ?
 			inst.articulations[bar][noteNdx][0] : 0);
 	if (articulation < 0 || articulation > 7) articulation = 0;
-	int64_t now = Clock::millis();
+	// the trill goes by the time of the score, so its speed follows the tempo of a performer the score follows
+	int64_t now = scoreMillis();
 	int64_t soundMs = (int64_t)((double)inst.durs[bar][noteNdx] * sharedData->tempo[bar] * inst.durPercentages[articulation]);
 	inst.trillStepMs = std::max((int64_t)10, (int64_t)std::lround(1000.0 / std::max(1.0f, sharedData->trillSpeed)));
 	inst.trillNextMs = now + inst.trillStepMs;
@@ -710,7 +711,7 @@ void Sequencer::stopTrill(Instrument& inst)
 void Sequencer::runArticulations(int instNdx)
 {
 	Instrument& inst = sharedData->instruments.at(instNdx);
-	int64_t now = Clock::millis();
+	int64_t now = scoreMillis();
 	// the drop of an accent, in 80ms after its attack, in steps of GLISSGRAIN
 	if (inst.accentDropActive && now - inst.accentDropLastMs >= GLISSGRAIN) {
 		inst.accentDropLastMs = now;
@@ -760,7 +761,7 @@ void Sequencer::runDynamicsRamp(int instNdx)
 {
 	Instrument& inst = sharedData->instruments.at(instNdx);
 	if (!inst.dynamicsRampActive) return;
-	int64_t timeStamp = Clock::millis();
+	int64_t timeStamp = scoreMillis();
 	if (timeStamp - inst.dynamicsRampLastMs < GLISSGRAIN) return;
 	inst.dynamicsRampLastMs = timeStamp;
 	float progress = std::clamp((float)(timeStamp - inst.dynamicsRampStartMs) / (float)inst.dynamicsRampDurMs, 0.0f, 1.0f);
@@ -809,7 +810,7 @@ void Sequencer::startGlissando(int instNdx, int bar, int barDataCounter)
 	inst.glissDurMs = std::max((int64_t)1, (int64_t)inst.glissDursMs.at(bar).at(barDataCounter));
 	inst.glissTimeDiff = GLISSGRAIN;
 	inst.glissCounter = 0;
-	inst.glissStartTimeStamp = inst.glissTimeStamp = Clock::millis();
+	inst.glissStartTimeStamp = inst.glissTimeStamp = scoreMillis();
 	inst.setGlissandoStart(true);
 	if (inst.isMidi()) {
 		// the bends of the start, before the notes start
@@ -868,7 +869,8 @@ void Sequencer::runGlissando(int instNdx, int bar)
 	// its pitches depend on the time since it started, so they reach the end notes at the end of its duration
 	Instrument& inst = sharedData->instruments.at(instNdx);
 	if (!inst.getGlissandoStart()) return;
-	int64_t timeStamp = Clock::millis();
+	// the time of the score, so a glissando lasts its note also when the score follows a performer at another tempo
+	int64_t timeStamp = scoreMillis();
 	if (inst.glissCounter > 0 && timeStamp - inst.glissTimeStamp < inst.glissTimeDiff) return;
 	float progress = std::clamp((float)(timeStamp - inst.glissStartTimeStamp) / (float)inst.glissDurMs, 0.0f, 1.0f);
 	sendGlissando(instNdx, progress);
@@ -1549,7 +1551,8 @@ void Sequencer::advancePosition(int& loopNdx, int& barNdx)
 void Sequencer::syncDelayedInstrument(std::map<int, Instrument>::iterator instMapIt, int loopNdx, int barNdx, int64_t scoreBarStart, int64_t now, bool onlyIfChanged)
 {
 	Instrument& inst = instMapIt->second;
-	int64_t delay = inst.getDelayTime();
+	// in the time of the score, as now and the start of the bar are (see scoreDelay())
+	int64_t delay = scoreDelay(inst);
 	// the instrument plays now what the score plays after its delay
 	// so we find the bar of the score at that time, from the bar of the score and the time it starts
 	int64_t barStart = scoreBarStart;
@@ -1712,13 +1715,17 @@ bool Sequencer::step()
 			int64_t now = (int64_t)Clock::micros();
 			// the time of the score starts at the real time (see ScoreClock), so the score time and the real time are the same at a rate of 1
 			scoreClock.reset((uint64_t)now, startRate);
+			// the parts play at the rate of the score from the start
+			sentRate = -1;
+			sendScoreRate();
 			// a performer the score follows starts at the tempo of the score, and what was played before the start is not followed
 			follower.start();
 			followRestoreAt = -1;
 			takeFollowInput((uint64_t)now, false);
+			// in the time of the score, which starts at the real time (the delays are real times, see scoreDelay())
 			int64_t maxDelay = 0;
 			for (auto instMapIt = sharedData->instruments.begin(); instMapIt != sharedData->instruments.end(); ++instMapIt) {
-				maxDelay = std::max(maxDelay, instMapIt->second.getDelayTime());
+				maxDelay = std::max(maxDelay, scoreDelay(instMapIt->second));
 			}
 			scoreStartTime = now + maxDelay;
 			delayedVisuals.clear();
@@ -1759,7 +1766,7 @@ bool Sequencer::step()
 			// before the score starts, only the instruments with a delay play (see the start of the sequencer above)
 			if ((int64_t)timeStamp < scoreStartTime) {
 				for (auto instMapIt = sharedData->instruments.begin(); instMapIt != sharedData->instruments.end(); ++instMapIt) {
-					if (instMapIt->second.getDelayTime() > 0) playDelayedInstrument(instMapIt, (int64_t)realNow);
+					if (instMapIt->second.getDelayTime() > 0) playDelayedInstrument(instMapIt, (int64_t)timeStamp);
 				}
 				return true;
 			}
@@ -2034,7 +2041,7 @@ bool Sequencer::step()
 						if (!it->second.timeSynced) it->second.setTimeStamp(timeStamp);
 					}
 					// we must also reset the time stamp of the piano roll
-					frontend->barStarted(Clock::millis());
+					frontend->barStarted(scoreMillis());
 					if (mustStop) {
 						if (sharedData->animate) {
 							for (auto it = sharedData->instruments.begin(); it != sharedData->instruments.end(); ++it) {
@@ -2111,7 +2118,7 @@ bool Sequencer::step()
 			tempBar = bar;
 			// the instruments with a delay, ahead of the score
 			for (auto instMapIt = sharedData->instruments.begin(); instMapIt != sharedData->instruments.end(); ++instMapIt) {
-				if (instMapIt->second.getDelayTime() > 0) playDelayedInstrument(instMapIt, (int64_t)Clock::micros());
+				if (instMapIt->second.getDelayTime() > 0) playDelayedInstrument(instMapIt, (int64_t)scoreClock.now(Clock::micros()));
 			}
 		}
 	}
@@ -2156,7 +2163,7 @@ std::vector<std::string> Sequencer::dryRun(const std::vector<std::pair<int64_t, 
 	// and at most one minute of the real time
 	while ((int64_t)(scoreClock.now(Clock::micros()) - dryRunStart) < duration && (int64_t)(Clock::micros() - dryRunStart) < 60000000) {
 		while (nextRate < rates.size() && (int64_t)(Clock::micros() - dryRunStart) >= rates[nextRate].first * 1000) {
-			scoreClock.setRate(rates[nextRate++].second, Clock::micros());
+			setScoreRate(rates[nextRate++].second, Clock::micros());
 		}
 		// the messages played into the MIDI in ports, at their times (see MidiInput::inject())
 		while (nextPlayed < played.size() && (int64_t)(Clock::micros() - dryRunStart) >= played[nextPlayed].first * 1000) {
@@ -2177,6 +2184,26 @@ std::vector<std::string> Sequencer::dryRun(const std::vector<std::pair<int64_t, 
 }
 
 //--------------------------------------------------------------
+void Sequencer::setScoreRate(double rate, uint64_t realUs)
+{
+	scoreClock.setRate(rate, realUs);
+	sendScoreRate();
+}
+
+//--------------------------------------------------------------
+void Sequencer::sendScoreRate()
+{
+	// only when it has changed (by more than a tenth of a percent), as a performer the score follows changes it with every note
+	double rate = scoreClock.getRate();
+	if (sentRate >= 0 && std::abs(rate - sentRate) < 0.001) return;
+	sentRate = rate;
+	OscMessage m;
+	m.setAddress("/scorerate");
+	m.addFloatArg((float)rate);
+	sendToParts(m, false);
+}
+
+//--------------------------------------------------------------
 void Sequencer::follow(int instNdx, int midiChannel, bool audio)
 {
 	followChannel = midiChannel;
@@ -2185,7 +2212,7 @@ void Sequencer::follow(int instNdx, int midiChannel, bool audio)
 	// without following, the score plays at its own tempo again, from where it is
 	if (instNdx < 0) {
 		followRestoreAt = -1;
-		scoreClock.setRate(1.0, Clock::micros());
+		setScoreRate(1.0, Clock::micros());
 	}
 }
 
@@ -2284,13 +2311,13 @@ void Sequencer::takeFollowInput(uint64_t realNow, bool listening)
 		logged("follow note " + std::to_string(note.pitch) + " rate " + std::to_string(c.rate).substr(0, 5)
 				+ (c.moveForwardUs > 0 ? " forward " + std::to_string(c.moveForwardUs / 1000) + " ms" : ""));
 		if (c.moveForwardUs > 0) scoreClock.moveForward((uint64_t)c.moveForwardUs, realNow);
-		scoreClock.setRate(c.rate, realNow);
+		setScoreRate(c.rate, realNow);
 		followRestoreAt = c.restoreAtScoreUs;
 		followRestoreRate = c.restoreRate;
 	}
 	// a performer who was behind has been waited for, so the score plays at their tempo again
 	if (followRestoreAt >= 0 && (int64_t)scoreClock.now(realNow) >= followRestoreAt) {
-		scoreClock.setRate(followRestoreRate, realNow);
+		setScoreRate(followRestoreRate, realNow);
 		followRestoreAt = -1;
 	}
 }

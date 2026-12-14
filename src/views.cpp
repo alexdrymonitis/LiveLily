@@ -790,7 +790,8 @@ void Views::drawPianoRoll()
 	std::vector<RollNote> rollNotes;
 	// then draw the notes of all instruments
 	if (session.sharedData.instruments.size() > 0 && session.sharedData.loopData.size() > 0) {
-		uint64_t timeStamp = Clock::millis();
+		// in the time of the score, as the start of the bar (see barStarted()), so the notes move at the rate the score plays at
+		uint64_t timeStamp = session.sequencer.scoreMillis();
 		// the movement of the notes depends on the tempo of the currently playing bar
 		int thisBar = session.sharedData.loopData[session.sharedData.loopIndex][session.sharedData.thisBarIndex];
 		// the length of the area of the notes, from the edge of the score to the keyboard
@@ -1057,8 +1058,9 @@ static constexpr float SEQBEATVIZCOEFF = 0.35f;
 void Views::updateBeatVizDegrade()
 {
 	// the beat visualization dims after its ramp starts, by the elapsed time and the steps per millisecond, until it goes off
-	if ((Clock::millis() - view.beatVizTimeStamp) >= view.beatVizRampStart) {
-		int brightnessDegrade = (int)((Clock::millis()-(view.beatVizTimeStamp+view.beatVizRampStart))*view.beatVizStepsPerMs);
+	uint64_t beatNow = session.sequencer.scoreMillis();
+	if ((beatNow - view.beatVizTimeStamp) >= view.beatVizRampStart) {
+		int brightnessDegrade = (int)((beatNow-(view.beatVizTimeStamp+view.beatVizRampStart))*view.beatVizStepsPerMs);
 		view.beatVizDegrade = BEATVIZBRIGHTNESS - brightnessDegrade;
 		if (view.beatVizDegrade < 0) {
 			view.beatViz = false;
@@ -1369,7 +1371,7 @@ void Views::drawSequencer()
 	if (playing() && playingShown >= 0 && playingShown < numShown && session.sharedData.tempoMs.count(bar) && session.sharedData.numerator.count(bar)) {
 		float barMs = (float)(session.sharedData.tempoMs[bar] * session.sharedData.numerator[bar]);
 		if (barMs > 0) {
-			float progress = std::clamp((float)(Clock::millis() - view.pianoRollTimeStamp) / barMs, 0.0f, 1.0f);
+			float progress = std::clamp((float)(session.sequencer.scoreMillis() - view.pianoRollTimeStamp) / barMs, 0.0f, 1.0f);
 			float lineX = barX[playingShown] + (square * (float)barSteps[playingShown] * progress);
 			cv().setColor(atBrightness(Colors::red, brightnessCoeff));
 			cv().setLineWidth(std::max(2.0f, (float)lineWidth));
@@ -1673,7 +1675,7 @@ void Views::drawPolygon()
 		if (playingBar && playing() && session.sharedData.tempoMs.count(bar)) {
 			float barMs = (float)(session.sharedData.tempoMs[bar] * numerator);
 			if (barMs > 0) {
-				float progress = std::clamp((float)(Clock::millis() - view.pianoRollTimeStamp) / barMs, 0.0f, 1.0f);
+				float progress = std::clamp((float)(session.sequencer.scoreMillis() - view.pianoRollTimeStamp) / barMs, 0.0f, 1.0f);
 				std::pair<float, float> point = partPoint(progress * (float)numParts);
 				cv().setColor(atBrightness(Colors::red, brightnessCoeff));
 				cv().setLineWidth(std::max(2.0f, (float)lineWidth));
@@ -2575,7 +2577,8 @@ void Views::sendBeatVizInfo(int bar)
 {
 	// calculate the time stamp regardless of whether we're showing the beat
 	// or not in the editor, in case we have connected score parts
-	view.beatVizTimeStamp = Clock::millis();
+	// in the time of the score, so the pulse fades with the beat at the rate the score plays at
+	view.beatVizTimeStamp = session.sequencer.scoreMillis();
 	view.beatVizStepsPerMs = (float)BEATVIZBRIGHTNESS / ((float)session.sharedData.tempoMs[bar] / 4.0);
 	view.beatVizRampStart = session.sharedData.tempoMs[bar] / 4;
 	if (view.beatAnimate) {
