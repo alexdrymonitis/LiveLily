@@ -93,6 +93,10 @@ class Sequencer
 		uint64_t scoreMillis() { return scoreClock.now(Clock::micros()) / 1000; }
 		// sets the rate of the score clock, and tells the parts (/scorerate), whose clocks predict the beats at it (see LiveLily-part)
 		void setScoreRate(double rate, uint64_t realUs);
+		// the speed the score plays at by itself (\score.speed), as a rate of its tempo, e.g. 0.8 for 80% of the tempo written
+		// at once if the sequencer plays and doesn't follow a performer, from \score.play if it doesn't play, and from \score.unfollow if it follows one
+		void setSpeed(double newSpeed);
+		double getSpeed() const { return speed; }
 		// the delay of an instrument (see \instname.delay) in the time of the score, at the rate it plays at
 		// (the delay is a real time, e.g. of the sound of a part, so at half the speed it is half of it in the time of the score)
 		int64_t scoreDelay(Instrument& inst) { return (int64_t)std::llround((double)inst.getDelayTime() * scoreClock.getRate()); }
@@ -248,10 +252,12 @@ class Sequencer
 		int onNextStartMidiByte{};
 		// the start of the beat, in the time of the score (see scoreClock)
 		uint64_t tickCounter{};
-		// the rate the score clock starts with when the sequencer starts, which only a dry run sets (see dryRun())
-		double startRate = 1.0;
+		// the rate the score clock starts with when the sequencer starts, which only a dry run sets (see dryRun()), or -1
+		// for the speed of the score (see setSpeed()), or the tempo written, when it follows a performer
+		double startRate = -1;
+		std::atomic<double> speed{1.0};
 		// the rate the parts were told last (see setScoreRate()), -1 to tell them again
-		double sentRate = -1;
+		std::atomic<double> sentRate{-1};
 		void sendScoreRate();
 		// following a performer (see follow()): the instrument, the MIDI channel, and the follower, which only the sequencer's thread uses
 		std::atomic<int> followInst{-1};

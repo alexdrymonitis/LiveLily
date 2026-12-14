@@ -254,7 +254,7 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 {
 	static const std::map<std::string, std::vector<std::string>> names = {
 		{"\\score", {"animation", "beatsin", "beattype", "colors", "correct", "finish", "follow", "hide", "movex", "movey",
-					 "export", "numbars", "play", "recenter", "reset", "seqres", "seqstep", "show", "stop", "stopnow", "unfollow",
+					 "export", "numbars", "play", "recenter", "reset", "seqres", "seqstep", "show", "speed", "stop", "stopnow", "unfollow",
 					 "update", "volume", "view"}},
 		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "type"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},
@@ -2209,6 +2209,26 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 		double rate = (soundStreamSet && audioStream->sampleRate() > 0 ? audioStream->sampleRate() : sampleRate);
 		noteInput.configure(channel, rate, lowest, highest, !testMode);
 		sequencer.follow(instIt->second, 0, true);
+	}
+
+	else if (commands[0].compare("speed") == 0) {
+		// \score.speed rate: the score plays slower or faster than its tempo (e.g. 0.8 for 80% of it), as when it follows a performer
+		// (see Sequencer::setSpeed()), and the tempo written stays as it is (also as \score.show tempo shows it)
+		if (commands.size() != 2) {
+			return genError("\"speed\" takes one argument, the speed as a rate of the tempo, e.g. 0.8 or 1.5");
+		}
+		if (!isNumber(commands[1]) && !isFloat(commands[1])) {
+			return genError(commands[1] + " is not a number");
+		}
+		double newSpeed = std::stod(commands[1]);
+		if (newSpeed < 0.01 || newSpeed > 100) {
+			return genError("the speed must be from 0.01 to 100");
+		}
+		sequencer.setSpeed(newSpeed);
+		int followed = sequencer.followedInstrument();
+		if (followed >= 0) {
+			return genWarning("the score follows \\" + sharedData.instruments[followed].getName() + ", the speed applies after \\score.unfollow");
+		}
 	}
 
 	else if (commands[0].compare("unfollow") == 0) {

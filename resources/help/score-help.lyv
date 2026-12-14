@@ -24,6 +24,20 @@ score starts playing, for example:
 
 \score.beatsin 4
 
+\score.speed plays the score slower or faster than its
+tempo, as a rate of it, e.g. at 80% of it, or at twice
+the speed (from 0.01 to 100), while the tempo written
+stays as it is (also as \score.show tempo shows it):
+
+\score.speed 0.8
+\score.speed 2
+
+It applies at once, or from \score.play, and everything
+that plays follows it (the notes, the beats, the click,
+and the parts). While the score follows a performer (see
+below), they set its speed, so \score.speed gives a
+warning, and applies after \score.unfollow.
+
 The score can follow a performer, instead of playing at
 its own tempo. \score.follow takes the instrument they
 play, and listens to the first channel of the audio input,

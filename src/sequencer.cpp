@@ -1714,7 +1714,7 @@ bool Sequencer::step()
 			// so the instrument with the longest delay starts now
 			int64_t now = (int64_t)Clock::micros();
 			// the time of the score starts at the real time (see ScoreClock), so the score time and the real time are the same at a rate of 1
-			scoreClock.reset((uint64_t)now, startRate);
+			scoreClock.reset((uint64_t)now, startRate > 0 ? startRate : (followInst >= 0 ? 1.0 : speed.load()));
 			// the parts play at the rate of the score from the start
 			sentRate = -1;
 			sendScoreRate();
@@ -2149,12 +2149,13 @@ std::vector<std::string> Sequencer::dryRun(const std::vector<std::pair<int64_t, 
 	std::vector<std::pair<int64_t, double>> rates = rateChanges;
 	std::stable_sort(rates.begin(), rates.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 	size_t nextRate = 0;
+	// without a rate at the start, the score starts at its speed, as when it plays (see the start of the sequencer in step())
 	std::vector<std::pair<int64_t, MidiInMessage>> played = midiIn;
 	std::stable_sort(played.begin(), played.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 	size_t nextPlayed = 0;
-	startRate = 1.0;
+	startRate = -1;
 	while (nextRate < rates.size() && rates[nextRate].first <= 0) startRate = rates[nextRate++].second;
-	scoreClock.reset(dryRunStart, startRate);
+	scoreClock.reset(dryRunStart, startRate > 0 ? startRate : (followInst >= 0 ? 1.0 : speed.load()));
 	// as start() does
 	mustStop = false;
 	runSequencer = true;
@@ -2178,7 +2179,7 @@ std::vector<std::string> Sequencer::dryRun(const std::vector<std::pair<int64_t, 
 	// the sequencer stops, with its notes off, as when it is stopped
 	if (sequencerRunning) stopNow();
 	dryRunLog = nullptr;
-	startRate = 1.0;
+	startRate = -1;
 	Clock::simulate(false);
 	return log;
 }
@@ -2188,6 +2189,14 @@ void Sequencer::setScoreRate(double rate, uint64_t realUs)
 {
 	scoreClock.setRate(rate, realUs);
 	sendScoreRate();
+}
+
+//--------------------------------------------------------------
+void Sequencer::setSpeed(double newSpeed)
+{
+	speed = newSpeed;
+	// a performer the score follows sets its rate, and the speed applies when it stops following them (see follow())
+	if (followInst < 0 && sequencerRunning) setScoreRate(newSpeed, Clock::micros());
 }
 
 //--------------------------------------------------------------
@@ -2209,10 +2218,10 @@ void Sequencer::follow(int instNdx, int midiChannel, bool audio)
 	followChannel = midiChannel;
 	followAudio = audio;
 	followInst = instNdx;
-	// without following, the score plays at its own tempo again, from where it is
+	// without following, the score plays at its own speed again (see setSpeed()), from where it is
 	if (instNdx < 0) {
 		followRestoreAt = -1;
-		setScoreRate(1.0, Clock::micros());
+		setScoreRate(speed, Clock::micros());
 	}
 }
 
