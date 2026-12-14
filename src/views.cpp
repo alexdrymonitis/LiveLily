@@ -2267,17 +2267,54 @@ std::string Views::scoreViewCommand(const std::vector<std::string>& commands)
 	}
 
 	else if (commands[0].compare("show") == 0 && commands.size() > 1) {
-		// a view of the score (notes, pianoroll, scope, seq or sequencer, polygon) can take the orientation it is shown in
-		// vert or horz, as \score.view sets it, as its last argument (e.g. \score.show seq horz, or \score.show pianoroll c1 a5 vert)
+		// the arguments, in any order: one view of the score (notes, pianoroll, scope, seq or sequencer, polygon), with the orientation
+		// it is shown in, vert or horz, as \score.view sets it, and what is shown over it, barcount, tempo, and beat
+		// e.g. \score.show notes barcount tempo, \score.show seq horz, or \score.show pianoroll c1 a5 vert beat
+		// they are all checked before any of them is applied, so a wrong one changes nothing
 		static const std::set<std::string> scoreModes = {"notes", "pianoroll", "scope", "seq", "sequencer", "polygon"};
-		std::vector<std::string> args = commands;
+		static const std::set<std::string> overlays = {"barcount", "tempo", "beat"};
+		auto isKeyword = [&](const std::string& arg) {
+			return scoreModes.count(arg) || overlays.count(arg) || arg == "vert" || arg == "horz";
+		};
+		// the view with its arguments (the lowest and the highest keys of the piano roll), as showScoreMode() takes them
+		std::vector<std::string> modeArgs;
+		std::vector<std::string> shownOver;
 		int orientation = -1;
-		if (scoreModes.count(args[1]) && args.size() > 2 && (args.back() == "vert" || args.back() == "horz")) {
-			orientation = (args.back() == "vert" ? 0 : 1);
-			args.pop_back();
+		for (size_t i = 1; i < commands.size(); i++) {
+			const std::string& arg = commands[i];
+			if (scoreModes.count(arg)) {
+				if (!modeArgs.empty()) return "\"show\" takes one view of the score, not both " + modeArgs[1] + " and " + arg;
+				modeArgs = {"show", arg};
+				// the keys of the piano roll come right after it (e.g. pianoroll c1 a5)
+				if (arg == "pianoroll" && i + 1 < commands.size() && !isKeyword(commands[i+1])) {
+					if (i + 2 >= commands.size() || isKeyword(commands[i+2])) {
+						return "\"pianoroll\" takes no arguments, or the lowest and the highest keys (e.g. c1 a5)";
+					}
+					modeArgs.push_back(commands[i+1]);
+					modeArgs.push_back(commands[i+2]);
+					i += 2;
+				}
+			}
+			else if (arg == "vert" || arg == "horz") {
+				if (orientation >= 0) return "\"show\" takes one orientation, \"vert\" or \"horz\"";
+				orientation = (arg == "vert" ? 0 : 1);
+			}
+			else if (overlays.count(arg)) {
+				shownOver.push_back(arg);
+			}
+			else {
+				return arg + ": unknown argument to method \"show\"";
+			}
 		}
-		std::string error = showScoreMode(args);
-		if (!error.empty()) return error;
+		if (orientation >= 0 && modeArgs.empty()) {
+			return "the orientation, \"vert\" or \"horz\", goes with a view of the score (notes, pianoroll, scope, seq, or polygon)";
+		}
+		// the view first, as it can still give an error (e.g. a key of the piano roll that is not a note name)
+		if (!modeArgs.empty()) {
+			std::string error = showScoreMode(modeArgs);
+			if (!error.empty()) return error;
+		}
+		for (const std::string& over : shownOver) showScoreMode({"show", over});
 		// in the orientation given, if it is shown in the other one (in the same orientation the score stays where it is)
 		if (orientation >= 0 && orientation != scoreOrientation) swapScorePosition(orientation);
 	}

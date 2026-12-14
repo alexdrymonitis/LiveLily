@@ -32,8 +32,8 @@ the notes.
 \score.show pianoroll
 
 Any of these can be shown in an orientation right away,
-with vert (beside the panes) or horz (below or above them)
-as the last argument, as \score.view sets it:
+with vert (beside the panes) or horz (below or above them),
+as \score.view sets it:
 
 \score.show seq horz
 \score.show pianoroll c1 a5 vert
@@ -108,6 +108,13 @@ and without an argument it hides the score.
 
 \score.show beat
 \score.hide
+
+\score.show takes more of these arguments at once, in any
+order, with one view of the score at most, and an
+orientation only with a view:
+
+\score.show barcount tempo
+\score.show notes barcount tempo horz
 
 To highlight the notes that play in the score, call:
 
