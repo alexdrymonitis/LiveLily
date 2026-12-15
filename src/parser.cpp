@@ -7342,9 +7342,13 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					if (commands.size() > 5) {
 						return std::make_pair(instrumentExists, genError("\"sndfont\" takes the path to a SoundFont, and optionally a preset and a bank number"));
 					}
-					// the path can be quoted, start with ~ for the home directory, or be relative to the data directory of LiveLily (bin/data)
+					// the path is a string, in double quotes (e.g. "~/sf2/piano.sf2", or a list item that is one), which can start with ~
+					// for the home directory, or be relative to the data directory of LiveLily (bin/data)
 					std::string path = commands[2];
-					if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size()-2);
+					if (path.size() < 3 || path.front() != '"' || path.back() != '"') {
+						return std::make_pair(instrumentExists, genError("the path to the SoundFont must be a string, in double quotes, e.g. \"~/sf2/piano.sf2\""));
+					}
+					path = path.substr(1, path.size()-2);
 					if (startsWith(path, "~")) path = homeDirectory() + path.substr(1);
 					else if (!std::filesystem::path(path).is_absolute()) path = (std::filesystem::path(dataDirectory) / path).string();
 					// the preset (e.g. an instrument of a General MIDI SoundFont) and its bank, 0 by default

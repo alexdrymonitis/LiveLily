@@ -2225,14 +2225,11 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 
 	else if (commands[0].compare("composer") == 0) {
 		// \score.composer "name": the name of the composer, which the MusicXML export writes (see ScoreExporter)
-		// a name of more words is given in quotes, and an empty string ("") removes it
-		if (commands.size() < 2) {
-			return genError("\"composer\" takes the name of the composer, e.g. \\score.composer \"Name Surname\"");
+		// as a string, in double quotes, and an empty string ("") removes it
+		if (commands.size() != 2 || commands[1].size() < 2 || commands[1].front() != '"' || commands[1].back() != '"') {
+			return genError("\"composer\" takes the name of the composer as a string, in double quotes, e.g. \\score.composer \"Name Surname\"");
 		}
-		std::string name;
-		for (size_t i = 1; i < commands.size(); i++) name += (i > 1 ? " " : "") + commands[i];
-		if (name.size() >= 2 && name.front() == '"' && name.back() == '"') name = name.substr(1, name.size() - 2);
-		sharedData.composer = name;
+		sharedData.composer = commands[1].substr(1, commands[1].size() - 2);
 	}
 
 	else if (commands[0].compare("speed") == 0) {

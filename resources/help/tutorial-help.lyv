@@ -185,7 +185,8 @@ elsewhere. An instrument can play a SoundFont:
 
 \violin.sndfont "path/to/soundfont.sf2"
 
-or send its notes to another program with OSC, or to a
+(the path is a string, in double quotes, and it can start
+with ~ for the home folder), or send its notes to another program with OSC, or to a
 MIDI port (see \help \insts). If this LiveLily is built
 with Python and Pyo, an instrument can also play its own
 sound, made of a tone generator, filters, and effects:
