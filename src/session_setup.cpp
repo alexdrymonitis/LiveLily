@@ -170,6 +170,7 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['b']["beatsin"] = Colors::violet;
 	commandsMap[livelily]['f']["follow"] = Colors::violet;
 	commandsMap[livelily]['s']["speed"] = Colors::violet;
+	commandsMap[livelily]['c']["composer"] = Colors::violet;
 	commandsMap[livelily]['u']["unfollow"] = Colors::violet;
 	commandsMap[livelily]['b']["beattype"] = Colors::violet;
 	commandsMap[livelily]['b']["bind"] = Colors::violet;
@@ -265,6 +266,9 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['t']["times"] = Colors::skyBlue;
 	// the input \score.follow follows (e.g. \score.follow \violin midi 1, or \score.follow \violin chan 2)
 	commandsMap[livelily]['m']["midi"] = Colors::skyBlue;
+	// the formats of \name.export and \score.export (midi is above)
+	commandsMap[livelily]['x']["xml"] = Colors::skyBlue;
+	commandsMap[livelily]['m']["mxl"] = Colors::skyBlue;
 	commandsMap[livelily]['c']["chan"] = Colors::skyBlue;
 	// the arguments of \instname.beatcolor, whose part turns its beat pulse cyan when a loop is called, or doesn't
 	commandsMap[livelily]['c']["change"] = Colors::skyBlue;

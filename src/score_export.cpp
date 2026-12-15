@@ -196,7 +196,8 @@ std::string ScoreExporter::musicXML(const std::vector<ExportBar>& bars, const st
 		"<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n"
 		"<score-partwise version=\"4.0\">\n"
 		"  <work>\n    <work-title>" + xmlEscape(title) + "</work-title>\n  </work>\n"
-		"  <identification>\n    <encoding>\n      <software>LiveLily</software>\n    </encoding>\n  </identification>\n"
+		"  <identification>\n" + (data.composer.empty() ? std::string() : "    <creator type=\"composer\">" + xmlEscape(data.composer) + "</creator>\n") +
+		"    <encoding>\n      <software>LiveLily</software>\n    </encoding>\n  </identification>\n"
 		"  <part-list>\n";
 	for (size_t p = 0; p < order.size(); p++) {
 		xml += "    <score-part id=\"P" + std::to_string(p + 1) + "\">\n      <part-name>" + xmlEscape(data.instruments[order[p]].getName()) +

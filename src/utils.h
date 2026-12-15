@@ -151,6 +151,8 @@ struct SharedData
 	// the trills (see \\trill): how many notes they play in a second, and the note they go to: the next note name up, natural
 	// (0, natural), a semitone (1) or a whole tone (2) up, or a note (3), trillToNote, as a MIDI note with quarter tones
 	float trillSpeed = 12;
+	// the name of the composer of the score (\score.composer), which the MusicXML export writes (see ScoreExporter)
+	std::string composer;
 	int trillTo = 0;
 	float trillToNote = -1;
 	std::mutex performanceMutex;

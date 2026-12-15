@@ -24,6 +24,12 @@ score starts playing, for example:
 
 \score.beatsin 4
 
+\score.composer sets the name of the composer of the
+score, in quotes if it has more words, which the MusicXML
+export writes (see \help \export), and "" removes it:
+
+\score.composer "Name Surname"
+
 \score.speed plays the score slower or faster than its
 tempo, as a rate of it, e.g. at 80% of it, or at twice
 the speed (from 0.01 to 100), while the tempo written
@@ -65,13 +71,14 @@ the score follows them. Without a countdown, \score.play
 waits for the performer, and the first note they play
 starts the score, at its own tempo (their instrument must
 start with a note, otherwise \score.play gives an error).
-Once it plays, the score follows them: it plays at their tempo, every note
-they play moves the score to it, and the other instruments,
-the bound functions, and the bars follow. Wrong notes are
-ignored, and a missed note doesn't lose the performer.
-Between their notes, and when they stop, the score goes on
-at their last tempo. \score.unfollow stops following, and
-the score plays at its own tempo again:
+Once it plays, the score follows them: it plays at their
+tempo, every note they play moves the score to it, and the
+other instruments, the bound functions, and the bars
+follow. Wrong notes are ignored, and a missed note doesn't
+lose the performer. Between their notes, and when they
+stop, the score goes on at their last tempo.
+\score.unfollow stops following, and the score plays at
+its own speed again:
 
 \score.unfollow
 

@@ -41,7 +41,10 @@ MusicXML has the notes and rests, chords, accidentals
 and hairpins, articulations, texts, ottavas, glissandi,
 harmonics, the meters, tempi, and clefs, with a part for
 every instrument, in the order of the score, and rhythmic
-instruments on a percussion staff.
+instruments on a percussion staff. The name of the bar or
+loop (or performance) is its title, and the name set with
+\score.composer is its composer. MIDI has no place for a
+composer, so it isn't written there.
 
 MIDI has a track for every instrument, with the meters and
 the tempi of the bars, and the notes as LiveLily plays
