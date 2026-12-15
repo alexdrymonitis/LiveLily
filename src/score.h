@@ -42,6 +42,7 @@ class Staff
 		// the signs of the loop (its repeat signs, or the end of the score) are those of the bar that plays (isLoopStart, isLoopEnd, isScoreEnd)
 		// unless the place of the bar in the loop is given (barOfLoop, of loopLength bars), as in horizontal view, which shows more bars:
 		// then the first bar of the loop has the repeat sign of its start, and its last bar that of its end, or the end of the score
+		// (and a place past the end of the loop, barOfLoop == loopLength, has neither)
 		void drawStaff(int loopIndex, float xStartPnt, float yStartPnt, float yOffset, bool drawClef,
 				bool drawMeter, bool drawLoopStartEnd, bool drawTempo, int barOfLoop = -1, int loopLength = 0);
 		// a staff before any bar is defined (see Views::drawEmptyStaves()): its lines, its clef (the percussion clef of a rhythm staff
@@ -50,6 +51,10 @@ class Staff
 		void drawLoopStart(int loopIndex, float xStart, float yStartPnt, float yOffset, bool afterClef, bool afterMeter);
 		void drawLoopEnd(int loopIndex, float xEnd, float yStartPnt, float yOffset);
 		void drawScoreEnd(int loopIndex, float xEnd, float yStartPnt, float yOffset);
+		// whether the end of the score is drawn at the end of the bar, at its place in its loop (see drawStaff())
+		bool showsScoreEnd(int barOfLoop, int loopLength) const;
+		// the end of the score between two staves of a group, from y1 to y2, along the line that connects them (see Views::drawScore())
+		void drawScoreEndJoint(float xEnd, float y1, float y2);
 		void drawThickLine(float x1, float y1, float x2, float y2, float width);
 		bool isLoopStart;
 		bool isLoopEnd;

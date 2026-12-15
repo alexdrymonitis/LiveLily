@@ -338,6 +338,21 @@ void Staff::drawScoreEnd(int bar, float xEnd, float yStartPnt, float yOffset)
 }
 
 //--------------------------------------------------------------
+bool Staff::showsScoreEnd(int barOfLoop, int loopLength) const
+{
+	if (!isScoreEnd) return false;
+	return barOfLoop < 0 || barOfLoop == loopLength - 1;
+}
+
+//--------------------------------------------------------------
+void Staff::drawScoreEndJoint(float xEnd, float y1, float y2)
+{
+	// the thin and the thick line of drawScoreEnd(), at the same places, between the staves
+	cv().line(xEnd-(yDist*0.75), y1, xEnd-(yDist*0.75), y2);
+	drawThickLine(xEnd-(yDist*0.125), y1, xEnd-(yDist*0.125), y2, yDist*0.25);
+}
+
+//--------------------------------------------------------------
 void Staff::drawThickLine(float x1, float y1, float x2, float y2, float width)
 {
 	// draw a thick line without affecting the thickness

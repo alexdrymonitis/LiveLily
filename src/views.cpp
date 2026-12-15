@@ -144,6 +144,17 @@ void Views::drawScore()
 	else {
 		view.numBars = 1;
 	}
+	// in a part, the pulse of the beat is red while the line of bars that ends the score plays (see \score.finish and redPulseAtScoreEnd)
+	// (a part has the end of the score from when \score.finish is called, see /finish)
+	Color pulseColor = beatColor;
+	// and cyan while it plays the line that ends the loop, once another loop has been called (see cyanPulseOnUpdate)
+	if (!session.sharedData.instruments.empty() && !session.sharedData.loopData[session.sharedData.loopIndex].empty()) {
+		bool lastLine = (ndx + view.numBars >= (int)session.sharedData.loopData[session.sharedData.loopIndex].size());
+		bool scoreEnds = session.sharedData.instruments.begin()->second.displayAs<ScoreView>().showsScoreEnd(-1, 0);
+		bool loopCalled = (mustUpdateScore && session.sharedData.tempLoopIndex != session.sharedData.loopIndex);
+		if (redPulseAtScoreEnd && scoreEnds && lastLine) pulseColor = Colors::red;
+		else if (cyanPulseOnUpdate && loopCalled && lastLine) pulseColor = Colors::cyan;
+	}
 	// a loop of a single bar in horizontal view is at one of its two places (see loopChanged()), and the loop called after it
 	// is shown before it starts, where it will be when it does: a single bar at the other place, and the bars of a longer loop
 	// on the left of the single bar, from the start of the score (or right of it, when it is at the start, with two bars shown)
@@ -309,7 +320,7 @@ void Views::drawScore()
 						beatPulseSizeX = beatPulseEndX - beatPulseStartX;
 						beatPulseSizeX += view.staffLinesDist;
 						beatPulseMinPosY += scoreYOffset;
-						cv().setColor(rgba(beatColor.r*brightnessCoeff, beatColor.g*brightnessCoeff, beatColor.b*brightnessCoeff, view.beatVizCosTab[view.beatVizDegrade] * BEATVIZCOEFF));
+						cv().setColor(rgba(pulseColor.r*brightnessCoeff, pulseColor.g*brightnessCoeff, pulseColor.b*brightnessCoeff, view.beatVizCosTab[view.beatVizDegrade] * BEATVIZCOEFF));
 						cv().rect(beatPulsePosX, beatPulseMinPosY, beatPulseSizeX, beatPulseSizeY);
 						break;
 					default:
@@ -384,8 +395,13 @@ void Views::drawScore()
 				// and the slurs and ties from them (see Notes::drawNotes()), which is its place in the row, except for a single bar
 				// and the loop that comes after it, whose places in the row aren't the bars of one loop
 				int naturalsPlace = i;
-				int signsBarOfLoop = barNdx;
+				// the repeat signs of a loop by the group of its bars that plays: its start at the left of the row while its first group plays
+				// and its end (or the end of the score) at the right of the row while its last group plays, and none for the groups between them
+				// so that bars shown before they play (see nextGroupShown below) don't move them (a place past the end of the loop has no signs)
 				int signsLoopLength = (int)session.sharedData.loopData[session.sharedData.loopIndex].size();
+				int signsBarOfLoop = signsLoopLength;
+				if (ndx == 0 && i == 0) signsBarOfLoop = 0;
+				if (ndx + view.numBars >= signsLoopLength && i == view.numBars - 1) signsBarOfLoop = signsLoopLength - 1;
 				if (explicitPlaces) {
 					const ScorePlace& place = singlePlaces[i];
 					showBar = place.show;
@@ -496,8 +512,7 @@ void Views::drawScore()
 					int loopSize = (int)session.sharedData.loopData[session.sharedData.loopIndex].size();
 					int nextGroupStart = (ndx + groupBars >= loopSize ? 0 : ndx + groupBars);
 					bar = session.sharedData.loopData[session.sharedData.loopIndex][nextGroupStart + i];
-					// the repeat signs of the bar by its own place in the loop (e.g. the end of a six-bar loop)
-					signsBarOfLoop = nextGroupStart + i;
+					// the repeat signs stay those of the group that plays (see signsBarOfLoop above)
 					showBar = true;
 				}
 				if (scoreOrientation > 0) {
@@ -550,7 +565,7 @@ void Views::drawScore()
 						beatPulsePosX = beatPulseStartX - noteSize;
 						beatPulseSizeX = noteSize * 2;
 						beatPulseMinPosY += scoreYOffset;
-						cv().setColor(rgba(beatColor.r*brightnessCoeff, beatColor.g*brightnessCoeff, beatColor.b*brightnessCoeff, view.beatVizCosTab[view.beatVizDegrade] * BEATVIZCOEFF));
+						cv().setColor(rgba(pulseColor.r*brightnessCoeff, pulseColor.g*brightnessCoeff, pulseColor.b*brightnessCoeff, view.beatVizCosTab[view.beatVizDegrade] * BEATVIZCOEFF));
 						cv().rect(beatPulsePosX, beatPulseMinPosY, beatPulseSizeX, beatPulseSizeY);
 					}
 				}
@@ -639,6 +654,12 @@ void Views::drawScore()
 						if (it->second.getGroup() == prevInst->second.getID() && it->second.getGroup() > -1) {
 							float connectingLineXEnd = staffOffsetX + session.sharedData.instruments.begin()->second.displayAs<ScoreView>().getStaffXLength();
 							cv().line(connectingLineXEnd, connectingLineY1, connectingLineXEnd, connectingLineY2);
+							// the end of the score (see \finish) goes on between the staves of the group, as its staves are connected
+							int barOfLoop = (horizontalLoopSigns ? signsBarOfLoop : -1);
+							ScoreView& staffView = it->second.displayAs<ScoreView>();
+							if (staffView.showsScoreEnd(barOfLoop, signsLoopLength) && prevInst->second.displayAs<ScoreView>().showsScoreEnd(barOfLoop, signsLoopLength)) {
+								staffView.drawScoreEndJoint(connectingLineXEnd, connectingLineY1, connectingLineY2);
+							}
 						}
 					}
 					// the tempo belongs to the bar and not to an instrument, so it is drawn once, above the top staff

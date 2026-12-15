@@ -215,6 +215,17 @@ play, they move to the top. A loop that fits in one row
 and plays again leaves the row below empty. LiveLily shows
 its own score as before.
 
+The pulse of the beat in a LiveLily-part program turns red
+while the row of bars that ends the score plays, after
+\score.finish. It can also turn cyan while the row that
+ends the loop plays, once another loop has been called to
+play after it, so that the performer sees the change
+coming:
+
+\inst1.beatcolor change
+
+and with keep (the default) it stays as it is.
+
 Sound with Pyo: stacks
 
 An instrument can play its own sound, made with Pyo, the

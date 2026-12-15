@@ -266,6 +266,9 @@ void Session::setup(Color foreground)
 	// the input \score.follow follows (e.g. \score.follow \violin midi 1, or \score.follow \violin chan 2)
 	commandsMap[livelily]['m']["midi"] = Colors::skyBlue;
 	commandsMap[livelily]['c']["chan"] = Colors::skyBlue;
+	// the arguments of \instname.beatcolor, whose part turns its beat pulse cyan when a loop is called, or doesn't
+	commandsMap[livelily]['c']["change"] = Colors::skyBlue;
+	commandsMap[livelily]['k']["keep"] = Colors::skyBlue;
 	commandsMap[livelily]['n']["notes"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["off"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["on"] = Colors::skyBlue;

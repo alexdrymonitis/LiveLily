@@ -566,6 +566,18 @@ CmdOutput Session::askPart(int instNdx, const std::string& line)
 }
 
 //--------------------------------------------------------------
+void Session::sendRhythmToPart(int instNdx)
+{
+	// the part of a rhythm staff (see \instname rhythm) draws one too, and reads the lines of its bars (durations) as one does
+	auto instIt = sharedData.instruments.find(instNdx);
+	if (instIt == sharedData.instruments.end() || !instIt->second.sendToPart || !instIt->second.isRhythm()) return;
+	OscMessage m;
+	m.setAddress("/rhythm");
+	m.addStringArg("\\" + instIt->second.getName());
+	instIt->second.scorePartSender->send(m);
+}
+
+//--------------------------------------------------------------
 void Session::sendBarToParts(int barIndex)
 {
 	OscMessage m;

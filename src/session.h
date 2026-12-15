@@ -202,6 +202,8 @@ class Session
 		// send data to score parts
 		void sendToParts(OscMessage m, bool delay);
 		void sendBarToParts(int barIndex);
+		// tells the part of an instrument that it is a rhythm staff (/rhythm), if it is one and it has a part
+		void sendRhythmToPart(int instNdx);
 		// asks the part of an instrument (LiveLily-part, see \instname.sendto) to run a line of LiveLily in its own session
 		// (e.g. \clicktrack on, or \listaudiodev), and waits for its answer, a note, a warning, or an error, for at most two seconds
 		// the part answers to a port of LiveLily's that the system chooses (partReplies), which the question tells it

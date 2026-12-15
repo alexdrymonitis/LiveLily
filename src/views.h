@@ -114,6 +114,12 @@ class Views
 		Color backgroundColor = Colors::black;
 		Color foregroundColor = Colors::white;
 		Color beatColor = Colors::paleGreen;
+		// whether the pulse of the beat is red while the line of bars that ends the score plays (see \score.finish)
+		// which LiveLily-part sets, as its performer sees the score end coming, and LiveLily doesn't
+		bool redPulseAtScoreEnd = false;
+		// whether the pulse is cyan while the line of bars that ends the loop plays, once another loop has been called to play after it
+		// so that the performer of a part sees the change coming (see \instname.beatcolor change, which sets it in the part, and /update)
+		bool cyanPulseOnUpdate = false;
 		Color scoreBackgroundColor = Colors::white;
 		// the font of the names of the instruments, and the font of the editor, for labels (e.g. of the oscilloscope)
 		// which the front end loads again when its size changes

@@ -7293,6 +7293,8 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("\"rhythm\" argument takes no further arguments"));
 					}
 					sharedData.instruments[lastInstrumentIndex].setRhythm(true);
+					// its part draws a rhythm staff too, and reads its lines as durations (see sendRhythmToPart())
+					sendRhythmToPart(lastInstrumentIndex);
 				}
 				else if (commands[1].compare("transpose") == 0) {
 					if (!hasDot) {
@@ -7443,6 +7445,8 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					m.addStringArg(sharedData.instruments[lastInstrumentIndex].getName());
 					sharedData.instruments[lastInstrumentIndex].scorePartSender->send(m);
 					m.clear();
+					// a rhythm staff is one in its part too, otherwise the part can't read its bars (durations without notes)
+					sendRhythmToPart(lastInstrumentIndex);
 					if (sendNotice > 0) {
 						switch (sendNotice) {
 							case 1:

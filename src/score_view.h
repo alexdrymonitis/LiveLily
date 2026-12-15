@@ -60,6 +60,9 @@ class ScoreView : public InstrumentDisplay
 		void recenterScore();
 		float getStaffXStartOffset();
 		float getStaffXLength();
+		// the end of the score at the end of the bar, and between two staves of a group (see Staff::drawScoreEndJoint())
+		bool showsScoreEnd(int barOfLoop, int loopLength) const { return staff.showsScoreEnd(barOfLoop, loopLength); }
+		void drawScoreEndJoint(float xEnd, float y1, float y2) { staff.drawScoreEndJoint(xEnd, y1, y2); }
 		float getNoteWidth();
 		float getNoteHeight();
 		void setStaffCoords(float xStartPnt, float staffLineDist);

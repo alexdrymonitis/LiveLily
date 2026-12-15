@@ -1801,8 +1801,9 @@ bool Sequencer::step()
 			}
 			// check if we're at the end of the loop
 			if (sharedData->thisBarIndex == sharedData->loopData[sharedData->loopIndex].size()-1) {
-				// first check if we're finishing
-				if (finish) {
+				// first check if we're finishing (finish is false from the last beat of the bar on, and finished is true, see below)
+				// so that the repeat signs don't show again over the end of the score in the last beat
+				if (finish || finished) {
 					// falsify both isLoopStart and isLoopEnd for all staffs first
 					// and notify all staffs of the finale
 					for (auto instMapIt = sharedData->instruments.begin(); instMapIt != sharedData->instruments.end(); ++instMapIt) {
@@ -1848,6 +1849,22 @@ bool Sequencer::step()
 						callBoundFunction(funcName);
 					}
 					finished = false;
+					// the end of the score is shown only until the score has finished, in the score and in the parts
+					for (auto instMapIt = sharedData->instruments.begin(); instMapIt != sharedData->instruments.end(); ++instMapIt) {
+						instMapIt->second.setScoreEnd(false);
+					}
+					sendFinishToParts(false);
+					// a score that has finished plays from the first bar of its loop again (a score that has stopped goes on where it stopped)
+					sharedData->thisBarIndex = 0;
+					thisBarIndex = 0;
+					// and nothing in it is highlighted, as when the score stops at the end of a bar (see mustStop)
+					if (sharedData->animate) {
+						for (auto instMapIt = sharedData->instruments.begin(); instMapIt != sharedData->instruments.end(); ++instMapIt) {
+							instMapIt->second.setAnimation(false);
+						}
+						sharedData->animate = false;
+						sharedData->setAnimation = true;
+					}
 					stopNow();
 					return false;
 				}
