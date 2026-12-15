@@ -192,6 +192,11 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 			workspace.setLineMessage(pane, line, errorCode, text, boundFunction);
 		}
 		void clearLineMessage(int pane, int line, const std::string& boundFunction) override { workspace.clearLineMessage(pane, line, boundFunction); }
+		std::string bindKeys(int pane, const std::vector<std::string>& keys, const std::vector<std::string>& action) override
+		{
+			return workspace.bindKeys(pane, keys, action);
+		}
+		std::string unbindKey(int pane, const std::vector<std::string>& keys) override { return workspace.unbindKey(pane, keys); }
 		void storeEditorNoteSpans(int lineNum, int instNdx, int barNdx, int numNotes) override { workspace.storeEditorNoteSpans(lineNum, instNdx, barNdx, numNotes); }
 		// what the editors ask of the app, which the workspace answers (see workspace_editors.cpp and workspace_alignment.cpp)
 		std::vector<EditorNoteSpan> getActiveEditorNoteSpans(int pane) override { return workspace.getActiveEditorNoteSpans(pane); }

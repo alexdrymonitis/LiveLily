@@ -84,14 +84,28 @@ class FrontendHost
 		virtual bool scoreShown() = 0;
 		// the sequencer starts, with the beat's ramp of the beat visualization (see beat())
 		virtual void sequencerStarted(float beatStepsPerMs, uint64_t beatRampStart) = 0;
-		// a beat, at a time stamp of Clock::millis(), after which the beat visualization fades in steps per millisecond from a ramp start in milliseconds
+		// a beat, at a time stamp of the score in milliseconds (see Sequencer::scoreMillis()), after which the beat visualization fades
+		// in steps per millisecond from a ramp start in milliseconds
 		virtual void beat(uint64_t timeStamp, float stepsPerMs, uint64_t rampStart) = 0;
-		// a bar starts, at a time stamp of Clock::millis()
+		// a bar starts, at a time stamp of the score in milliseconds (see Sequencer::scoreMillis())
 		virtual void barStarted(uint64_t timeStamp) = 0;
 		// the loop that plays changes
 		virtual void loopChanged() = 0;
 		// text typed from Python into a pane is typed one character at a time, or one line at a time (\pystr)
 		virtual void setPythonTyping(bool charByChar) = 0;
+		// binds keys of normal mode in a pane to a line of code (\shellbind, as :bind does), and returns an error or an empty string
+		// (a front end without panes, e.g. LiveLily-part, has no keys to bind)
+		virtual std::string bindKeys(int pane, const std::vector<std::string>& keys, const std::vector<std::string>& action)
+		{
+			(void)pane; (void)keys; (void)action;
+			return "there are no panes to bind keys in";
+		}
+		// removes the binding of keys in a pane (\shellunbind, as :unbind does), and returns an error or an empty string
+		virtual std::string unbindKey(int pane, const std::vector<std::string>& keys)
+		{
+			(void)pane; (void)keys;
+			return "there are no panes to unbind keys in";
+		}
 };
 
 #endif

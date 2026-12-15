@@ -752,8 +752,11 @@ void Workspace::executeShellCommand()
 		for (auto it = editors[session.whichPane].bindings.begin(); it != editors[session.whichPane].bindings.end(); ++it) {
 			if (counter > 0) shellStr += "\n";
 			counter++;
+			// the keys, with a space between them (e.g. q 2 -> \score.hide), as they are bound
 			shellStr += {static_cast<char>(it->first)};
-			if (!it->second.bindingVec.empty()) shellStr += session.genStrFromVec(it->second.bindingVec);
+			for (const std::string& key : it->second.bindingVec) {
+				if (!key.empty()) shellStr += " " + key;
+			}
 			shellStr += " -> ";
 			shellStr += session.genStrFromVec(it->second.actionVec);
 		}
@@ -801,41 +804,13 @@ void Workspace::executeShellCommand()
 				}
 			}
 		}
-		if (v1[0].size() > 1) {
-			shellStr = "binding key can be one character only";
+		std::string error = bindKeys(session.whichPane, v1, v2);
+		if (!error.empty()) {
+			shellStr = error;
 			shellStrColor = Colors::red;
 			numShellLines = 1;
 			return;
 		}
-		int key = static_cast<int>(v1[0][0]);
-		// the keys of normal mode are reserved and can't be bound
-		static const std::map<int, std::string> normalModeKeys = {
-			{':', "types commands"}, {'i', "inserts text"},
-			{'h', "moves the cursor left"}, {'H', "moves the cursor left"},
-			{'j', "moves the cursor down"}, {'J', "moves the cursor down"},
-			{'k', "moves the cursor up"}, {'K', "moves the cursor up"},
-			{'l', "moves the cursor right"}, {'L', "moves the cursor right"},
-			{'u', "undoes"}, {'y', "yanks"}, {'p', "pastes"}, {'v', "starts visual mode"},
-			{'A', "inserts at the end of the line"}, {'d', "deletes"},
-			{'0', "moves the cursor to the start of the line"}, {'$', "moves the cursor to the end of the line"},
-			{'D', "deletes to the end of the line"}, {'V', "selects whole lines"}, {'I', "inserts at the start of the line"},
-			{'x', "deletes the character under the cursor"},
-			{'g', "moves the cursor to the first line when pressed twice"}, {'G', "moves the cursor to the last line"}
-		};
-		auto normalIt = normalModeKeys.find(key);
-		if (normalIt != normalModeKeys.end()) {
-			shellStr = v1[0] + " is reserved, it " + normalIt->second + " in normal mode";
-			shellStrColor = Colors::red;
-			numShellLines = 1;
-			return;
-		}
-		if (editors[session.whichPane].bindings.find(key) != editors[session.whichPane].bindings.end()) {
-			shellStr = v1[0] + " is already bound";
-			shellStrColor = Colors::red;
-			numShellLines = 1;
-			return;
-		}
-		editors[session.whichPane].bindings[key] = {v1.size() > 1 ? std::vector<std::string>(v1.begin()+1, v1.end()) : std::vector<std::string>{""}, std::move(v2), false};
 		shellStr.clear();
 		shellStrColor = Colors::white;
 		return;
@@ -853,16 +828,17 @@ void Workspace::executeShellCommand()
 			numShellLines = 1;
 			return;
 		}
-		std::vector<std::string> v = session.tokenizeString(arg, " ");
-		int key = static_cast<int>(v[0][0]);
-		auto it = editors[session.whichPane].bindings.find(key);
-		if (it == editors[session.whichPane].bindings.end()) {
-			shellStr = v[0] + " is not bound";
+		std::vector<std::string> v;
+		for (const std::string& word : session.tokenizeString(arg, " ")) {
+			if (!word.empty()) v.push_back(word);
+		}
+		std::string error = unbindKey(session.whichPane, v);
+		if (!error.empty()) {
+			shellStr = error;
 			shellStrColor = Colors::red;
 			numShellLines = 1;
 			return;
 		}
-		editors[session.whichPane].bindings.erase(it);
 		shellStr.clear();
 		shellStrColor = Colors::white;
 		return;
@@ -1125,4 +1101,62 @@ int Workspace::runCommand(const std::string& cmd, std::string& output) {
 	std::error_code ec;
 	fs::remove(tmp, ec);         // ignore cleanup errors
 	return code;
+}
+
+//--------------------------------------------------------------
+std::string Workspace::bindKeys(int pane, const std::vector<std::string>& v1, const std::vector<std::string>& v2)
+{
+	auto editorIt = editors.find(pane);
+	if (editorIt == editors.end() || editorIt->second.isTerminal()) return "keys can be bound only in a pane of code";
+	Editor& editor = editorIt->second;
+	if (v1.empty() || v1[0].empty()) return "bind takes the keys to bind";
+	if (v2.empty()) return "bind takes the code to run when the keys are pressed";
+	if (v1[0].size() > 1) {
+		return "binding key can be one character only";
+	}
+	int key = static_cast<int>(v1[0][0]);
+	// the keys of normal mode are reserved and can't be bound
+	static const std::map<int, std::string> normalModeKeys = {
+		{':', "types commands"}, {'i', "inserts text"},
+		{'h', "moves the cursor left"}, {'H', "moves the cursor left"},
+		{'j', "moves the cursor down"}, {'J', "moves the cursor down"},
+		{'k', "moves the cursor up"}, {'K', "moves the cursor up"},
+		{'l', "moves the cursor right"}, {'L', "moves the cursor right"},
+		{'u', "undoes"}, {'y', "yanks"}, {'p', "pastes"}, {'v', "starts visual mode"},
+		{'A', "inserts at the end of the line"}, {'d', "deletes"},
+		{'0', "moves the cursor to the start of the line"}, {'$', "moves the cursor to the end of the line"},
+		{'D', "deletes to the end of the line"}, {'V', "selects whole lines"}, {'I', "inserts at the start of the line"},
+		{'x', "deletes the character under the cursor"},
+		{'g', "moves the cursor to the first line when pressed twice"}, {'G', "moves the cursor to the last line"}
+	};
+	auto normalIt = normalModeKeys.find(key);
+	if (normalIt != normalModeKeys.end()) {
+		return v1[0] + " is reserved, it " + normalIt->second + " in normal mode";
+	}
+	if (editor.bindings.find(key) != editor.bindings.end()) {
+		return v1[0] + " is already bound";
+	}
+	editor.bindings[key] = {v1.size() > 1 ? std::vector<std::string>(v1.begin()+1, v1.end()) : std::vector<std::string>{""}, v2, false};
+	return "";
+}
+
+//--------------------------------------------------------------
+std::string Workspace::unbindKey(int pane, const std::vector<std::string>& keys)
+{
+	auto editorIt = editors.find(pane);
+	if (editorIt == editors.end() || editorIt->second.isTerminal()) return "keys can be unbound only in a pane of code";
+	if (keys.empty() || keys[0].empty()) return "unbind takes the keys to unbind";
+	// a binding is removed by all its keys (e.g. q 2, not q alone), as they are bound (see bindKeys())
+	std::string given;
+	for (size_t i = 0; i < keys.size(); i++) given += (i > 0 ? " " : "") + keys[i];
+	auto it = editorIt->second.bindings.find(static_cast<int>(keys[0][0]));
+	if (keys[0].size() > 1 || it == editorIt->second.bindings.end()) return given + " is not bound";
+	std::string bound = keys[0].substr(0, 1);
+	for (const std::string& key : it->second.bindingVec) {
+		if (!key.empty()) bound += " " + key;
+	}
+	// a binding of the same first key with other keys is named, as it is probably the one meant (e.g. m is not bound, m $ is)
+	if (bound != given) return given + " is not bound, " + bound + " is";
+	editorIt->second.bindings.erase(it);
+	return "";
 }

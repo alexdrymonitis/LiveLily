@@ -1,0 +1,12 @@
+\shellunbind removes the binding of keys of normal mode,
+in the pane that runs the line, made with \shellbind (or
+with :bind in the shell of the pane). It takes all the
+keys of the binding:
+
+\shellbind q 2 \score.hide
+\shellunbind q 2
+
+Keys that are not bound give an error, which names the
+binding of the same first key, if there is one (e.g. "q is
+not bound, q 2 is"). In the shell, :unbind does the same,
+and :bindings lists the bindings (see \shellbind).

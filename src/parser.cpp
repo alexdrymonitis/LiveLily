@@ -1816,6 +1816,9 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\openserialport", {&Session::cmdOpenserialport, {ArgsMode::values}}},
 		{"\\openmidiport", {&Session::cmdOpenmidiport, {ArgsMode::values}}},
 		{"\\openinmidiport", {&Session::cmdOpeninmidiport, {ArgsMode::values}}},
+		// \shellbind takes the code to bind as it is written, so a function or a command in it runs only when its keys are pressed
+		{"\\shellbind", {&Session::cmdShellbind, {ArgsMode::raw}}},
+		{"\\shellunbind", {&Session::cmdShellunbind, {ArgsMode::raw}}},
 		{"\\openoutmidiport", {&Session::cmdOpenoutmidiport, {ArgsMode::values}}},
 		{"\\ctlchange", {&Session::cmdCtlchange, {ArgsMode::values}}},
 		{"\\pgmchange", {&Session::cmdPgmchange, {ArgsMode::values}}},
@@ -4384,6 +4387,39 @@ std::string Session::openInMidiPort(int midiPort)
 	if (midiIn->isOpen(midiPort)) return "MIDI in port " + std::to_string(midiPort) + " is already open";
 	if (!midiIn->open(midiPort)) return "MIDI in port " + std::to_string(midiPort) + " could not be opened";
 	return "";
+}
+
+//--------------------------------------------------------------
+// \shellbind keys code: binds keys of normal mode in the pane of the line to a line of code, as :bind keys -> code does in the shell
+// e.g. \shellbind n \myfunc, or \shellbind q 2 \score.hide: the keys are the words before the first word that starts with a backslash
+// (a command, or a function), and the code is that word and the words after it, which run when the keys are pressed (see Workspace::bindKeys())
+CmdOutput Session::cmdShellbind(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	std::vector<std::string> keys;
+	std::vector<std::string> action;
+	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) {
+		const std::string& word = cmdInput.inputVec[i];
+		if (action.empty() && !startsWith(word, "\\")) keys.push_back(word);
+		else action.push_back(word);
+	}
+	if (keys.empty() || action.empty()) {
+		return genError("\\shellbind takes the keys, and the code they run, which starts with a command or a function, e.g. \\shellbind n \\myfunc");
+	}
+	std::string error = frontend->bindKeys(whichPane, keys, action);
+	if (!error.empty()) return genError(error);
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+// \shellunbind keys: removes the binding of keys (all its keys, e.g. q 2) in the pane of the line, as :unbind does in the shell
+CmdOutput Session::cmdShellunbind(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	if (cmdInput.inputVec.size() < 2) {
+		return genError("\\shellunbind takes the keys to unbind, e.g. \\shellunbind n, or \\shellunbind q 2");
+	}
+	std::string error = frontend->unbindKey(whichPane, {cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end()});
+	if (!error.empty()) return genError(error);
+	return CmdOutput();
 }
 
 //--------------------------------------------------------------

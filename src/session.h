@@ -408,6 +408,8 @@ class Session
 		CmdOutput cmdListmidiports(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOpenmidiport(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOpeninmidiport(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdShellbind(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdShellunbind(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOpenoutmidiport(CmdInput& cmdInput, int lineNum, int numLines);
 		// open a MIDI port, or give an error (see \openmidiport, \openoutmidiport, and \openinmidiport)
 		std::string openOutMidiPort(int midiPort);

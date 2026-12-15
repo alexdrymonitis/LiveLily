@@ -256,6 +256,11 @@ class Workspace
 		// with "save file? y/n" in the shell, where y saves the file (asking for a path if it has none, see quitPromptKey()) and n doesn't
 		// Esc cancels quitting
 		void requestQuit();
+		// binds keys of normal mode in a pane (the first key, and the keys after it) to a line of code, as :bind and \shellbind do
+		// and returns an error, or an empty string
+		std::string bindKeys(int pane, const std::vector<std::string>& keys, const std::vector<std::string>& action);
+		// removes the binding of keys in a pane (all its keys, e.g. q 2), as :unbind and \shellunbind do, and returns an error, or an empty string
+		std::string unbindKey(int pane, const std::vector<std::string>& keys);
 		// closing the active pane asks the same about it, if it has changes that are not saved (:q, Ctrl+w q, as in Vim)
 		// and closing the last pane quits; y saves the file and closes the pane, n closes it without saving, and Esc keeps it
 		void requestClosePane();

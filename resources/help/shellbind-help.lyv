@@ -1,0 +1,40 @@
+\shellbind binds a key of normal mode, in the pane that
+runs the line, to a line of code, as :bind does in the
+shell of the pane. It takes the keys, and the code, which
+starts with a command or a function, with its backslash:
+
+\shellbind n \myfunc
+
+The keys are the words before the first word that starts
+with a backslash, and the code is that word and the words
+after it. The code is not run when the line runs, only
+when the key is pressed: the key types it in the shell of
+the pane, and Enter runs it.
+
+A binding can take two keys, which run the code while the
+first key is held and the second one is pressed:
+
+\shellbind q 2 \score.hide
+
+and with $ as the second key, any digit is the second key,
+and it is passed to the code as its argument:
+
+\shellbind n $ \myfunc
+
+so holding n and pressing 3 runs \myfunc 3.
+
+The keys of normal mode (e.g. i, h, j, k, l, d, y, p, v)
+are reserved and can't be bound, and a key can be bound
+only once. \shellunbind removes a binding, by all its
+keys:
+
+\shellunbind n
+\shellunbind q 2
+
+In the shell, the same bindings are made with :bind, with
+-> between the keys and the code, and :bindings lists them,
+and :unbind removes one:
+
+:bind n -> \myfunc
+:bindings
+:unbind n
