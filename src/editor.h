@@ -358,8 +358,10 @@ class Editor
 		void cellAt(float x, float y, int& row, int& col);
 		// moves the cursor to the cell of a row and column of the pane, a row above or below it scrolling the pane (while dragging)
 		void moveCursorToCell(int row, int col);
-		// starts a selection of characters in visual mode at the cursor, as dragging does
+		// starts a selection of characters at the cursor, as dragging does: in visual mode from normal mode, and in insert mode from insert mode
 		void startMouseSelection();
+		// the selection of insert mode, from where the mouse was pressed, to the cursor (see startMouseSelection())
+		void extendMouseSelection();
 		// scrolls the text by lines (positive towards its top), with the cursor staying in the pane, as the wheel of the mouse does
 		void scrollLines(int lines);
 		// misc

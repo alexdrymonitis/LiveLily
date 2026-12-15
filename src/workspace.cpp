@@ -524,9 +524,11 @@ void Workspace::mouseDragged(float x, float y)
 		terminal->copyCursorAt(row, col);
 	}
 	else {
-		// dragging selects characters in visual mode, from where the mouse was pressed (where the cursor went)
+		// dragging selects characters from where the mouse was pressed (where the cursor went), in visual mode from normal mode
+		// and in insert mode, as with Shift and the arrows, from insert mode (see Editor::startMouseSelection())
 		if (!mouseDragging) editor.startMouseSelection();
 		editor.moveCursorToCell(row, col);
+		editor.extendMouseSelection();
 	}
 	mouseDragging = true;
 }

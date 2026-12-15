@@ -261,7 +261,7 @@ Ctrl+N the terminal is in its copy mode (`Terminal::normalKey()`), with a cursor
 The mouse works as in Neovim, in every pane: the front end sends the left button and the wheel to the `App`
 (`mousePressed()`, `mouseDragged()`, `mouseReleased()`, `mouseWheel()`), which leaves out the points the score covers, and
 the `Workspace` finds the pane under the pointer (`paneAt()`): a press makes it active and moves its cursor
-(`Editor::moveCursorToCell()`), a drag selects characters in visual mode (in a terminal, in its copy mode), and the wheel
+(`Editor::moveCursorToCell()`), a drag selects characters in visual mode, or in insert mode from insert mode, as Shift and the arrows do (in a terminal, in its copy mode), and the wheel
 scrolls the pane under the pointer (`Editor::scrollLines()`, `Terminal::scroll()`). The test notation has mouse events too
 (`<Click:x,y>`, `<MouseDrag:x,y>`, `<Wheel:x,y,lines>`, see `keys.h`). libvterm is fetched
 and compiled by `CMakeLists.txt`. On Windows, the pipe from the pseudo-console stays open after the shell ends, so the end of

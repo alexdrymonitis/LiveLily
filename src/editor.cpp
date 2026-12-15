@@ -1320,13 +1320,23 @@ void Editor::startMouseSelection()
 {
 	if (terminal) return;
 	if (inserting) {
-		// leaving insert mode moves the cursor back by one, so it is put back where it was
-		int line = cursorLineIndex, column = getCursorColumn();
-		setInserting(false);
-		cursorLineIndex = line;
-		setCursorColumn(std::min(column, std::max(0, (int)allLines[line].str.size() - 1)));
+		// in insert mode, the selection is of insert mode, as with Shift and the arrows (see rightArrow()), from where the mouse
+		// was pressed (where the cursor went) to the cursor, so that Backspace, Delete, and copying and cutting work on it
+		selectionMode = 0;
+		highlightManyChars = false;
+		highlightManyCharsStart = cursorPos;
+		highlightManyCharsLineIndex = cursorLineIndex;
+		return;
 	}
 	startVisualSelection(0);
+}
+
+//--------------------------------------------------------------
+void Editor::extendMouseSelection()
+{
+	// the selection of insert mode goes to where the cursor is now (in visual mode, the selection follows the cursor by itself)
+	if (terminal || !inserting || visualMode) return;
+	setHighlightManyChars(highlightManyCharsStart, cursorPos, highlightManyCharsLineIndex, cursorLineIndex);
 }
 
 //--------------------------------------------------------------
