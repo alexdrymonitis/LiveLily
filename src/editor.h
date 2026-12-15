@@ -362,6 +362,9 @@ class Editor
 		void startMouseSelection();
 		// the selection of insert mode, from where the mouse was pressed, to the cursor (see startMouseSelection())
 		void extendMouseSelection();
+		// whether a line is an item of a list defined in more lines, between the line of \list and its closing bracket (e.g. a string)
+		// which is colored as code, though it doesn't start with a command (see drawText())
+		bool insideListDefinition(int lineIndex);
 		// scrolls the text by lines (positive towards its top), with the cursor staying in the pane, as the wheel of the mouse does
 		void scrollLines(int lines);
 		// misc

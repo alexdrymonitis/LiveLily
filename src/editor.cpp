@@ -893,11 +893,13 @@ void Editor::drawText()
 			// and the definition of a variable, which starts with its name and = (e.g. x = 3, see Session::defineVariable())
 			// the closing curly brackets a line starts with are skipped, as code can come after them (e.g. } \else {)
 			// and $.traverse, in the body of a function, is code too
+			// and the items of a list defined in more lines (e.g. its strings, see insideListDefinition()) are code too
 			bool plainLine = false;
 			if (thisLang == 0) {
 				const std::string& lineStr = lineText;
 				size_t first = lineStr.find_first_not_of(" \t}");
 				plainLine = (first != std::string::npos && lineStr[first] != '\\' && lineStr[first] != '%' && lineStr.compare(first, 2, "$.") != 0);
+				if (plainLine && insideListDefinition(i)) plainLine = false;
 				if (plainLine && (isalpha((unsigned char)lineStr[first]) || lineStr[first] == '_')) {
 					size_t nameEnd = first;
 					while (nameEnd < lineStr.size() && (isalnum((unsigned char)lineStr[nameEnd]) || lineStr[nameEnd] == '_')) nameEnd++;
@@ -1313,6 +1315,36 @@ void Editor::moveCursorToCell(int row, int col)
 	int tabIndex = didWeLandOnATab();
 	if (tabIndex >= 0) cursorPos = tabIndex;
 	arrowCursorPos = cursorPos;
+}
+
+//--------------------------------------------------------------
+bool Editor::insideListDefinition(int lineIndex)
+{
+	// the lines above it, up to the curly bracket that opens what it is in: a line of \list with an opening bracket
+	// (e.g. \list sfdrums {), and not a closing bracket (the end of something before it), nor the opening bracket of something else
+	// brackets inside strings and comments don't count, and only so many lines are looked at, as lists are not that long
+	const int maxLines = 1000;
+	for (int j = lineIndex - 1; j >= 0 && j >= lineIndex - maxLines; j--) {
+		auto it = allLines.find(j);
+		if (it == allLines.end()) return false;
+		const std::string& str = it->second.str;
+		bool inString = false;
+		int opening = -1, closing = -1;
+		for (size_t k = 0; k < str.size(); k++) {
+			if (str[k] == '"') inString = !inString;
+			else if (inString) continue;
+			else if (str[k] == '%') break;
+			else if (str[k] == '{') opening = (int)k;
+			else if (str[k] == '}') closing = (int)k;
+		}
+		// the last bracket of the line is the one that counts (e.g. } in a line that opens and closes a list)
+		if (closing > opening) return false;
+		if (opening >= 0) {
+			size_t first = str.find_first_not_of(" \t");
+			return first != std::string::npos && str.compare(first, 5, "\\list") == 0 && (first + 5 == str.size() || str[first + 5] == ' ' || str[first + 5] == '\t');
+		}
+	}
+	return false;
 }
 
 //--------------------------------------------------------------
