@@ -936,6 +936,13 @@ void Editor::drawText()
 				}
 				else {
 					subtokens.push_back(*it);
+					// a name with a backslash followed by punctuation (e.g. \add, or \sub) in a comment) is colored without it
+					// (a note, e.g. c,4, doesn't start with a backslash, and a mark of a note alone, e.g. \! or \<, keeps its character)
+					if (thisLang == 0 && startsWith(*it, "\\")) {
+						size_t end = (*it).size();
+						while (end > 2 && std::string(",;:)!?").find((*it)[end-1]) != std::string::npos) end--;
+						if (end < (*it).size()) subtokens = {(*it).substr(0, end), (*it).substr(end)};
+					}
 				}
 				for (auto subit = subtokens.begin(); subit != subtokens.end(); ++subit) {
 					//if (i == cursorLineIndex && cursorX >= xOffset && cursorX <= xOffset + font.stringWidth(subtoken)) {
