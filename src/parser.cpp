@@ -2841,7 +2841,15 @@ CmdOutput Session::traverseArgs(const std::vector<std::string>& tokens, int line
 //--------------------------------------------------------------
 bool Session::loopInterrupted()
 {
-	return loopState.breakLevels > 0 || loopState.continueLoop;
+	// \return ends the lines of the loop too, and the loop (see functionReturned())
+	return loopState.breakLevels > 0 || loopState.continueLoop || functionReturned();
+}
+
+//--------------------------------------------------------------
+bool Session::functionReturned()
+{
+	// the innermost function that runs has given its value with \return, which ends it, also inside a \repeat or a traverse
+	return !functionReturns.empty() && functionReturns.back().returned;
 }
 
 //--------------------------------------------------------------
@@ -3067,6 +3075,7 @@ CmdOutput Session::runRepeat(int numLines)
 		}
 		if (takeContinue()) continue;
 		if (takeBreak()) break;
+		if (functionReturned()) break;
 	}
 	return output;
 }

@@ -1157,6 +1157,7 @@ CmdOutput Session::traverseList(int numLines)
 		}
 		if (takeContinue()) continue;
 		if (takeBreak()) break;
+		if (functionReturned()) break;
 	}
 	// the notes of the lines are at their lines already (see setEditorTraceback()), so only a warning is given again
 	if (cmdOutput.errorCode < 2) return CmdOutput();

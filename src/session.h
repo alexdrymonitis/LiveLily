@@ -584,6 +584,8 @@ class Session
 		CmdOutput runRepeat(int numLines);
 		// whether \break or \continue stop the lines of a loop, and taking them in the loop they are for (see parser.cpp)
 		bool loopInterrupted();
+		// whether the innermost function that runs has returned (see \\return), which ends the loops in it
+		bool functionReturned();
 		bool takeContinue();
 		bool takeBreak();
 		// the arguments of the function the lines are in (for $.traverse), and whether they are in a function
