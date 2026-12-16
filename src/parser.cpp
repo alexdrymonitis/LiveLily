@@ -2910,14 +2910,49 @@ static std::string roundValue(long long index)
 	return args[(size_t)index - 1];
 }
 
+// a value inside a string, without its own quotes (e.g. an argument "foo bar" in "{$1} baz" gives "foo bar baz")
+static std::string unquoted(const std::string& value)
+{
+	if (value.size() >= 2 && value.front() == '"' && value.back() == '"') return value.substr(1, value.size() - 2);
+	return value;
+}
+
 // the lines of \repeat for a round, with $n replaced (see roundValue()), except inside the lines of a \repeat in them, whose $n
-// is its own, and in strings; the arithmetic is + - * / and % with whole numbers, with * / and % before + and -
+// is its own; inside a string, only {$n} is replaced (with the arithmetic in the curly brackets too, e.g. "{$n*7-1}"), by the value
+// without its quotes, as in an f-string of Python; the arithmetic is + - * / and % with whole numbers, with * / and % before + and -
 static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<std::pair<int, std::string>>& lines, long long round)
 {
 	std::vector<std::pair<int, std::string>> result;
 	// the depth of the curly brackets of a \repeat in the lines, and whether one has been seen whose curly bracket hasn't come yet
 	int protectDepth = 0;
 	bool repeatPending = false;
+	// $n at i, and the arithmetic after it, as terms of + and -, each a product of * / and %, with i moved after it
+	auto nValue = [&](const std::string& str, size_t& i) -> std::string {
+		size_t j = i + 2;
+		long long total = 0, term = round;
+		char addOp = '+';
+		while (j + 1 < str.size() && std::string("+-*/%").find(str[j]) != std::string::npos && isdigit((unsigned char)str[j+1])) {
+			char op = str[j];
+			size_t k = j + 1;
+			while (k < str.size() && isdigit((unsigned char)str[k])) k++;
+			long long number = std::stoll(str.substr(j + 1, k - j - 1));
+			if (op == '*') term *= number;
+			else if (op == '/') term = (number != 0 ? term / number : 0);
+			else if (op == '%') term = (number != 0 ? term % number : 0);
+			else {
+				total = (addOp == '+' ? total + term : total - term);
+				addOp = op;
+				term = number;
+			}
+			j = k;
+		}
+		total = (addOp == '+' ? total + term : total - term);
+		i = j;
+		return roundValue(total);
+	};
+	auto isNAt = [](const std::string& str, size_t i) {
+		return str[i] == '$' && i + 1 < str.size() && str[i+1] == 'n' && (i + 2 == str.size() || !isalnum((unsigned char)str[i+2]));
+	};
 	for (const auto& line : lines) {
 		const std::string& str = line.second;
 		std::string out;
@@ -2927,6 +2962,16 @@ static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<s
 			char c = str[i];
 			if (c == '"') inString = !inString;
 			if (inString) {
+				// {$n} in a string (not in the lines of a \repeat inside this one), if its curly bracket closes right after it
+				if (c == '{' && protectDepth == 0 && i + 1 < str.size() && isNAt(str, i + 1)) {
+					size_t j = i + 1;
+					std::string value = nValue(str, j);
+					if (j < str.size() && str[j] == '}') {
+						out += unquoted(value);
+						i = j + 1;
+						continue;
+					}
+				}
 				out += c;
 				i++;
 				continue;
@@ -2945,33 +2990,13 @@ static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<s
 				}
 			}
 			else if (c == '}' && protectDepth > 0) protectDepth--;
-			bool isN = (c == '$' && i + 1 < str.size() && str[i+1] == 'n' && (i + 2 == str.size() || !isalnum((unsigned char)str[i+2])));
-			if (!isN || protectDepth > 0) {
+			if (!isNAt(str, i) || protectDepth > 0) {
 				out += c;
 				i++;
 				continue;
 			}
-			// $n, and the arithmetic after it, as terms of + and -, each a product of * / and %
-			size_t j = i + 2;
-			long long total = 0, term = round;
-			char addOp = '+';
-			while (j + 1 < str.size() && std::string("+-*/%").find(str[j]) != std::string::npos && isdigit((unsigned char)str[j+1])) {
-				char op = str[j];
-				size_t k = j + 1;
-				while (k < str.size() && isdigit((unsigned char)str[k])) k++;
-				long long number = std::stoll(str.substr(j + 1, k - j - 1));
-				if (op == '*') term *= number;
-				else if (op == '/') term = (number != 0 ? term / number : 0);
-				else if (op == '%') term = (number != 0 ? term % number : 0);
-				else {
-					total = (addOp == '+' ? total + term : total - term);
-					addOp = op;
-					term = number;
-				}
-				j = k;
-			}
-			total = (addOp == '+' ? total + term : total - term);
-			out += roundValue(total);
+			size_t j = i;
+			out += nValue(str, j);
 			i = j;
 		}
 		result.push_back(std::make_pair(line.first, out));
@@ -8245,7 +8270,7 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 		std::vector<std::string> bodyLines;
 		for (std::string line : functionLines) {
 			// detect $ args and replace them with actual args
-			// a $ arg is a $ followed by digits (e.g. $1 or $12), also inside a string (e.g. "$1")
+			// a $ arg is a $ followed by digits (e.g. $1 or $12), and inside a string, in curly brackets (e.g. "{$1}")
 			// $n is replaced by the n-th argument set with .setargs, if there are at least n such arguments,
 			// otherwise by the n-th argument the function is called with (commands[n], as commands[0] is the function name),
 			// otherwise by 0
@@ -8253,9 +8278,34 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 			// $# is the number of arguments: those the function is called with, or those set with .setargs, if there are more
 			// (as in a shell), e.g. \print $# prints 2 for \myfunc a b
 			// the line is scanned once from left to right, so text inserted by an argument is never scanned again
+			// inside a string, only {$1} (or {$#}) is replaced, by the argument without its quotes, as in an f-string of Python
+			// and any other $ in a string stays as it is
 			std::string lineWithArgs;
 			size_t pos = 0;
+			bool inString = false;
 			while (pos < line.size()) {
+				if (line[pos] == '"') inString = !inString;
+				if (inString) {
+					if (line[pos] == '{' && pos + 2 < line.size() && line[pos+1] == '$') {
+						size_t close = line.find('}', pos);
+						std::string inner = (close == std::string::npos ? "" : line.substr(pos + 2, close - pos - 2));
+						if (inner == "#") {
+							lineWithArgs += std::to_string(std::max(storedArgs.size(), commands.size() > 0 ? commands.size() - 1 : 0));
+							pos = close + 1;
+							continue;
+						}
+						if (!inner.empty() && inner.size() <= 6 && inner.find_first_not_of("0123456789") == std::string::npos && stoi(inner) > 0) {
+							size_t dollarVal = (size_t)stoi(inner);
+							if (dollarVal <= storedArgs.size()) lineWithArgs += unquoted(storedArgs[dollarVal-1]);
+							else if (dollarVal < commands.size()) lineWithArgs += unquoted(commands[dollarVal]);
+							else lineWithArgs += "0";
+							pos = close + 1;
+							continue;
+						}
+					}
+					lineWithArgs += line[pos++];
+					continue;
+				}
 				if (line[pos] != '$') {
 					lineWithArgs += line[pos++];
 					continue;

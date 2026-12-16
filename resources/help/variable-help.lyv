@@ -33,7 +33,10 @@ empty one, and then, e.g., typed and run in the pane (see
 \editor.type \s
 \editor.run
 
-Inside a function, its arguments are replaced also inside
-a string, so "$1" is a string of its first argument. When a
+Inside a string, an argument of a function, or the $n of a
+\repeat, is written in curly brackets, as in an f-string of
+Python, so "{$1}" is a string of the first argument, and
+"{$n*7-1}" of an argument by its index (see \help \repeat),
+and a $ in a string without them stays as it is. When a
 variable holds the name of a bar, a loop, a function, or a
 list, \x stands for it, and \x.val gives its value.

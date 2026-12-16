@@ -13,6 +13,9 @@ arguments:
 \name 60 100
 
 $1, $2, etc. in the body are replaced by the arguments.
+Inside a string, they are written in curly brackets, as in
+an f-string of Python, so "{$1} and {$2}" is a string of
+the first two arguments (without their own quotes).
 The arguments are evaluated when the function is called,
 as the arguments of any command: \name \random {1 4} gives
 it a random number, and \name \x the value of the variable

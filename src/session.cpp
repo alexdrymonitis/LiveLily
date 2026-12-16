@@ -1093,6 +1093,29 @@ bool Session::areBracketsBalanced(std::vector<std::string> v)
 }
 
 //--------------------------------------------------------------
+// a line of a traverse with its $ replaced by the item, and inside a string, {$} by the item without its quotes, as in an f-string
+// of Python (any other $ in a string stays as it is)
+static std::string traverseLine(const std::string& line, const std::string& item)
+{
+	std::string itemText = (item.size() >= 2 && item.front() == '"' && item.back() == '"' ? item.substr(1, item.size() - 2) : item);
+	std::string out;
+	bool inString = false;
+	for (size_t i = 0; i < line.size(); i++) {
+		if (line[i] == '"') inString = !inString;
+		if (inString) {
+			if (line.compare(i, 3, "{$}") == 0) {
+				out += itemText;
+				i += 2;
+			}
+			else out += line[i];
+		}
+		else if (line[i] == '$') out += item;
+		else out += line[i];
+	}
+	return out;
+}
+
+//--------------------------------------------------------------
 CmdOutput Session::traverseList(int numLines)
 {
 	// executes the lines of \list.traverse (see isList() and parseString()) once for every item of the list, in turn
@@ -1115,7 +1138,7 @@ CmdOutput Session::traverseList(int numLines)
 	// the lines show what every item prints, below each other, as the rounds of \repeat do (see lineNotes)
 	for (const std::string& item : items) {
 		for (const std::pair<int, std::string>& line : lines) {
-			std::string strToExecute = replaceCharInStr(line.second, "$", item);
+			std::string strToExecute = traverseLine(line.second, item);
 			// as in parseString(), the command at the start of the line gets the whole line, and evaluates its arguments when it runs
 			std::vector<std::string> tokens = tokenizeLine(strToExecute);
 			if (tokens.empty()) continue;

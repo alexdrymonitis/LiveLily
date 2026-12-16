@@ -26,6 +26,9 @@ the item:
     \myosc.send "/note" $
 }
 
+Inside a string, the item is written {$}, as in an f-string
+of Python, e.g. \print "item {$}".
+
 Errors worth knowing: indexes start at 1, an index greater
 than the number of items is out of range, a list name
 can't be redefined, and it can't be the name of a LiveLily

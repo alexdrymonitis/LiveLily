@@ -27,6 +27,10 @@ subtracted from, multiplied with, or divided by n, e.g.
 $n+1 is the next argument (or the next round), and $n*2-1
 every other one, from the first; an argument that isn't
 there is 0. A \repeat inside another one has its own $n.
+Inside a string, $n is written in curly brackets, as in an
+f-string of Python, also with its arithmetic, e.g.
+"note {$n*7-1}", and a $n in a string without them stays as
+it is.
 
 Inside a function, $.traverse runs lines for every argument
 of the function, with $ replaced by the argument, as
