@@ -1,0 +1,25 @@
+\bitand, \bitor, and \bitxor give the bitwise and, or,
+and exclusive or of two or more whole numbers, from left
+to right, and \bitleft and \bitright move the bits of a
+whole number to the left or to the right, by the number of
+places after it (0 to 63):
+
+\print \bitand 12 10
+\print \bitor 12 10
+\print \bitxor 12 10
+\print \bitleft 1 6
+\print \bitright 64 3
+
+which print 8, 14, 6, 64, and 8. They take whole numbers
+only, and check them before they do anything, so a string
+or a number with a decimal point is an error. They take
+everything written after them in a line, as \add does, so
+they can test a bit, e.g. whether the bit of 4 is set in
+a value that adds up bits:
+
+\var art 66
+\if \bitand \art 4 \then { \print marcato }
+\if \bitand \art 2 \then { \print accent }
+
+which prints only accent (66 is 64 and 2). For \and, \or,
+and \xor, of values that hold or not, see \help \and.

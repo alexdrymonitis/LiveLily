@@ -1122,8 +1122,21 @@ CmdOutput Session::evaluateTokens(const std::vector<std::string>& tokens, int li
 				auto collectArgs = [&](size_t limit) -> std::string {
 					// a command that takes the rest of the line takes every item up to the end, or to the curly bracket that closes
 					// the brackets it is in, unless its arguments are in curly brackets right after it (see CommandSpec::takesRest)
+					// curly brackets after its first item are those of a command among its items (e.g. \and \equal {\x 3} 1), so it takes them too
 					if (spec.takesRest && dequeNdx < limit && outputDeque[dequeNdx] != "{") {
-						while (dequeNdx < limit && outputDeque[dequeNdx] != "{" && outputDeque[dequeNdx] != "}") cmd.push_back(outputDeque[dequeNdx++]);
+						while (dequeNdx < limit && outputDeque[dequeNdx] != "}") {
+							if (outputDeque[dequeNdx] == "{") {
+								int depth = 0;
+								while (dequeNdx < limit) {
+									if (outputDeque[dequeNdx] == "{") depth++;
+									else if (outputDeque[dequeNdx] == "}") depth--;
+									cmd.push_back(outputDeque[dequeNdx++]);
+									if (depth == 0) break;
+								}
+								continue;
+							}
+							cmd.push_back(outputDeque[dequeNdx++]);
+						}
 						return "";
 					}
 					if (dequeNdx < limit && outputDeque[dequeNdx] != "{" && outputDeque[dequeNdx] != "}") {
@@ -1880,6 +1893,15 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\div", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\modulo", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\mod", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
+		// the logic, and the bitwise operations, of everything written after them in a line, as the arithmetic (see cmdLogic())
+		{"\\and", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
+		{"\\or", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
+		{"\\xor", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
+		{"\\bitand", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
+		{"\\bitor", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
+		{"\\bitxor", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
+		{"\\bitleft", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
+		{"\\bitright", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
 		{"\\shellunbind", {&Session::cmdShellunbind, {ArgsMode::raw}}},
 		{"\\openoutmidiport", {&Session::cmdOpenoutmidiport, {ArgsMode::values}}},
 		{"\\ctlchange", {&Session::cmdCtlchange, {ArgsMode::values}}},
@@ -2701,7 +2723,7 @@ CmdOutput Session::cmdIf(CmdInput& cmdInput, int lineNum, int numLines)
 			}
 			std::string value = evaluated.outputVec[0];
 			if (isQuoted(value)) value = value.substr(1, value.size() - 2);
-			holds = !(value.empty() || ((isNumber(value) || isFloat(value)) && std::stod(value) == 0));
+			holds = valueHolds(value);
 		}
 		ifChainActive = false;
 		ifAwaitingThen = true;
@@ -5221,7 +5243,8 @@ CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 	// commands that share a help file: the alias of \variable and \global, \from with \import, and the arithmetic
 	static const std::map<std::string, std::string> sharedHelp = {
 		{"var", "variable"}, {"global", "variable"}, {"from", "import"}, {"add", "arithmetic"}, {"subtract", "arithmetic"}, {"sub", "arithmetic"}, {"multiply", "arithmetic"}, {"mult", "arithmetic"},
-		{"divide", "arithmetic"}, {"div", "arithmetic"}, {"modulo", "arithmetic"}, {"mod", "arithmetic"}
+		{"divide", "arithmetic"}, {"div", "arithmetic"}, {"modulo", "arithmetic"}, {"mod", "arithmetic"}, {"and", "logic"}, {"or", "logic"}, {"xor", "logic"},
+		{"bitand", "bitwise"}, {"bitor", "bitwise"}, {"bitxor", "bitwise"}, {"bitleft", "bitwise"}, {"bitright", "bitwise"}
 	};
 	auto shared = sharedHelp.find(helpName);
 	if (shared != sharedHelp.end()) helpName = shared->second;
@@ -9354,4 +9377,63 @@ CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<st
 		lines.push_back(std::make_pair(lineNum, withSpaces));
 	}
 	return runLines(lines, numLines, barName + ".add");
+}
+
+//--------------------------------------------------------------
+bool Session::valueHolds(const std::string& value)
+{
+	// a value holds (is true) unless it is 0 (or 0.0), or empty, as the condition of \if
+	std::string unquoted = (isQuoted(value) ? value.substr(1, value.size() - 2) : value);
+	return !(unquoted.empty() || ((isNumber(unquoted) || isFloat(unquoted)) && std::stod(unquoted) == 0));
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdLogic(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \and a b, \or a b, and \xor a b, of two or more values, give 1 or 0: \and if all the values hold, \or if any holds, and \xor if
+	// an odd number of them hold, where a value holds unless it is 0 or empty (see valueHolds()), as the condition of \if
+	// \bitand, \bitor, and \bitxor, of two or more whole numbers, give their bits and, or, and exclusive or, from left to right
+	// and \bitleft a n and \bitright a n give the bits of a whole number moved n places to the left or the right
+	// they take everything written after them in a line, as the arithmetic (see cmdArithmetic()), and the bitwise operations
+	// check that their values are whole numbers before they do anything
+	const std::string& command = cmdInput.inputVec[0];
+	std::vector<std::string> values = {cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end()};
+	bool shift = (command == "\\bitleft" || command == "\\bitright");
+	if (shift && values.size() != 2) {
+		return genError(command + " takes two whole numbers, the number and how many places its bits move, e.g. " + command + " 5 1");
+	}
+	if (values.size() < 2) return genError(command + " takes two or more values, e.g. " + command + " 1 0");
+	if (!startsWith(command, "\\bit")) {
+		int numHolding = 0;
+		for (const std::string& value : values) numHolding += (valueHolds(value) ? 1 : 0);
+		bool result;
+		if (command == "\\and") result = (numHolding == (int)values.size());
+		else if (command == "\\or") result = (numHolding > 0);
+		else result = (numHolding % 2 == 1);
+		return genOutput(result ? "1" : "0");
+	}
+	std::vector<long long> numbers;
+	for (const std::string& value : values) {
+		if (!isNumber(value)) return genError(command + " takes whole numbers, not " + value);
+		try {
+			numbers.push_back(std::stoll(value));
+		}
+		catch (const std::out_of_range&) {
+			return genError(command + ": " + value + " is too large");
+		}
+	}
+	long long result = numbers[0];
+	if (shift) {
+		if (numbers[1] < 0 || numbers[1] > 63) return genError(command + " moves the bits 0 to 63 places, not " + values[1]);
+		// to the left as an unsigned number, so the bits that go past the highest one are dropped
+		if (command == "\\bitleft") result = (long long)((unsigned long long)result << numbers[1]);
+		else result = result >> numbers[1];
+		return genOutput(std::to_string(result));
+	}
+	for (size_t i = 1; i < numbers.size(); i++) {
+		if (command == "\\bitand") result &= numbers[i];
+		else if (command == "\\bitor") result |= numbers[i];
+		else result ^= numbers[i];
+	}
+	return genOutput(std::to_string(result));
 }

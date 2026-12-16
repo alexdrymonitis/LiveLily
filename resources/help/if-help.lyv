@@ -10,7 +10,8 @@ brackets, in the same line or in the line after it:
 The condition is one value, evaluated as any argument is.
 It holds unless it is 0 or empty. Usually it is the result
 of \equal, \greater, or \less, which compare two values
-and give 1 or 0, but it can be any value, e.g. a variable:
+and give 1 or 0, combined with \and, \or, and \xor (see
+\help \and), but it can be any value, e.g. a variable:
 
 \var x 1
 \if \x \then { \print x is on }

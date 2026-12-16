@@ -1,0 +1,19 @@
+\and, \or, and \xor give 1 or 0 for two or more values:
+\and gives 1 if all of them hold, \or if any of them
+holds, and \xor if an odd number of them hold (for two
+values, if one holds and the other doesn't). A value holds
+unless it is 0 or empty, as the condition of \if:
+
+\print \and 1 1
+\print \or 0 0
+\print \xor 1 0
+
+which print 1, 0, and 1. They take everything written
+after them in a line, as \add does, so they combine the
+comparisons of \equal, \greater, and \less, e.g. in the
+condition of \if:
+
+\var x 3
+\if \and \equal {\x 3} \less {\x 5} \then { \print yes }
+
+For the bits of whole numbers, see \help \bitand.
