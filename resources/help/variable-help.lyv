@@ -40,3 +40,22 @@ Python, so "{$1}" is a string of the first argument, and
 and a $ in a string without them stays as it is. When a
 variable holds the name of a bar, a loop, a function, or a
 list, \x stands for it, and \x.val gives its value.
+
+A variable defined inside a function is local to it, as
+in Python: it exists only while the function runs, and a
+variable of the same name outside it is not changed. A
+function that should keep a variable between its calls, or
+change one outside it, declares it with \global, before it
+uses it. \global creates the variable, if it doesn't exist
+(0, or the value after its name), and then \var gives it a
+new value:
+
+\function count {
+	\global counter
+	\var counter \add \counter 1
+	\print \counter
+}
+
+\global takes one name. Inside a function, \global after a
+\var of the same name is an error, as the name is local
+already. Outside a function, \global is \var.

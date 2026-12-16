@@ -424,6 +424,13 @@ class Session
 		CmdOutput cmdShellbind(CmdInput& cmdInput, int lineNum, int numLines);
 		// \variable (or \var) name [value] defines a variable, or gives it a new value
 		CmdOutput cmdVariable(CmdInput& cmdInput, int lineNum, int numLines);
+		// \global name [value]: inside a function, the variable is the global one (otherwise a variable defined in a function is local)
+		CmdOutput cmdGlobal(CmdInput& cmdInput, int lineNum, int numLines);
+		// the variable of a name (with its backslash): the local one of the function that runs, unless it declares the name global
+		// and otherwise the global one, or nullptr
+		variable* findVariable(const std::string& name);
+		// the variables a variable of a name is defined in: the local ones of the function that runs, unless it declares the name global
+		std::map<std::string, variable>& variableScopeFor(const std::string& name);
 		// \add, \subtract, \multiply (\mult), \divide (\div), and \modulo, of the numbers (or the strings, which \add joins) after them
 		CmdOutput cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdShellunbind(CmdInput& cmdInput, int lineNum, int numLines);

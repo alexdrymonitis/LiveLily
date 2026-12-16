@@ -1,3 +1,4 @@
+#include <set>
 // the parser of LiveLily: functions of Session (see session.h), which reach the user interface only through FrontendHost
 #include "session.h"
 #include "score_export.h"
@@ -183,17 +184,28 @@ struct LoopState {
 static thread_local LoopState loopState;
 // the arguments of the calls of functions, the last of which $n and $.traverse use (see Session::cmdRepeat())
 static thread_local std::vector<std::vector<std::string>> functionArgs;
+// the variables of the calls of functions, the last of which is of the function that runs: the variables defined in it (\var)
+// which are local to its call, and dropped when it ends, and the names it declares global (\global), whose variables it changes
+// (see Session::findVariable() and variableScopeFor()), one stack per thread, as bound functions run in the sequencer thread
+struct VariableFrame {
+	std::map<std::string, variable> locals;
+	std::set<std::string> globals;
+};
+static thread_local std::vector<VariableFrame> variableFrames;
 // a call of a function, with its arguments, which starts with no loops around it (a \break in a function doesn't end a loop of
 // the lines that call it), and gives back the loops of the lines that call it when it ends, however it ends
+// and with no variables of its own, which it drops when it ends
 struct FunctionCallFrame {
 	LoopState saved;
 	FunctionCallFrame(const std::vector<std::string>& args) : saved(loopState) {
 		functionArgs.push_back(args);
 		loopState = LoopState();
+		variableFrames.emplace_back();
 	}
 	~FunctionCallFrame() {
 		functionArgs.pop_back();
 		loopState = saved;
+		variableFrames.pop_back();
 	}
 };
 // a loop that runs, for \break and \continue in its lines
@@ -1546,7 +1558,7 @@ Session::NameKind Session::nameKind(const std::string& name)
 	// the kind of a name defined in a session, which decides both its signature (see commandSpec()) and its dispatcher (see parseCommand())
 	// the names are stored with their backslash, and if a name is defined as more than one kind, the first kind below is the one it is
 	// (functionIndexes is read without its lock, as the list of function names it replaced was, and it changes only when a function is defined)
-	if (variables.find(name) != variables.end()) return NameKind::variable;
+	if (findVariable(name) != nullptr) return NameKind::variable;
 	if (sharedData.instrumentIndexes.find(name) != sharedData.instrumentIndexes.end()) return NameKind::instrument;
 	if (sharedData.loopsIndexes.find(name) != sharedData.loopsIndexes.end()) return NameKind::loop;
 	if (functionIndexes.find(name) != functionIndexes.end()) return NameKind::function;
@@ -1631,8 +1643,8 @@ Session::CommandSpec Session::commandSpec(const std::string& token)
 	// a variable called without a method stands for its value, and takes nothing written after it (e.g. \add \x 1)
 	// unless it holds the name of a bar, a loop, a function, or a list, which it stands for (see isVariable())
 	if (kind == NameKind::variable && method.empty()) {
-		auto varIt = variables.find(name);
-		if (varIt != variables.end() && varIt->second.varType == 0) {
+		variable* varPtr = findVariable(name);
+		if (varPtr != nullptr && varPtr->varType == 0) {
 			CommandSpec spec;
 			spec.takesNothing = true;
 			return spec;
@@ -1837,6 +1849,8 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		// \variable takes its name as it is written, and evaluates its value itself (see cmdVariable())
 		{"\\variable", {&Session::cmdVariable, {ArgsMode::raw}}},
 		{"\\var", {&Session::cmdVariable, {ArgsMode::raw}}},
+		// \global name [value]: inside a function, the global variable of that name (see cmdGlobal())
+		{"\\global", {&Session::cmdGlobal, {ArgsMode::raw}}},
 		// the arithmetic, of everything written after it in a line (see CommandSpec::takesRest)
 		{"\\add", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\subtract", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
@@ -5196,9 +5210,9 @@ CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 	// the command can be given with or without its backslash
 	std::string helpName = cmdInput.inputVec[1];
 	if (startsWith(helpName, "\\")) helpName = helpName.substr(1);
-	// commands that share a help file: the alias of \variable, and the arithmetic
+	// commands that share a help file: the alias of \variable and \global, and the arithmetic
 	static const std::map<std::string, std::string> sharedHelp = {
-		{"var", "variable"}, {"add", "arithmetic"}, {"subtract", "arithmetic"}, {"multiply", "arithmetic"}, {"mult", "arithmetic"},
+		{"var", "variable"}, {"global", "variable"}, {"add", "arithmetic"}, {"subtract", "arithmetic"}, {"multiply", "arithmetic"}, {"mult", "arithmetic"},
 		{"divide", "arithmetic"}, {"div", "arithmetic"}, {"modulo", "arithmetic"}
 	};
 	auto shared = sharedHelp.find(helpName);
@@ -5264,9 +5278,59 @@ CmdOutput Session::cmdVariable(CmdInput& cmdInput, int lineNum, int numLines)
 	else {
 		return genError(token + " is not defined, a string is written in double quotes, e.g. \"" + token + "\"");
 	}
-	variables[varName] = var;
-	commandsMap[livelily][plainVarName[0]][varName] = Colors::darkTurquoise;
+	// inside a function, a variable is local to its call, unless the function declares it global (see \global)
+	// a local one is colored too, so it shows in the body of its function, unless its name has a color already
+	std::map<std::string, variable>& scope = variableScopeFor(varName);
+	scope[varName] = var;
+	auto& namesColors = commandsMap[livelily][plainVarName[0]];
+	if (&scope == &variables || namesColors.find(varName) == namesColors.end()) namesColors[varName] = Colors::darkTurquoise;
 	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+variable* Session::findVariable(const std::string& name)
+{
+	// inside a function, its local variable, unless it declares the name global, and otherwise the global variable
+	if (!variableFrames.empty() && !variableFrames.back().globals.count(name)) {
+		auto local = variableFrames.back().locals.find(name);
+		if (local != variableFrames.back().locals.end()) return &local->second;
+	}
+	auto global = variables.find(name);
+	return (global != variables.end() ? &global->second : nullptr);
+}
+
+//--------------------------------------------------------------
+std::map<std::string, variable>& Session::variableScopeFor(const std::string& name)
+{
+	// a variable defined (or given a value) inside a function is local to it, as in Python, unless the function declares it global
+	if (variableFrames.empty() || variableFrames.back().globals.count(name)) return variables;
+	return variableFrames.back().locals;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdGlobal(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \global name [value], inside a function: the variable of that name, in this call, is the global one, so \var changes it
+	// and it is defined if it isn't (0, or the value given), so the variable needs no \var outside the function, and with a value
+	// it is given that value; outside a function, it is the same as \var
+	if (cmdInput.inputVec.size() < 2) {
+		return genError("\\global takes the name of a variable, and a value, e.g. \\global x, or \\global x 5");
+	}
+	std::string plainVarName = cmdInput.inputVec[1];
+	if (startsWith(plainVarName, "\\")) {
+		return genError("the name of a variable is written without a backslash, e.g. \\global " + plainVarName.substr(1));
+	}
+	std::string varName = "\\" + plainVarName;
+	if (!variableFrames.empty()) {
+		if (variableFrames.back().locals.count(varName)) {
+			return genError(plainVarName + " is a local variable of this function already, \\global " + plainVarName + " must come before \\var " + plainVarName);
+		}
+		variableFrames.back().globals.insert(varName);
+	}
+	if (cmdInput.inputVec.size() == 2 && variables.find(varName) != variables.end()) return CmdOutput();
+	CmdInput define = cmdInput;
+	define.inputVec[0] = "\\var";
+	return cmdVariable(define, lineNum, numLines);
 }
 
 //--------------------------------------------------------------
@@ -5315,14 +5379,15 @@ CmdOutput Session::cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines)
 std::pair<int, std::string> Session::checkNameAvailability(std::string structType, std::string s)
 {
 	std::string name;
-	if (variables.find(s) != variables.end()) {
-		if (startsWith(variables[s].varStr, "\\")) {
-			name = variables[s].varStr;
+	variable* var = findVariable(s);
+	if (var != nullptr) {
+		if (startsWith(var->varStr, "\\")) {
+			name = var->varStr;
 		}
 		else {
-			name = "\\" + variables[s].varStr;
+			name = "\\" + var->varStr;
 		}
-		variables[s].varType = structTypes[structType];
+		var->varType = structTypes[structType];
 	}
 	else {
 		if (startsWith(s, "\\")) {
@@ -8788,11 +8853,12 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 {
 	bool varExists = false;
 	CmdOutput cmdOutput = CmdOutput();
-	if (variables.size() > 0) {
+	{
 		std::string varName;
 		if (originalCommands[0].find(".") != std::string::npos) varName = originalCommands[0].substr(0, originalCommands[0].find("."));
 		else varName = originalCommands[0];
-		if (variables.find(varName) != variables.end()) {
+		variable* varPtr = findVariable(varName);
+		if (varPtr != nullptr) {
 			varExists = true;
 			// the initial command is \varname which might be followed by a method
 			// to separate the method we create a new vector that will copy the originalCommands vector
@@ -8839,7 +8905,7 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 						return std::make_pair(varExists, genError("methods to variable must be concatenated with a dot"));
 					}
 					if (commands[1].compare("val") == 0) {
-						cmdOutput.outputVec = {quotedValue(variables[varName])};
+						cmdOutput.outputVec = {quotedValue((*varPtr))};
 						return std::make_pair(varExists, cmdOutput);
 					}
 					else {
@@ -8850,15 +8916,15 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 				checkVarType:
 					size_t ndxOffset = 1;
 					// variable type 0 is simple variable
-					if (!variables[varName].varType) {
-						cmdOutput.outputVec.push_back(quotedValue(variables[varName]));
+					if (!(*varPtr).varType) {
+						cmdOutput.outputVec.push_back(quotedValue((*varPtr)));
 						// \x.val gives the value, and what follows it in a line, which is not an assignment or an operation (see above)
 						// stays in the line after the value (e.g. \print \x.val \y.val prints both values)
 						if (hasDot && commands.size() > 2 && commands[1] == "val") cmdOutput.keepsArgs = true;
 					}
 					else {
 						// assemble the command changing the variable name with its value
-						std::string mainCmd = "\\" + variables[varName].varStr;
+						std::string mainCmd = "\\" + (*varPtr).varStr;
 						if (hasDot && commands.size() > 1) {
 							mainCmd += ("." + commands[1]);
 							ndxOffset = 2;
@@ -8867,11 +8933,11 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 						for (size_t i = ndxOffset; i < commands.size(); i++) v.push_back(commands[i]);
 						std::pair<bool, CmdOutput> p;
 						// variable types 1, 2, and 3 are bar, bars, and loop, respectively
-						if (variables[varName].varType < 4) {
+						if ((*varPtr).varType < 4) {
 							p = isBarLoop(v, isMainCmd, lineNum, numLines);
 						}
 						else {
-							switch (variables[varName].varType) {
+							switch ((*varPtr).varType) {
 								case 4:
 									p = isFunction(v, lineNum, numLines);
 									break;
