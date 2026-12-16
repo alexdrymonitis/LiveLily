@@ -8116,6 +8116,14 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 				if (bars.empty()) return std::make_pair(barLoopExists, genError(barLoopName + " has no bars"));
 				return std::make_pair(barLoopExists, exportScore(bars, commands[0].substr(1), {commands.begin() + 2, commands.end()}));
 			}
+			// \barname.add \inst c'4 d' e' f' adds the melodic line of an instrument to a bar (see addLineToBar())
+			if (commands.size() > 1 && commands[1] == "add" && hasDot) {
+				if (sharedData.barsIndexes.find(commands[0]) == sharedData.barsIndexes.end()) {
+					return std::make_pair(barLoopExists, genError("\"add\" is a method of bars, and " + commands[0] + " is a loop"));
+				}
+				if (!isMainCmd) return std::make_pair(barLoopExists, genError(originalCommands[0] + " must be at the start of a line"));
+				return std::make_pair(barLoopExists, addLineToBar(commands[0], {commands.begin() + 2, commands.end()}, lineNum, numLines));
+			}
 			// goto and locate have raw arguments (see CommandSpec): they take a bar or loop name as it is written, or a value, which is evaluated here
 			// e.g. \myloop.goto \1, or \myloop.goto {\rand 1 4}
 			if (commands.size() > 2 && (commands[1] == "goto" || commands[1] == "locate") && sharedData.loopsIndexes.find(commands[2]) == sharedData.loopsIndexes.end()) {
@@ -9288,4 +9296,62 @@ CmdOutput Session::cmdEval(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	if (lines.empty()) return genError("\\eval has no code to run");
 	return runLines(lines, numLines, "\\eval");
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<std::string>& args, int lineNum, int numLines)
+{
+	// the melodic line is written as in a bar, with its instrument, e.g. \b1.add \vla c4 d e f, or is the string of a variable
+	// (e.g. \b1.add \line), and the bar is defined again from its text with the line added, as if it were written in it
+	// so as a bar is defined again, not while the sequencer plays it, and an error in the line leaves the bar as it was
+	const std::string usage = barName + ".add takes the melodic line of an instrument, e.g. " + barName + ".add \\" +
+		(sharedData.instruments.empty() ? std::string("inst") : sharedData.instruments.begin()->second.getName()) + " c'4 d' e' f'";
+	if (args.empty()) return genError(usage);
+	std::string line;
+	if (sharedData.instrumentIndexes.find(args[0].substr(0, args[0].find('.'))) != sharedData.instrumentIndexes.end()) {
+		line = genStrFromVec(args);
+	}
+	else {
+		CmdOutput evaluated = evalArgs(args, lineNum, numLines);
+		if (evaluated.errorCode == 3) return evaluated;
+		line = genStrFromVec(evaluated.outputVec);
+		if (isQuoted(line)) line = line.substr(1, line.size() - 2);
+		line = expandEscapes(line);
+	}
+	// the instrument of the line, which the bar must not have a line of already
+	std::string instName = line.substr(0, line.find_first_of(" \t."));
+	if (sharedData.instrumentIndexes.find(instName) == sharedData.instrumentIndexes.end()) return genError(usage);
+	auto barIt = sharedData.barsIndexes.find(barName);
+	if (inPlayingLoop(barIt->second)) return genError("can't add to bar " + barName.substr(1) + " while it's playing");
+	auto textIt = sharedData.barLines.find(barName);
+	if (textIt == sharedData.barLines.end()) return genError("bar " + barName.substr(1) + " has no text to add to");
+	std::string text = textIt->second;
+	size_t closing = text.rfind('}');
+	if (closing == std::string::npos) return genError("bar " + barName.substr(1) + " has no text to add to");
+	for (const std::string& barLine : tokenizeString(text, "\n")) {
+		size_t first = barLine.find_first_not_of(" \t");
+		if (first == std::string::npos) continue;
+		std::string word = barLine.substr(first, barLine.find_first_of(" \t.", first) - first);
+		if (word == instName) return genError("bar " + barName.substr(1) + " has a line of " + instName + " already");
+	}
+	text = text.substr(0, closing);
+	if (!text.empty() && text.back() != '\n') text += '\n';
+	text += "\t" + line + "\n}";
+	// the lines of the bar run at the line of the method, and are not lines of the pane (as those of \eval, see cmdEval())
+	struct OutsideGuard {
+		int& depth;
+		OutsideGuard(int& d) : depth(d) { depth++; }
+		~OutsideGuard() { depth--; }
+	} outsideGuard(codeOutsideEditor);
+	std::vector<std::pair<int, std::string>> lines;
+	std::string tab(std::max(frontend->tabSize(whichPane), 1), ' ');
+	for (const std::string& barLine : tokenizeString(text, "\n")) {
+		std::string withSpaces;
+		for (char c : barLine) {
+			if (c == '\t') withSpaces += tab;
+			else withSpaces += c;
+		}
+		lines.push_back(std::make_pair(lineNum, withSpaces));
+	}
+	return runLines(lines, numLines, barName + ".add");
 }

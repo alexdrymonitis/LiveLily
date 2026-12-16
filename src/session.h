@@ -152,6 +152,8 @@ class Session
 			// goto and locate take a bar or loop name, and check takes a number
 			{{NameKind::loop, ""}, {ArgsMode::values, true}}, {{NameKind::loop, "*"}, {ArgsMode::values, true}},
 			{{NameKind::loop, "goto"}, {ArgsMode::raw}}, {{NameKind::loop, "locate"}, {ArgsMode::raw}}, {{NameKind::loop, "check"}, {ArgsMode::values}},
+			// add takes a melodic line as it is written (see addLineToBar())
+			{{NameKind::loop, "add"}, {ArgsMode::raw}},
 			// an item of a list takes no arguments, and traverse runs its lines later
 			{{NameKind::list, ""}, {ArgsMode::values, true}}, {{NameKind::list, "*"}, {ArgsMode::values, true}},
 			{{NameKind::list, "traverse"}, {ArgsMode::raw}},
@@ -438,6 +440,8 @@ class Session
 		CmdOutput cmdFrom(CmdInput& cmdInput, int lineNum, int numLines);
 		// \eval "code" runs a string as code, and inside a line gives the value of one line of code
 		CmdOutput cmdEval(CmdInput& cmdInput, int lineNum, int numLines);
+		// \barname.add \inst notes: the bar defined again from its text, with the melodic line of an instrument it has no line of
+		CmdOutput addLineToBar(const std::string& barName, const std::vector<std::string>& args, int lineNum, int numLines);
 		// a text with \n as new lines and \t as tabs, unless they start a command or a name (e.g. \time), for \editor.type and \eval
 		std::string expandEscapes(const std::string& text);
 		// how deep the lines that run are in code that is not in a pane (of \eval, or an imported file), which no line of a pane shows
