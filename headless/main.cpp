@@ -139,10 +139,16 @@ int main(int argc, char* argv[])
 		return 1;
 	}
 	// the file runs as in the app's test mode, which draws a frame between the keys it types
+	// and types the text of \editor.type (and sets the modes and runs the code of \editor.mode and \editor.run) before every frame
+	// as App::update() does (see Workspace::updateTyping())
+	auto frame = [&]() {
+		app.workspace.updateTyping();
+		app.draw();
+	};
 	std::vector<KeyEvent> keys;
-	app.draw();
+	frame();
 	if (!TestRun::runFile(app.workspace, session, testFile, out, keys)) return 0;
-	app.draw();
+	frame();
 	for (const KeyEvent& event : keys) {
 		switch (event.kind) {
 			case KeyEvent::Kind::mouseDown: app.mousePressed((float)event.x, (float)event.y); break;
@@ -154,10 +160,10 @@ int main(int argc, char* argv[])
 				else app.keyReleased(event.key);
 				break;
 		}
-		app.draw();
+		frame();
 		if (window.quitting) break;
 	}
-	app.draw();
+	frame();
 	TestRun::writeState(app.workspace, session, out, window.frameRate());
 	TestRun::writeScreen(app.workspace, out);
 	return 0;
