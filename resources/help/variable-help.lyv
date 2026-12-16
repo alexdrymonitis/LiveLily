@@ -1,0 +1,39 @@
+\variable, or \var, defines a variable. It takes the name
+of the variable, without a backslash, and its value, and
+the variable is then called with a backslash:
+
+\var x 5
+\var s "foo"
+\print \x
+
+The value is a number, a string in double quotes, the
+name of something defined (e.g. a bar), or what a command
+gives, e.g. \random, or the arithmetic of \add, \subtract,
+\multiply, \divide, and \modulo (see \help \add):
+
+\var r \random {1 4}
+\var x \add \x 1
+
+Without a value, the variable is 0. The same line gives a
+variable that exists a new value, as the second line above
+does. A word that is not in double quotes, not a number,
+and not the name of something defined is an error, as it
+is not defined (a string is written in quotes), and so are
+=, +=, -=, *= and /= after a variable.
+
+A string is stored without its quotes, and given back in
+them, so a command that takes a string gets one (e.g.
+\inst1.sndfont \s). \add joins a string with what is added
+to it, so a string can be assembled piece by piece, from an
+empty one, and then, e.g., typed and run in the pane (see
+\help \editor):
+
+\var s ""
+\var s \add \s "\bar 5 {\n\t\one c'4 d' e' f'\n}"
+\editor.type \s
+\editor.run
+
+Inside a function, its arguments are replaced also inside
+a string, so "$1" is a string of its first argument. When a
+variable holds the name of a bar, a loop, a function, or a
+list, \x stands for it, and \x.val gives its value.

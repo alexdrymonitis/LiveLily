@@ -58,10 +58,13 @@
 
 
 // a variable of a session (x = 5), with its value as a string and its type
+// a variable holds a number, a string (stored without its quotes, and given back in quotes, see isVariable()), or a name
+// (of a bar, loop, function, or list, see checkNameAvailability()), with the type of the structure it names, or 0
 struct variable
 {
 	std::string varStr;
 	int varType;
+	bool isString = false;
 };
 
 struct CmdInput
@@ -128,6 +131,9 @@ class Session
 			// the command takes nothing written after it, inside a line, and what follows it stays in the line after its output
 			// (a function whose body uses no arguments, e.g. \print \pick \pick, see commandSpec())
 			bool takesNothing = false;
+			// the command takes everything written after it, inside a line, up to the end of the line or of the curly brackets
+			// it is in, or the items in the curly brackets after it (e.g. \add 1 2 3, or \var x \add \x 1, or \add {1 2})
+			bool takesRest = false;
 		};
 		// a command of LiveLily: its handler (see the cmd...() functions), its signature, and whether it also takes methods (e.g. \insts.init)
 		// all the commands are in commandTable() in parser.cpp, which is the only place a command is registered
@@ -183,6 +189,11 @@ class Session
 		// the handler of a command, from commandTable(), which parseCommand() calls by the name of the command
 		//---------------------------------
 		// arithmetic operations functions
+		// an operation of two values, either of which can be a string (see variable), and its result, or an error
+		std::string operate(const std::string& operand1, bool isString1, const std::string& operand2, bool isString2, int operationType,
+				std::string& result, bool& resultIsString);
+		// the value of a variable as an argument: a string in double quotes, and anything else as it is
+		std::string quotedValue(const variable& var);
 		std::pair<std::pair<std::string, std::string>, std::pair<int, double>> getArithmeticResult(std::string strOperand1, std::string strOperand2, int operationType);
 		std::string stripValFromResult(std::pair<std::pair<std::string, std::string>, std::pair<int, double>> p);
 		// a number as a string, an integer, or a float with up to 15 significant digits and without trailing zeros
@@ -411,6 +422,10 @@ class Session
 		CmdOutput cmdOpenmidiport(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOpeninmidiport(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdShellbind(CmdInput& cmdInput, int lineNum, int numLines);
+		// \variable (or \var) name [value] defines a variable, or gives it a new value
+		CmdOutput cmdVariable(CmdInput& cmdInput, int lineNum, int numLines);
+		// \add, \subtract, \multiply (\mult), \divide (\div), and \modulo, of the numbers (or the strings, which \add joins) after them
+		CmdOutput cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdShellunbind(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOpenoutmidiport(CmdInput& cmdInput, int lineNum, int numLines);
 		// open a MIDI port, or give an error (see \openmidiport, \openoutmidiport, and \openinmidiport)
@@ -449,7 +464,6 @@ class Session
 		CmdOutput cmdPython(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdAccoffset(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdHelp(CmdInput& cmdInput, int lineNum, int numLines);
-		CmdOutput defineVariable(CmdInput& cmdInput, int lineNum, int numLines);
 		std::pair<int, std::string> checkNameAvailability(std::string structType, std::string s);
 		// inside \bars, keeps the arguments of a command like \time, \tempo or \beatat for the bar being parsed
 		// e.g. "\tempo 4 = 60 | 4 = 90" keeps "4 = 60" for the first bar and "4 = 90" for the second

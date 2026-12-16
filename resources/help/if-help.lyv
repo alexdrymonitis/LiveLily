@@ -12,7 +12,7 @@ It holds unless it is 0 or empty. Usually it is the result
 of \equal, \greater, or \less, which compare two values
 and give 1 or 0, but it can be any value, e.g. a variable:
 
-x = 1
+\var x 1
 \if \x \then { \print x is on }
 
 After the lines of \then can come \elseif and \else, in

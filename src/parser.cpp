@@ -1095,6 +1095,12 @@ CmdOutput Session::evaluateTokens(const std::vector<std::string>& tokens, int li
 				// so the bracket pairs are counted
 				// a closing curly bracket is never an argument, as it closes the brackets the command is in (e.g. \print \expand {\song.\one})
 				auto collectArgs = [&](size_t limit) -> std::string {
+					// a command that takes the rest of the line takes every item up to the end, or to the curly bracket that closes
+					// the brackets it is in, unless its arguments are in curly brackets right after it (see CommandSpec::takesRest)
+					if (spec.takesRest && dequeNdx < limit && outputDeque[dequeNdx] != "{") {
+						while (dequeNdx < limit && outputDeque[dequeNdx] != "{" && outputDeque[dequeNdx] != "}") cmd.push_back(outputDeque[dequeNdx++]);
+						return "";
+					}
 					if (dequeNdx < limit && outputDeque[dequeNdx] != "{" && outputDeque[dequeNdx] != "}") {
 						cmd.push_back(outputDeque[dequeNdx++]);
 					}
@@ -1622,6 +1628,16 @@ Session::CommandSpec Session::commandSpec(const std::string& token)
 		spec.takesNothing = true;
 		return spec;
 	}
+	// a variable called without a method stands for its value, and takes nothing written after it (e.g. \add \x 1)
+	// unless it holds the name of a bar, a loop, a function, or a list, which it stands for (see isVariable())
+	if (kind == NameKind::variable && method.empty()) {
+		auto varIt = variables.find(name);
+		if (varIt != variables.end() && varIt->second.varType == 0) {
+			CommandSpec spec;
+			spec.takesNothing = true;
+			return spec;
+		}
+	}
 	auto methodIt = methodSpecs.find(std::make_pair(kind, method));
 	if (methodIt != methodSpecs.end()) return methodIt->second;
 	methodIt = methodSpecs.find(std::make_pair(kind, std::string("*")));
@@ -1684,9 +1700,9 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 	CommandHandler handler = commandHandler(cmdInput.inputVec[0]);
 	if (handler != nullptr) return (this->*handler)(cmdInput, lineNum, numLines);
 	// (a melodic line of a rhythm staff can start with a hold, =, which is an error of its own, see translateSteps())
-	if (cmdInput.inputVec.size() >= 3 && cmdInput.inputVec[1].compare("=") == 0 &&
+	if (cmdInput.inputVec.size() >= 2 && cmdInput.inputVec[1].compare("=") == 0 &&
 			nameKind(cmdInput.inputVec[0].substr(0, cmdInput.inputVec[0].find('.'))) != NameKind::instrument) {
-		return defineVariable(cmdInput, lineNum, numLines);
+		return genError("a variable is defined, and given a value, with \\var, e.g. \\var x 5, or \\var s \"foo\"");
 	}
 	// a name defined in a session goes to the dispatcher of its kind (see nameKind()), which returns a pair of whether it handled it and its output
 	std::string name = cmdInput.inputVec[0].substr(0, cmdInput.inputVec[0].find('.'));
@@ -1818,6 +1834,17 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\openinmidiport", {&Session::cmdOpeninmidiport, {ArgsMode::values}}},
 		// \shellbind takes the code to bind as it is written, so a function or a command in it runs only when its keys are pressed
 		{"\\shellbind", {&Session::cmdShellbind, {ArgsMode::raw}}},
+		// \variable takes its name as it is written, and evaluates its value itself (see cmdVariable())
+		{"\\variable", {&Session::cmdVariable, {ArgsMode::raw}}},
+		{"\\var", {&Session::cmdVariable, {ArgsMode::raw}}},
+		// the arithmetic, of everything written after it in a line (see CommandSpec::takesRest)
+		{"\\add", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
+		{"\\subtract", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
+		{"\\multiply", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
+		{"\\mult", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
+		{"\\divide", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
+		{"\\div", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
+		{"\\modulo", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\shellunbind", {&Session::cmdShellunbind, {ArgsMode::raw}}},
 		{"\\openoutmidiport", {&Session::cmdOpenoutmidiport, {ArgsMode::values}}},
 		{"\\ctlchange", {&Session::cmdCtlchange, {ArgsMode::values}}},
@@ -5135,6 +5162,13 @@ CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 	// the command can be given with or without its backslash
 	std::string helpName = cmdInput.inputVec[1];
 	if (startsWith(helpName, "\\")) helpName = helpName.substr(1);
+	// commands that share a help file: the alias of \variable, and the arithmetic
+	static const std::map<std::string, std::string> sharedHelp = {
+		{"var", "variable"}, {"add", "arithmetic"}, {"subtract", "arithmetic"}, {"multiply", "arithmetic"}, {"mult", "arithmetic"},
+		{"divide", "arithmetic"}, {"div", "arithmetic"}, {"modulo", "arithmetic"}
+	};
+	auto shared = sharedHelp.find(helpName);
+	if (shared != sharedHelp.end()) helpName = shared->second;
 	// the help file is in the help folder of a search path: the user's, the one for all users, or the resources of LiveLily (see paths.h)
 	std::filesystem::path helpFile = Paths::find(searchPaths, std::filesystem::path("help") / (helpName + "-help.lyv"));
 	if (helpFile.empty() || !frontend->openHelp(whichPane, helpFile.string(), newPane)) {
@@ -5147,18 +5181,21 @@ CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 
 //--------------------------------------------------------------
 // a variable definition or assignment (e.g. x = 5, \x = 5, or \x.val = 5), a line whose second item is =
-CmdOutput Session::defineVariable(CmdInput& cmdInput, int lineNum, int numLines)
+CmdOutput Session::cmdVariable(CmdInput& cmdInput, int lineNum, int numLines)
 {
-	// if we have more than three items in the input vector and the second one is an equals sign
-	// then we are defining a variable, or assigning a new value to it
-	// the variable can be written without a backslash (var = 1), or with one, alone or with its value method
-	// (\var = 1 or \var.val = 1, e.g. inside a function), which all set the variable var
-	// as the variable name is stored with a backslash, a leading backslash is not added again
-	std::string plainVarName = cmdInput.inputVec[0];
-	if (startsWith(plainVarName, "\\")) plainVarName = plainVarName.substr(1);
-	if (endsWith(plainVarName, ".val")) plainVarName = plainVarName.substr(0, plainVarName.size() - 4);
-	if (plainVarName.empty() || plainVarName.find('.') != std::string::npos || plainVarName.find('\\') != std::string::npos) {
-		return genError("wrong variable name: " + cmdInput.inputVec[0]);
+	// \variable name [value], or \var name [value]: the name is written without a backslash, and the value is a number
+	// a string in double quotes (stored without them, see variable), the name of something defined (e.g. a bar), or what a command
+	// gives (e.g. \var x \add \x 1, or \var x \random {1 4}), 0 without a value, and the same line gives an existing variable a new value
+	if (cmdInput.inputVec.size() < 2) {
+		return genError(cmdInput.inputVec[0] + " takes the name of the variable, and its value, e.g. \\var x 5, or \\var s \"foo\"");
+	}
+	std::string plainVarName = cmdInput.inputVec[1];
+	if (startsWith(plainVarName, "\\")) {
+		return genError("the name of a variable is written without a backslash, e.g. \\var " + plainVarName.substr(1) + " 5");
+	}
+	if (plainVarName.empty() || plainVarName.find('.') != std::string::npos || plainVarName.find('\\') != std::string::npos ||
+			plainVarName.find('"') != std::string::npos || isFloat(plainVarName)) {
+		return genError("wrong variable name: " + plainVarName);
 	}
 	std::string varName = "\\" + plainVarName;
 	if (isReservedName(varName)) {
@@ -5166,48 +5203,78 @@ CmdOutput Session::defineVariable(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	std::string taken = nameTakenError(varName, NameKind::variable);
 	if (!taken.empty()) return genError(taken);
-	if (cmdInput.inputVec.size() > 3) {
-		if (cmdInput.inputVec.size() % 2 == 0) {
-			return genError("wrong format in variable definition");
+	// the value, evaluated as an argument is (e.g. a command and its arguments, or another variable, which gives its value)
+	std::string token = "0";
+	if (cmdInput.inputVec.size() > 2) {
+		CmdOutput evaluated = evalArgs({cmdInput.inputVec.begin() + 2, cmdInput.inputVec.end()}, lineNum, numLines);
+		if (evaluated.errorCode == 3) return evaluated;
+		if (evaluated.outputVec.size() != 1) {
+			return genError(cmdInput.inputVec[0] + " takes one value, a number, a string in double quotes, or what a command gives");
 		}
-		std::vector<std::string> v = {"*", "/", "+", "-"};
-		std::vector<std::string> items = {cmdInput.inputVec.begin()+2, cmdInput.inputVec.end()};
-		for (size_t i = 0; i < items.size(); i++) {
-			if ((i % 2 == 0 && std::find(v.begin(), v.end(), items[i]) != v.end()) ||
-					(i % 2 != 0 && std::find(v.begin(), v.end(), items[i]) == v.end())) {
-				return genError("wrong format in variable definition");
-			}
-		}
-		// the operations are done in the usual order: multiplications and divisions first, and then additions and subtractions
-		// each from left to right (e.g. 10 - 2 + 3 is 11, and 8 / 2 * 2 is 8)
-		// every operation replaces its two operands and its symbol with its result
-		for (const std::vector<std::string>& level : {std::vector<std::string>{"*", "/"}, std::vector<std::string>{"+", "-"}}) {
-			size_t j = 1;
-			while (j < items.size()) {
-				if (std::find(level.begin(), level.end(), items[j]) == level.end()) {
-					j += 2;
-					continue;
-				}
-				int operationType = (int)std::distance(v.begin(), std::find(v.begin(), v.end(), items[j]));
-				// the result is a pair of an error and a string result (for adding strings),
-				// and a pair of the result type (int or float) and the result
-				std::pair<std::pair<std::string, std::string>, std::pair<int, double>> p = getArithmeticResult(items[j-1], items[j+1], operationType);
-				if (!p.first.first.empty()) {
-					return genError(p.first.first);
-				}
-				items[j-1] = stripValFromResult(p);
-				items.erase(items.begin() + j, items.begin() + j + 2);
-			}
-		}
-		variable var = {items[0], 0};
-		variables[varName] = var;
+		token = evaluated.outputVec[0];
+	}
+	variable var;
+	var.varType = 0;
+	if (isQuoted(token)) {
+		var.varStr = token.substr(1, token.size() - 2);
+		var.isString = true;
+	}
+	else if (isFloat(token) || nameKind("\\" + token) != NameKind::none || nameKind(token) != NameKind::none) {
+		var.varStr = token;
+	}
+	// what a command gives (e.g. a note of \mtol, c') is a string, and only a word written as the value is an error if it isn't defined
+	else if (cmdInput.inputVec.size() > 2 && isCommandToken(cmdInput.inputVec[2])) {
+		var.varStr = token;
+		var.isString = true;
 	}
 	else {
-		variable var = {cmdInput.inputVec[2], 0};
-		variables[varName] = var;
+		return genError(token + " is not defined, a string is written in double quotes, e.g. \"" + token + "\"");
 	}
+	variables[varName] = var;
 	commandsMap[livelily][plainVarName[0]][varName] = Colors::darkTurquoise;
 	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \add a b, \subtract a b, \multiply a b (\mult), \divide a b (\div), each of two or more values, from left to right
+	// and \modulo a b, of two: the remainder of a divided by b
+	// a value is a number, or a string in double quotes, which only \add takes, joining it with what is added to it (e.g. \add "a" 1 is a1)
+	const std::string& command = cmdInput.inputVec[0];
+	static const std::map<std::string, int> operations = {
+		{"\\multiply", 0}, {"\\mult", 0}, {"\\divide", 1}, {"\\div", 1}, {"\\add", 2}, {"\\subtract", 3}, {"\\modulo", 4}
+	};
+	int operation = operations.at(command);
+	size_t numValues = cmdInput.inputVec.size() - 1;
+	if (numValues < 2 || (operation == 4 && numValues != 2)) {
+		return genError(command + (operation == 4 ? " takes two values, e.g. \\modulo 7 3" : " takes two or more values, e.g. " + command + " 2 3"));
+	}
+	std::string result;
+	bool resultIsString = false;
+	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) {
+		std::string value = cmdInput.inputVec[i];
+		bool isString = isQuoted(value);
+		if (isString) value = value.substr(1, value.size() - 2);
+		else if (!isFloat(value)) return genError(command + ": " + value + " is not a number, nor a string in double quotes");
+		if (i == 1) {
+			result = value;
+			resultIsString = isString;
+			continue;
+		}
+		if (operation == 4) {
+			if (resultIsString || isString) return genError(command + " takes numbers, not strings");
+			double divisor = std::stod(value);
+			if (divisor == 0) return genError(command + ": division by zero");
+			// the remainder of whole numbers is a whole number (e.g. 7 3 gives 1), and of other numbers a number (e.g. 7.5 2 gives 1.5)
+			if (isNumber(result) && isNumber(value)) result = std::to_string(std::stoll(result) % std::stoll(value));
+			else result = formatNumber(std::fmod(std::stod(result), divisor), true);
+			continue;
+		}
+		std::string error = operate(result, resultIsString, value, isString, operation, result, resultIsString);
+		if (!error.empty()) return genError(command + ": " + error);
+	}
+	return genOutput(resultIsString ? "\"" + result + "\"" : result);
 }
 
 //--------------------------------------------------------------
@@ -8178,7 +8245,7 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 		std::vector<std::string> bodyLines;
 		for (std::string line : functionLines) {
 			// detect $ args and replace them with actual args
-			// a $ arg is a $ followed by digits only, up to the next white space or the end of the line (e.g. $1 or $12)
+			// a $ arg is a $ followed by digits (e.g. $1 or $12), also inside a string (e.g. "$1")
 			// $n is replaced by the n-th argument set with .setargs, if there are at least n such arguments,
 			// otherwise by the n-th argument the function is called with (commands[n], as commands[0] is the function name),
 			// otherwise by 0
@@ -8199,11 +8266,13 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 					pos += 2;
 					continue;
 				}
-				size_t endNdx = line.find(" ", pos);
-				if (endNdx == std::string::npos) endNdx = line.size();
+				// the digits after the $, up to the first character that isn't one, so that an argument can be inside a string
+				// (e.g. "$1", or "$1 c'4") or followed by other characters
+				size_t endNdx = pos + 1;
+				while (endNdx < line.size() && isdigit((unsigned char)line[endNdx])) endNdx++;
 				std::string digits = line.substr(pos+1, endNdx-pos-1);
 				// limit the number of digits so that stoi() can't overflow
-				if (!isNumber(digits) || digits[0] == '-' || digits.size() > 6 || stoi(digits) == 0) {
+				if (digits.empty() || digits.size() > 6 || stoi(digits) == 0) {
 					lineWithArgs += line[pos++];
 					continue;
 				}
@@ -8688,32 +8757,18 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 			}
 			// assigning a new value with \var = value, or \var.val = value, is the same as var = value
 			// (e.g. inside a function, \var.val = $1), including arithmetic (e.g. \var.val = $1 * 2)
-			if ((commands.size() >= 3 && !hasDot && commands[1] == "=") || (commands.size() >= 4 && hasDot && commands[1] == "val" && commands[2] == "=")) {
-				size_t valueNdx = (hasDot ? 3 : 2);
-				std::vector<std::string> assignment = {varName.substr(1), "="};
-				assignment.insert(assignment.end(), commands.begin() + valueNdx, commands.end());
-				CmdInput cmdInput = {assignment, std::vector<std::string>(), false, isMainCmd};
-				return std::make_pair(varExists, parseCommand(cmdInput, lineNum, numLines));
-			}
-			std::vector<std::string> operations = {"*=", "/=", "+=", "-="};
-			if ((commands.size() == 3 && !hasDot && variables[varName].varType == 0 && std::find(operations.begin(), operations.end(), commands[1]) != operations.end()) ||
-					(commands.size() == 4 && hasDot && commands[1].compare("val") == 0 && std::find(operations.begin(), operations.end(), commands[2]) != operations.end())) {
-				int commandNdx = commands.size() == 3 ? 1 : 2;
-				auto it = std::find(operations.begin(), operations.end(), commands[commandNdx]);
-				int operationType = std::distance(operations.begin(), it);
-				std::string operand2 = commands[commandNdx+1];
-				std::pair<std::pair<std::string, std::string>, std::pair<int, double>> p = getArithmeticResult(variables[varName].varStr, operand2, operationType);
-				if (!p.first.first.empty()) {
-					return std::make_pair(varExists, genError(p.first.first));
+			// a new value is given with \var, and the arithmetic is done with \add, \subtract, \multiply, \divide, and \modulo
+			// (e.g. \var x \add \x 1), so =, +=, -=, *= and /= after a variable are errors
+			{
+				std::vector<std::string> symbols = {"=", "+=", "-=", "*=", "/="};
+				size_t symbolNdx = (hasDot && commands.size() > 1 && commands[1] == "val" ? 2 : 1);
+				if (commands.size() > symbolNdx && std::find(symbols.begin(), symbols.end(), commands[symbolNdx]) != symbols.end()) {
+					std::string plain = varName.substr(1);
+					return std::make_pair(varExists, genError("a variable is given a new value with \\var, e.g. \\var " + plain + " 5, or \\var " + plain +
+							" \\add \\" + plain + " 1"));
 				}
-				variables[varName].varStr = stripValFromResult(p);
-				cmdOutput.outputVec.push_back(variables[varName].varStr);
 			}
-			else if (commands.size() == 3 && !hasDot && variables[varName].varType != 0 &&
-					std::find(operations.begin(), operations.end(), commands[1]) != operations.end()) {
-				return std::make_pair(varExists, genError("a structure has been assigned to " + varName + "; use " + varName + ".val for arithmetic operations"));
-			}
-			else {
+			{
 				if (commands.size() == 2) {
 					if (!hasDot) {
 						if (commands[1].compare("}") == 0) {
@@ -8725,7 +8780,7 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 						return std::make_pair(varExists, genError("methods to variable must be concatenated with a dot"));
 					}
 					if (commands[1].compare("val") == 0) {
-						cmdOutput.outputVec = {variables[varName].varStr};
+						cmdOutput.outputVec = {quotedValue(variables[varName])};
 						return std::make_pair(varExists, cmdOutput);
 					}
 					else {
@@ -8737,7 +8792,7 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 					size_t ndxOffset = 1;
 					// variable type 0 is simple variable
 					if (!variables[varName].varType) {
-						cmdOutput.outputVec.push_back(variables[varName].varStr);
+						cmdOutput.outputVec.push_back(quotedValue(variables[varName]));
 						// \x.val gives the value, and what follows it in a line, which is not an assignment or an operation (see above)
 						// stays in the line after the value (e.g. \print \x.val \y.val prints both values)
 						if (hasDot && commands.size() > 2 && commands[1] == "val") cmdOutput.keepsArgs = true;

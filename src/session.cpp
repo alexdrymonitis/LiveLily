@@ -55,6 +55,33 @@ void Session::applyMutesNow()
 }
 
 //--------------------------------------------------------------
+std::string Session::operate(const std::string& operand1, bool isString1, const std::string& operand2, bool isString2, int operationType,
+		std::string& result, bool& resultIsString)
+{
+	// operationType is 0 for multiplication, 1 for division, 2 for addition, and 3 for subtraction
+	// a string joins with what is added to it (a number too, e.g. "a" + 1 is a1), and can't be in any other operation
+	if (isString1 || isString2) {
+		if (operationType != 2) return "a string can only be added to (joined with), not subtracted, multiplied, or divided";
+		result = operand1 + operand2;
+		resultIsString = true;
+		return "";
+	}
+	std::pair<std::pair<std::string, std::string>, std::pair<int, double>> p = getArithmeticResult(operand1, operand2, operationType);
+	if (!p.first.first.empty()) return p.first.first;
+	result = stripValFromResult(p);
+	// a name (e.g. of a bar) added to a number is joined, as before, and stays a name
+	resultIsString = false;
+	return "";
+}
+
+//--------------------------------------------------------------
+std::string Session::quotedValue(const variable& var)
+{
+	// a string is given back in double quotes, as it is written, so that a command that takes a string (e.g. \editor.type) gets one
+	return var.isString ? "\"" + var.varStr + "\"" : var.varStr;
+}
+
+//--------------------------------------------------------------
 std::pair<std::pair<std::string, std::string>, std::pair<int, double>> Session::getArithmeticResult(std::string strOperand1, std::string strOperand2, int operationType)
 {
 	// operationType is 0 for multiplication, 1 for division, 2 for addition, and 3 for subtraction

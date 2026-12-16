@@ -117,7 +117,8 @@ cursor after the code it runs, call it with move:
 \editor.run move
 
 It runs after the text of \editor.type before it, so a text
-typed and then run is run as it is typed. Code that
+typed and then run is run as it is typed (see \help \var,
+to assemble a text in a string). Code that
 \editor.run runs can't call \editor.run, as it would run
 again and again.
 
