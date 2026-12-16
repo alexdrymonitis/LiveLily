@@ -436,6 +436,12 @@ class Session
 		// \import file [file ...] runs LiveLily files, and \from file \import function [function ...] defines only functions of a file
 		CmdOutput cmdImport(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdFrom(CmdInput& cmdInput, int lineNum, int numLines);
+		// \eval "code" runs a string as code, and inside a line gives the value of one line of code
+		CmdOutput cmdEval(CmdInput& cmdInput, int lineNum, int numLines);
+		// a text with \n as new lines and \t as tabs, unless they start a command or a name (e.g. \time), for \editor.type and \eval
+		std::string expandEscapes(const std::string& text);
+		// how deep the lines that run are in code that is not in a pane (of \eval, or an imported file), which no line of a pane shows
+		int codeOutsideEditor{};
 		// the file a name of \import is (the name, with .lyv added, in the folder of the file of the pane, the user's paths, or the search paths)
 		std::filesystem::path findImportFile(const std::string& name);
 		// runs the lines of a file, or only the definitions of the functions named, and gives its first error (or warning) at the line of \import

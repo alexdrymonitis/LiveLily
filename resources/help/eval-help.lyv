@@ -1,0 +1,30 @@
+\eval runs a string as LiveLily code, as if it were
+written in the pane and run, but without typing it in the
+pane (see \help \editor, for \editor.type):
+
+\eval "\print hello"
+
+The code can be assembled in a variable (see \help \var),
+where \n is a new line and \t a tab, as \editor.type has
+them, so a bar can be defined from the values of a
+function, e.g. of an OSC message:
+
+\var s "\bar 5 {\n\t\one c'4 d' e' f'\n}"
+\eval \s
+
+A \n or a \t that starts a command or a name (e.g. \time,
+or an instrument called trumpet) stays as it is, so the
+code of a command that starts with \n or \t (e.g. \notedur)
+must follow a new line or a space.
+
+The lines of the code run at the line of \eval, which
+shows their notes, and their first error, and they are not
+lines of the pane, so the notes of a bar they define are
+not highlighted in the pane as it plays.
+
+Inside a line, \eval takes one line of code, and gives its
+value:
+
+\print \eval "\add 1 2"
+
+prints 3.

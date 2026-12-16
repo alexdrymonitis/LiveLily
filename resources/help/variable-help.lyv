@@ -33,12 +33,14 @@ them, so a command that takes a string gets one (e.g.
 \inst1.sndfont \s). \add joins a string with what is added
 to it, so a string can be assembled piece by piece, from an
 empty one, and then, e.g., typed and run in the pane (see
-\help \editor):
+\help \editor), or run without typing it, with \eval (see
+\help \eval):
 
 \var s ""
 \s.add "\bar 5 {\n\t\one c'4 d' e' f'\n}"
 \editor.type \s
 \editor.run
+\eval \s
 
 Inside a string, an argument of a function, or the $n of a
 \repeat, is written in curly brackets, as in an f-string of

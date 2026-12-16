@@ -737,6 +737,8 @@ int Session::editorLine(int lineNum)
 	// the line of the editor that runs a line, which for the lines of a function body is the line that calls the function
 	// and none for a bound function, which is called by the sequencer or a message, not by a line
 	if (!currentBoundFunction.empty()) return -1;
+	// nor for code that is not in the pane, of \eval and of an imported file
+	if (codeOutsideEditor > 0) return -1;
 	return bodyFrames.empty() ? lineNum : bodyFrames.front().callLine;
 }
 
@@ -1864,6 +1866,8 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\global", {&Session::cmdGlobal, {ArgsMode::raw}}},
 		// \import and \from take the names of files and of functions as they are written (see cmdImport())
 		{"\\import", {&Session::cmdImport, {ArgsMode::raw}}},
+		// \eval runs the code of a string (see cmdEval())
+		{"\\eval", {&Session::cmdEval, {ArgsMode::values}}},
 		{"\\from", {&Session::cmdFrom, {ArgsMode::raw}}},
 		{"\\paths", {&Session::cmdPaths, {ArgsMode::values}, true}},
 		// the arithmetic, of everything written after it in a line (see CommandSpec::takesRest)
@@ -3551,22 +3555,7 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		// \n is a new line and \t a horizontal tab (e.g. in a string received with OSC), unless they start a word that is a command
 		// or a name of the session (e.g. \time, \then, \notedur, or an instrument called trumpet), which is typed as it is
 		// and any other backslash stays (e.g. \bar, typed as LiveLily code)
-		std::string typed;
-		for (size_t i = 0; i < text.size(); i++) {
-			if (text[i] == '\\' && i + 1 < text.size() && (text[i+1] == 'n' || text[i+1] == 't')) {
-				// the word from the backslash, as a name is written (a method after a dot is not part of it)
-				size_t end = i + 1;
-				while (end < text.size() && (isalnum((unsigned char)text[end]) || text[end] == '-' || text[end] == '_')) end++;
-				std::string word = text.substr(i, end - i);
-				if (commandHandler(word) == nullptr && nameKind(word) == NameKind::none) {
-					typed += (text[i+1] == 'n' ? '\n' : '\t');
-					i++;
-					continue;
-				}
-			}
-			typed += text[i];
-		}
-		text = typed;
+		text = expandEscapes(text);
 		if (text.empty()) return genError("\\editor.type has no text to type");
 		if (!asName.empty()) {
 			// the command, its first argument, and the opening curly bracket, from the start of the text (after white space)
@@ -9162,6 +9151,11 @@ CmdOutput Session::importFile(const std::filesystem::path& file, const std::vect
 		ImportGuard(std::vector<ImportState>& s, size_t level) : states(s) { states.push_back(ImportState{level}); }
 		~ImportGuard() { states.pop_back(); }
 	} importGuard(importStates, bodyFrames.size());
+	codeOutsideEditor++;
+	struct OutsideGuard {
+		int& depth;
+		~OutsideGuard() { depth--; }
+	} outsideGuard{codeOutsideEditor};
 	// in chunks, as the editor runs a file (definitions like bars and functions, and single lines), up to the first error
 	std::vector<std::string> texts;
 	for (const auto& line : lines) texts.push_back(line.second);
@@ -9230,4 +9224,68 @@ CmdOutput Session::cmdFrom(CmdInput& cmdInput, int lineNum, int numLines)
 	std::filesystem::path file = findImportFile(name);
 	if (file.empty()) return genError("couldn't find " + name + ".lyv in the folder of this file or in the search paths (see \\paths)");
 	return importFile(file, functions, numLines);
+}
+
+//--------------------------------------------------------------
+std::string Session::expandEscapes(const std::string& text)
+{
+	// \n is a new line and \t a horizontal tab (e.g. in a string received with OSC), unless they start a word that is a command
+	// or a name of the session (e.g. \time, \then, \notedur, or an instrument called trumpet), which stays as it is
+	// and any other backslash stays (e.g. \bar, of LiveLily code)
+	std::string expanded;
+	for (size_t i = 0; i < text.size(); i++) {
+		if (text[i] == '\\' && i + 1 < text.size() && (text[i+1] == 'n' || text[i+1] == 't')) {
+			// the word from the backslash, as a name is written (a method after a dot is not part of it)
+			size_t end = i + 1;
+			while (end < text.size() && (isalnum((unsigned char)text[end]) || text[end] == '-' || text[end] == '_')) end++;
+			std::string word = text.substr(i, end - i);
+			if (commandHandler(word) == nullptr && nameKind(word) == NameKind::none) {
+				expanded += (text[i+1] == 'n' ? '\n' : '\t');
+				i++;
+				continue;
+			}
+		}
+		expanded += text[i];
+	}
+	return expanded;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdEval(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \eval "code" runs a string as LiveLily code, as if it were written in the pane, without typing it (see \editor.type)
+	// e.g. \eval \code, of a bar assembled in a variable, where \n is a new line and \t a tab, as \editor.type has them
+	// its lines run at the line of \eval, which shows their notes and their first error, and they are not lines of the pane
+	// (e.g. a bar they define is not animated in the pane), and inside a line, \eval of one line gives its value, e.g. \eval "\add 1 2"
+	if (cmdInput.inputVec.size() < 2) return genError("\\eval takes code in a string, e.g. \\eval \"\\print 1\", or a variable that holds it");
+	std::vector<std::string> args = {cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end()};
+	std::string text = genStrFromVec(args);
+	if (isQuoted(text)) text = text.substr(1, text.size() - 2);
+	text = expandEscapes(text);
+	struct OutsideGuard {
+		int& depth;
+		OutsideGuard(int& d) : depth(d) { depth++; }
+		~OutsideGuard() { depth--; }
+	} outsideGuard(codeOutsideEditor);
+	if (!cmdInput.isMainCmd) {
+		if (text.find('\n') != std::string::npos) return genError("\\eval inside a line takes one line of code, whose value it gives");
+		std::vector<std::string> tokens = tokenizeLine(text);
+		if (tokens.empty()) return genError("\\eval has no code to evaluate");
+		CmdOutput evaluated = evalArgs(tokens, lineNum, numLines);
+		if (evaluated.errorCode == 3) return evaluated;
+		return genOutput(evaluated.outputVec);
+	}
+	// the lines, with spaces for the tabs, as the editor gives its lines (see Workspace::parseStrings()), all at the line of \eval
+	std::vector<std::pair<int, std::string>> lines;
+	std::string tab(std::max(frontend->tabSize(whichPane), 1), ' ');
+	for (const std::string& line : tokenizeString(text, "\n")) {
+		std::string withSpaces;
+		for (char c : line) {
+			if (c == '\t') withSpaces += tab;
+			else withSpaces += c;
+		}
+		lines.push_back(std::make_pair(lineNum, withSpaces));
+	}
+	if (lines.empty()) return genError("\\eval has no code to run");
+	return runLines(lines, numLines, "\\eval");
 }
