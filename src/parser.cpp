@@ -1869,11 +1869,13 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		// the arithmetic, of everything written after it in a line (see CommandSpec::takesRest)
 		{"\\add", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\subtract", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
+		{"\\sub", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\multiply", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\mult", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\divide", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\div", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\modulo", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
+		{"\\mod", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\shellunbind", {&Session::cmdShellunbind, {ArgsMode::raw}}},
 		{"\\openoutmidiport", {&Session::cmdOpenoutmidiport, {ArgsMode::values}}},
 		{"\\ctlchange", {&Session::cmdCtlchange, {ArgsMode::values}}},
@@ -5229,8 +5231,8 @@ CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 	if (startsWith(helpName, "\\")) helpName = helpName.substr(1);
 	// commands that share a help file: the alias of \variable and \global, \from with \import, and the arithmetic
 	static const std::map<std::string, std::string> sharedHelp = {
-		{"var", "variable"}, {"global", "variable"}, {"from", "import"}, {"add", "arithmetic"}, {"subtract", "arithmetic"}, {"multiply", "arithmetic"}, {"mult", "arithmetic"},
-		{"divide", "arithmetic"}, {"div", "arithmetic"}, {"modulo", "arithmetic"}
+		{"var", "variable"}, {"global", "variable"}, {"from", "import"}, {"add", "arithmetic"}, {"subtract", "arithmetic"}, {"sub", "arithmetic"}, {"multiply", "arithmetic"}, {"mult", "arithmetic"},
+		{"divide", "arithmetic"}, {"div", "arithmetic"}, {"modulo", "arithmetic"}, {"mod", "arithmetic"}
 	};
 	auto shared = sharedHelp.find(helpName);
 	if (shared != sharedHelp.end()) helpName = shared->second;
@@ -5358,12 +5360,12 @@ CmdOutput Session::cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines)
 	// a value is a number, or a string in double quotes, which only \add takes, joining it with what is added to it (e.g. \add "a" 1 is a1)
 	const std::string& command = cmdInput.inputVec[0];
 	static const std::map<std::string, int> operations = {
-		{"\\multiply", 0}, {"\\mult", 0}, {"\\divide", 1}, {"\\div", 1}, {"\\add", 2}, {"\\subtract", 3}, {"\\modulo", 4}
+		{"\\multiply", 0}, {"\\mult", 0}, {"\\divide", 1}, {"\\div", 1}, {"\\add", 2}, {"\\subtract", 3}, {"\\sub", 3}, {"\\modulo", 4}, {"\\mod", 4}
 	};
 	int operation = operations.at(command);
 	size_t numValues = cmdInput.inputVec.size() - 1;
 	if (numValues < 2 || (operation == 4 && numValues != 2)) {
-		return genError(command + (operation == 4 ? " takes two values, e.g. \\modulo 7 3" : " takes two or more values, e.g. " + command + " 2 3"));
+		return genError(command + (operation == 4 ? " takes two values, e.g. " + command + " 7 3" : " takes two or more values, e.g. " + command + " 2 3"));
 	}
 	std::string result;
 	bool resultIsString = false;
@@ -8909,6 +8911,32 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 					return std::make_pair(varExists, genError("a variable is given a new value with \\var, e.g. \\var " + plain + " 5, or \\var " + plain +
 							" \\add \\" + plain + " 1"));
 				}
+			}
+			// \x.add, \x.sub, \x.mul, \x.div, and \x.mod give the variable the result of its value and the values after the method
+			// as \var x \add \x 1 does (see cmdArithmetic()), e.g. \x.add 1 increments it, and \s.add " bar" joins a string to it
+			static const std::map<std::string, std::string> operations = {
+				{"add", "\\add"}, {"sub", "\\subtract"}, {"mul", "\\multiply"}, {"div", "\\divide"}, {"mod", "\\modulo"}
+			};
+			auto operation = (hasDot && commands.size() > 1 ? operations.find(commands[1]) : operations.end());
+			if (operation != operations.end() && !(*varPtr).varType) {
+				const std::string usage = originalCommands[0] + " takes " + (commands[1] == "mod" ? "a value" : "values") + ", e.g. " +
+					originalCommands[0] + (commands[1] == "add" ? " 1, or " + originalCommands[0] + " \" bar\" for a string" : " 2");
+				if (!isMainCmd) return std::make_pair(varExists, genError(originalCommands[0] + " must be at the start of a line"));
+				if (commands.size() < 3) return std::make_pair(varExists, genError(usage));
+				CmdOutput evaluated = evalArgs({commands.begin() + 2, commands.end()}, lineNum, numLines);
+				if (evaluated.errorCode == 3) return std::make_pair(varExists, evaluated);
+				if (commands[1] == "mod" && evaluated.outputVec.size() != 1) return std::make_pair(varExists, genError(usage));
+				CmdInput arithmetic = {{operation->second, quotedValue(*varPtr)}, std::vector<std::string>(), false, false};
+				arithmetic.inputVec.insert(arithmetic.inputVec.end(), evaluated.outputVec.begin(), evaluated.outputVec.end());
+				CmdOutput result = cmdArithmetic(arithmetic, lineNum, numLines);
+				if (result.errorCode == 3) {
+					result.errorStr = originalCommands[0] + result.errorStr.substr(result.errorStr.find(':'));
+					return std::make_pair(varExists, result);
+				}
+				const std::string& value = result.outputVec[0];
+				(*varPtr).isString = isQuoted(value);
+				(*varPtr).varStr = ((*varPtr).isString ? value.substr(1, value.size() - 2) : value);
+				return std::make_pair(varExists, CmdOutput());
 			}
 			{
 				if (commands.size() == 2) {

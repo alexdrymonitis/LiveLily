@@ -8,18 +8,25 @@ the variable is then called with a backslash:
 
 The value is a number, a string in double quotes, the
 name of something defined (e.g. a bar), or what a command
-gives, e.g. \random, or the arithmetic of \add, \subtract,
-\multiply, \divide, and \modulo (see \help \add):
+gives, e.g. \random, or the arithmetic of \add, \subtract
+(\sub), \multiply (\mult), \divide (\div), and \modulo
+(\mod, see \help \add):
 
 \var r \random {1 4}
 \var x \add \x 1
 
-Without a value, the variable is 0. The same line gives a
-variable that exists a new value, as the second line above
-does. A word that is not in double quotes, not a number,
-and not the name of something defined is an error, as it
-is not defined (a string is written in quotes), and so are
-=, +=, -=, *= and /= after a variable.
+The same line gives a variable that exists a new value,
+as the second line above does, which its methods \x.add,
+\x.sub, \x.mul, \x.div, and \x.mod do too, with its value
+and the values after them, so \x.add 1 is the same as the
+second line above, and \s.add " bar" joins a string to \s
+(see \help \add).
+
+Without a value, the variable is 0. A word that is not in
+double quotes, not a number, and not the name of something
+defined is an error, as it is not defined (a string is
+written in quotes), and so are =, +=, -=, *= and /= after
+a variable.
 
 A string is stored without its quotes, and given back in
 them, so a command that takes a string gets one (e.g.
@@ -29,7 +36,7 @@ empty one, and then, e.g., typed and run in the pane (see
 \help \editor):
 
 \var s ""
-\var s \add \s "\bar 5 {\n\t\one c'4 d' e' f'\n}"
+\s.add "\bar 5 {\n\t\one c'4 d' e' f'\n}"
 \editor.type \s
 \editor.run
 
@@ -47,12 +54,12 @@ variable of the same name outside it is not changed. A
 function that should keep a variable between its calls, or
 change one outside it, declares it with \global, before it
 uses it. \global creates the variable, if it doesn't exist
-(0, or the value after its name), and then \var gives it a
-new value:
+(0, or the value after its name), and then \var, or a
+method of it, gives it a new value:
 
 \function count {
 	\global counter
-	\var counter \add \counter 1
+	\counter.add 1
 	\print \counter
 }
 

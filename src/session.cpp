@@ -285,6 +285,7 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 					 "update", "volume", "view"}},
 		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "run", "type"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},
+		{"\\paths", {"add", "clear", "init", "remove"}},
 		{"\\python", {"send"}},
 		{"\\clicktrack", {"pan", "tune", "volume"}},
 		{"\\sndfont", {"gain"}},
@@ -304,7 +305,7 @@ const std::map<Session::NameKind, std::vector<std::string>>& Session::nameMethod
 		{NameKind::loop, {"check", "export", "goto", "locate"}},
 		{NameKind::oscClient, {"send", "setup"}},
 		{NameKind::oscServer, {"map", "setup"}},
-		{NameKind::variable, {"val"}}
+		{NameKind::variable, {"add", "div", "mod", "mul", "sub", "val"}}
 	};
 	return names;
 }

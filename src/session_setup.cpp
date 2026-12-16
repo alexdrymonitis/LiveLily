@@ -241,6 +241,11 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['u']["unbind"] = Colors::violet;
 	commandsMap[livelily]['u']["update"] = Colors::violet;
 	commandsMap[livelily]['v']["val"] = Colors::violet;
+	// the arithmetic methods of variables (e.g. \x.mul 2), with add, which is a method of \insts too
+	commandsMap[livelily]['d']["div"] = Colors::violet;
+	commandsMap[livelily]['m']["mod"] = Colors::violet;
+	commandsMap[livelily]['m']["mul"] = Colors::violet;
+	commandsMap[livelily]['s']["sub"] = Colors::violet;
 	commandsMap[livelily]['v']["valndx"] = Colors::violet;
 	commandsMap[livelily]['v']["valthresh"] = Colors::violet;
 	commandsMap[livelily]['v']["view"] = Colors::violet;

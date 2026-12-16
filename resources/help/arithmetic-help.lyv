@@ -1,14 +1,14 @@
-\add, \subtract, \multiply (or \mult), and \divide (or
-\div) give the sum, the difference, the product, and the
-quotient of two or more values, from left to right, and
-\modulo gives the remainder of the first value divided by
-the second:
+\add, \subtract (or \sub), \multiply (or \mult), and
+\divide (or \div) give the sum, the difference, the
+product, and the quotient of two or more values, from left
+to right, and \modulo (or \mod) gives the remainder of the
+first value divided by the second:
 
 \print \add 2 3 4
-\print \subtract 10 2 3
+\print \sub 10 2 3
 \print \mult 2 3 4
 \print \div 7 2
-\print \modulo 7 3
+\print \mod 7 3
 
 which print 9, 5, 24, 3.5, and 1. They take everything
 written after them in a line, so they can give a value to
@@ -27,3 +27,21 @@ quotes, which \add joins with what is added to it, so
 \add "a" 1 gives "a1". A string can't be subtracted,
 multiplied, or divided, and a division (or \modulo) by zero
 is an error.
+
+A variable does the same with its methods, \x.add,
+\x.sub, \x.mul, \x.div, and \x.mod, which give it the
+result of its value and the values after the method, at
+the start of a line:
+
+\var x 1
+\x.add 1
+\x.mul 3 2
+\x.mod 5
+
+which leave 2, then 12, and then 2 in \x, as \var x \add \x 1,
+and so on, would. \x.mod takes one value, and the others
+take one or more. \x.add joins a string to a variable that
+holds one:
+
+\var s "foo"
+\s.add " bar"
