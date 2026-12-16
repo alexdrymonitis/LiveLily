@@ -5,32 +5,73 @@ times it runs them, and the lines in curly brackets:
 
 The number is evaluated as any argument, so it can be a
 variable, a command, or $#, the number of the arguments of
-the function \repeat is in. The lines can be written in
-many lines, as the body of a function, and can include
-other definitions, an \if, or another \repeat:
+the function \repeat is in. A command with curly brackets
+can't be the number, as the first curly bracket starts the
+lines of \repeat, so \repeat \divide {$# 2} { ... } is an
+error, and its result is put in a variable first:
+
+\var pairs \divide $# 2
+\repeat \pairs { \print $n }
+
+The lines can be written in many lines, as the body of a
+function, and can include other definitions, an \if, or
+another \repeat:
 
 \repeat 2 {
     \print outer $n
     \repeat 2 { \print inner $n }
 }
 
-$n in the lines is replaced before every round. Outside a
-function it is the number of the round, from 1, so the
-first example prints round 1, round 2, and round 3. Inside
-a function it is the argument at that index, as $1, $2,
-etc. are, so
+$n in the lines is the number of the round, from 1, so the
+first example prints round 1, round 2, and round 3. A
+\repeat inside another one has its own $n, and $n outside
+the lines of a \repeat is an error. Inside a string, $n is
+written in curly brackets, as in an f-string of Python,
+e.g. "round {$n}", and a $n in a string without them stays
+as it is.
 
-\function each { \repeat $# { \print $n } }
+With as and the name of a variable, before the curly
+brackets, the variable gets the number of the round too,
+so a \repeat inside another one can use the round of the
+one around it:
 
-prints every argument of \each. A number can be added to,
-subtracted from, multiplied with, or divided by n, e.g.
-$n+1 is the next argument (or the next round), and $n*2-1
-every other one, from the first; an argument that isn't
-there is 0. A \repeat inside another one has its own $n.
-Inside a string, $n is written in curly brackets, as in an
-f-string of Python, also with its arithmetic, e.g.
-"note {$n*7-1}", and a $n in a string without them stays as
-it is.
+\repeat 2 as row {
+    \repeat 3 { \print \row $n }
+}
+
+The variable is a variable as those of \var, so inside a
+function it is local to it (see \help \var).
+
+Inside a function, $[x] is the argument at the index x, as
+$1, $2, etc. are, where x is any value: a number, a
+variable, or a command, so
+
+\function each { \repeat $# { \print $[$n] } }
+
+prints every argument of \each, and $[\add $n 1] is the
+argument after it. Arithmetic is done with commands (see
+\help \add), so $n*2 is an error, and $[\mult $n 2] is the
+argument at twice the round. The index is evaluated when
+its line runs, so it can be a variable of a line before it:
+
+\function notes {
+    \var pairs \divide $# 2
+    \repeat \pairs {
+        \var i \mult $n 2
+        \print $[\subtract \i 1] plays $[\i]
+    }
+}
+
+prints the pairs of arguments of \notes vln 60 vla 48. An
+argument that isn't there is 0. Inside a string, it is
+written in curly brackets, e.g. "{$[\i]}", and \arg x is
+the same as $[x].
+
+What a line of a function prints is shown at that line, and
+at the line that calls the function too, so \notes 60 64
+shows 60 plays 64 at the \print line of \notes and at the
+line of the call, but its lines run once, so anything else
+they do (e.g. sending an OSC message) is done once.
 
 Inside a function, $.traverse runs lines for every argument
 of the function, with $ replaced by the argument, as

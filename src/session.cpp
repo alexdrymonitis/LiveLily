@@ -1141,7 +1141,7 @@ CmdOutput Session::traverseList(int numLines)
 		for (const std::pair<int, std::string>& line : lines) {
 			std::string strToExecute = traverseLine(line.second, item);
 			// as in parseString(), the command at the start of the line gets the whole line, and evaluates its arguments when it runs
-			std::vector<std::string> tokens = tokenizeLine(strToExecute);
+			std::vector<std::string> tokens = tokenizeLine(rewriteArgIndexes(strToExecute));
 			if (tokens.empty()) continue;
 			CmdInput cmdInput = {tokens, std::vector<std::string>(), false, true};
 			cmdOutput = parseCommand(cmdInput, line.first, numLines);

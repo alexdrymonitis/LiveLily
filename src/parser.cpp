@@ -957,8 +957,8 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 		}
 		else {
 			// the command at the start of the line gets the whole line as it is written
-			// and evaluates its arguments when it runs (see CommandSpec and parseCommand())
-			std::vector<std::string> tokens = tokenizeLine(str);
+			// and evaluates its arguments when it runs (see CommandSpec and parseCommand()), with $[x] as \arg {x}
+			std::vector<std::string> tokens = tokenizeLine(rewriteArgIndexes(str));
 			if (tokens.empty()) {
 				releaseEditorTraceback(lineNum);
 				return std::make_pair(0, "");
@@ -1599,14 +1599,22 @@ Session::NameKind Session::nameKind(const std::string& name)
 CmdOutput Session::evalArgs(const std::vector<std::string>& args, int lineNum, int numLines)
 {
 	// the arguments are evaluated as the arguments of a command, after a placeholder for that command, which evaluateTokens() leaves as it is
-	bool hasCommand = std::any_of(args.begin(), args.end(), isCommandToken);
+	// ($n is replaced in the lines of \repeat, so it is an error anywhere else, and {$[x]} in a string is replaced by an argument)
+	std::string strayRound = strayRoundError(args);
+	if (!strayRound.empty()) return genError(strayRound);
+	std::vector<std::string> interpolated = args;
+	for (std::string& arg : interpolated) {
+		CmdOutput error = interpolateArgIndexes(arg, lineNum, numLines);
+		if (error.errorCode == 3) return error;
+	}
+	bool hasCommand = std::any_of(interpolated.begin(), interpolated.end(), isCommandToken);
 	CmdOutput result = CmdOutput();
 	if (!hasCommand) {
-		result.outputVec = args;
+		result.outputVec = interpolated;
 		return result;
 	}
 	std::vector<std::string> tokens = {"\\"};
-	tokens.insert(tokens.end(), args.begin(), args.end());
+	tokens.insert(tokens.end(), interpolated.begin(), interpolated.end());
 	result = evaluateTokens(tokens, lineNum, numLines);
 	if (result.errorCode == 3) return result;
 	if (!result.outputVec.empty()) result.outputVec.erase(result.outputVec.begin());
@@ -1894,6 +1902,8 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\modulo", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\mod", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		// the logic, and the bitwise operations, of everything written after them in a line, as the arithmetic (see cmdLogic())
+		// \arg x, the argument at an index, which $[x] is written as (see rewriteArgIndexes())
+		{"\\arg", {&Session::cmdArg, {ArgsMode::values}}},
 		{"\\and", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
 		{"\\or", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
 		{"\\xor", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
@@ -2965,16 +2975,6 @@ CmdOutput Session::cmdContinue(CmdInput& cmdInput, int lineNum, int numLines)
 }
 
 //--------------------------------------------------------------
-// the value of $n, and of $n with arithmetic after it (e.g. $n+1, $n*2-1), for a round of \repeat: inside a function, the argument
-// at that index (from 1, as $1), or 0 if there isn't one, and outside a function, the number itself
-static std::string roundValue(long long index)
-{
-	if (functionArgs.empty()) return std::to_string(index);
-	const std::vector<std::string>& args = functionArgs.back();
-	if (index < 1 || index > (long long)args.size()) return "0";
-	return args[(size_t)index - 1];
-}
-
 // a value inside a string, without its own quotes (e.g. an argument "foo bar" in "{$1} baz" gives "foo bar baz")
 static std::string unquoted(const std::string& value)
 {
@@ -2982,61 +2982,67 @@ static std::string unquoted(const std::string& value)
 	return value;
 }
 
-// the lines of \repeat for a round, with $n replaced (see roundValue()), except inside the lines of a \repeat in them, whose $n
-// is its own; inside a string, only {$n} is replaced (with the arithmetic in the curly brackets too, e.g. "{$n*7-1}"), by the value
-// without its quotes, as in an f-string of Python; the arithmetic is + - * / and % with whole numbers, with * / and % before + and -
-static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<std::pair<int, std::string>>& lines, long long round)
+// the lines of \repeat for a round, with $n replaced by the number of the round, except inside the lines of a \repeat in them,
+// whose $n is its own; inside a string, {$n} is replaced, as in an f-string of Python, and so is $n inside {$[...]}
+// (the argument at an index, see argAtIndex()); arithmetic written after $n (e.g. $n*7) is an error, as it is done with commands
+static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<std::pair<int, std::string>>& lines, long long round,
+		std::string& error)
 {
 	std::vector<std::pair<int, std::string>> result;
+	const std::string roundStr = std::to_string(round);
 	// the depth of the curly brackets of a \repeat in the lines, and whether one has been seen whose curly bracket hasn't come yet
 	int protectDepth = 0;
 	bool repeatPending = false;
-	// $n at i, and the arithmetic after it, as terms of + and -, each a product of * / and %, with i moved after it
-	auto nValue = [&](const std::string& str, size_t& i) -> std::string {
-		size_t j = i + 2;
-		long long total = 0, term = round;
-		char addOp = '+';
-		while (j + 1 < str.size() && std::string("+-*/%").find(str[j]) != std::string::npos && isdigit((unsigned char)str[j+1])) {
-			char op = str[j];
-			size_t k = j + 1;
-			while (k < str.size() && isdigit((unsigned char)str[k])) k++;
-			long long number = std::stoll(str.substr(j + 1, k - j - 1));
-			if (op == '*') term *= number;
-			else if (op == '/') term = (number != 0 ? term / number : 0);
-			else if (op == '%') term = (number != 0 ? term % number : 0);
-			else {
-				total = (addOp == '+' ? total + term : total - term);
-				addOp = op;
-				term = number;
-			}
-			j = k;
-		}
-		total = (addOp == '+' ? total + term : total - term);
-		i = j;
-		return roundValue(total);
-	};
 	auto isNAt = [](const std::string& str, size_t i) {
 		return str[i] == '$' && i + 1 < str.size() && str[i+1] == 'n' && (i + 2 == str.size() || !isalnum((unsigned char)str[i+2]));
+	};
+	// $n with arithmetic written after it, e.g. $n*7-1
+	auto arithmeticAt = [](const std::string& str, size_t i) {
+		return i + 3 < str.size() && std::string("+-*/%").find(str[i+2]) != std::string::npos && isdigit((unsigned char)str[i+3]);
 	};
 	for (const auto& line : lines) {
 		const std::string& str = line.second;
 		std::string out;
 		bool inString = false;
+		// the depth of the square brackets of {$[...]} in a string
+		int argDepth = 0;
 		size_t i = 0;
 		while (i < str.size()) {
 			char c = str[i];
 			if (c == '"') inString = !inString;
-			if (inString) {
-				// {$n} in a string (not in the lines of a \repeat inside this one), if its curly bracket closes right after it
-				if (c == '{' && protectDepth == 0 && i + 1 < str.size() && isNAt(str, i + 1)) {
-					size_t j = i + 1;
-					std::string value = nValue(str, j);
-					if (j < str.size() && str[j] == '}') {
-						out += unquoted(value);
-						i = j + 1;
+			if (inString && protectDepth == 0) {
+				if (str.compare(i, 3, "{$[") == 0) {
+					argDepth++;
+					out += "{$[";
+					i += 3;
+					continue;
+				}
+				if (argDepth > 0 && c == '[') argDepth++;
+				else if (argDepth > 0 && c == ']') argDepth--;
+				// {$n} in a string, or $n inside {$[...]}
+				bool braced = (c == '{' && i + 1 < str.size() && isNAt(str, i + 1));
+				if (braced || (argDepth > 0 && isNAt(str, i))) {
+					size_t n = (braced ? i + 1 : i);
+					if (arithmeticAt(str, n)) {
+						error = "arithmetic is done with commands, e.g. $[\\mult $n 7] in place of $n*7, see \\help \\repeat";
+						return result;
+					}
+					if (braced && n + 2 < str.size() && str[n+2] == '}') {
+						out += roundStr;
+						i = n + 3;
+						continue;
+					}
+					if (!braced) {
+						out += roundStr;
+						i = n + 2;
 						continue;
 					}
 				}
+				out += c;
+				i++;
+				continue;
+			}
+			if (inString) {
 				out += c;
 				i++;
 				continue;
@@ -3060,9 +3066,12 @@ static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<s
 				i++;
 				continue;
 			}
-			size_t j = i;
-			out += nValue(str, j);
-			i = j;
+			if (arithmeticAt(str, i)) {
+				error = "arithmetic is done with commands, e.g. $[\\mult $n 7] in place of $n*7, see \\help \\repeat";
+				return result;
+			}
+			out += roundStr;
+			i += 2;
 		}
 		result.push_back(std::make_pair(line.first, out));
 	}
@@ -3073,14 +3082,28 @@ static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<s
 CmdOutput Session::cmdRepeat(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	// \repeat 3 { lines } runs the lines that many times, in one line or in many (see collectingRepeat), and the number is evaluated
-	// as any argument (e.g. $#, the number of the arguments of the function it is in), and $n in the lines is the argument at the index
-	// of the round (from 1) inside a function, or the number of the round outside one (see linesOfRound())
+	// as any argument (e.g. $#, the number of the arguments of the function it is in), and $n in the lines is the number of the round
+	// (from 1, see linesOfRound()); \repeat 3 as i { lines } also gives the number of the round to the variable i (see runRepeat())
 	const std::string usage = "\\repeat takes how many times it runs its lines, and the lines in curly brackets, e.g. \\repeat 3 { \\print $n }";
 	if (!cmdInput.isMainCmd) return genError("\\repeat must be at the start of a line");
 	std::vector<std::string> tokens(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
 	size_t open = std::find(tokens.begin(), tokens.end(), "{") - tokens.begin();
 	if (open == 0 || open >= tokens.size()) return genError(usage);
-	CmdOutput evaluated = evalArgs({tokens.begin(), tokens.begin() + open}, lineNum, numLines);
+	// as and the name of a variable, before the curly brackets, which the number of the round is given to
+	std::string roundVariable;
+	size_t countEnd = open;
+	if (open >= 2 && tokens[open-2] == "as") {
+		roundVariable = tokens[open-1];
+		countEnd = open - 2;
+		if (countEnd == 0) return genError(usage);
+		if (startsWith(roundVariable, "\\")) {
+			return genError("the variable of the round is written without a backslash, e.g. \\repeat 3 as i { \\print \\i }");
+		}
+	}
+	else if (std::find(tokens.begin(), tokens.begin() + open, "as") != tokens.begin() + open) {
+		return genError("as takes the name of a variable, right before the curly brackets, e.g. \\repeat 3 as i { \\print \\i }");
+	}
+	CmdOutput evaluated = evalArgs({tokens.begin(), tokens.begin() + countEnd}, lineNum, numLines);
 	if (evaluated.errorCode == 3) return evaluated;
 	if (evaluated.outputVec.size() != 1 || !isNumber(evaluated.outputVec[0]) || stoi(evaluated.outputVec[0]) < 0) {
 		return genError("\\repeat runs its lines a whole number of times, from 0, not " + genStrFromVec(evaluated.outputVec));
@@ -3098,6 +3121,7 @@ CmdOutput Session::cmdRepeat(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	repeatLines.clear();
 	repeatCount = count;
+	repeatVariable = roundVariable;
 	if (close == 0) {
 		std::string bodyStr = genStrFromVec({tokens.begin() + open + 1, tokens.end()});
 		while (!bodyStr.empty() && isspace(bodyStr.front())) bodyStr.erase(0, 1);
@@ -3120,11 +3144,22 @@ CmdOutput Session::runRepeat(int numLines)
 	std::vector<std::pair<int, std::string>> lines;
 	lines.swap(repeatLines);
 	int count = repeatCount;
+	std::string roundVariable;
+	roundVariable.swap(repeatVariable);
 	if (lines.empty()) return CmdOutput();
 	LoopFrame loop;
 	CmdOutput output = CmdOutput();
 	for (int round = 1; round <= count; round++) {
-		output = runLines(linesOfRound(lines, round), numLines, "\\repeat");
+		// the variable of as gets the number of the round, as \var does (so inside a function, it is local to it)
+		if (!roundVariable.empty()) {
+			CmdInput varInput = {{"\\var", roundVariable, std::to_string(round)}, std::vector<std::string>(), false, true};
+			CmdOutput varOutput = cmdVariable(varInput, lines.front().first, numLines);
+			if (varOutput.errorCode == 3) return varOutput;
+		}
+		std::string roundError;
+		std::vector<std::pair<int, std::string>> roundLines = linesOfRound(lines, round, roundError);
+		if (!roundError.empty()) return genError(roundError);
+		output = runLines(roundLines, numLines, "\\repeat");
 		if (output.errorCode == 3) {
 			loopState.breakLevels = 0;
 			loopState.continueLoop = false;
@@ -5244,7 +5279,7 @@ CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 	static const std::map<std::string, std::string> sharedHelp = {
 		{"var", "variable"}, {"global", "variable"}, {"from", "import"}, {"add", "arithmetic"}, {"subtract", "arithmetic"}, {"sub", "arithmetic"}, {"multiply", "arithmetic"}, {"mult", "arithmetic"},
 		{"divide", "arithmetic"}, {"div", "arithmetic"}, {"modulo", "arithmetic"}, {"mod", "arithmetic"}, {"and", "logic"}, {"or", "logic"}, {"xor", "logic"},
-		{"bitand", "bitwise"}, {"bitor", "bitwise"}, {"bitxor", "bitwise"}, {"bitleft", "bitwise"}, {"bitright", "bitwise"}
+		{"bitand", "bitwise"}, {"bitor", "bitwise"}, {"bitxor", "bitwise"}, {"bitleft", "bitwise"}, {"bitright", "bitwise"}, {"arg", "repeat"}
 	};
 	auto shared = sharedHelp.find(helpName);
 	if (shared != sharedHelp.end()) helpName = shared->second;
@@ -8396,9 +8431,21 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 			std::string lineWithArgs;
 			size_t pos = 0;
 			bool inString = false;
+			// the depth of the square brackets of {$[...]} in a string, inside which $1 and $# are replaced as outside strings
+			int argDepth = 0;
 			while (pos < line.size()) {
 				if (line[pos] == '"') inString = !inString;
-				if (inString) {
+				if (inString && line.compare(pos, 3, "{$[") == 0) {
+					argDepth = 1;
+					lineWithArgs += "{$[";
+					pos += 3;
+					continue;
+				}
+				if (inString && argDepth > 0) {
+					if (line[pos] == '[') argDepth++;
+					else if (line[pos] == ']') argDepth--;
+				}
+				if (inString && !(argDepth > 0 && line[pos] == '$')) {
 					if (line[pos] == '{' && pos + 2 < line.size() && line[pos+1] == '$') {
 						size_t close = line.find('}', pos);
 						std::string inner = (close == std::string::npos ? "" : line.substr(pos + 2, close - pos - 2));
@@ -9436,4 +9483,111 @@ CmdOutput Session::cmdLogic(CmdInput& cmdInput, int lineNum, int numLines)
 		else result ^= numbers[i];
 	}
 	return genOutput(std::to_string(result));
+}
+
+//--------------------------------------------------------------
+std::string Session::rewriteArgIndexes(const std::string& str)
+{
+	// $[x], outside strings, as \arg {x}, and the $[...] inside x too (the square brackets are counted, so x can have its own)
+	if (str.find("$[") == std::string::npos) return str;
+	std::string out;
+	bool inString = false;
+	size_t i = 0;
+	while (i < str.size()) {
+		char c = str[i];
+		if (c == '"') inString = !inString;
+		if (!inString && str.compare(i, 2, "$[") == 0) {
+			int depth = 0;
+			size_t j = i + 1;
+			for (; j < str.size(); j++) {
+				if (str[j] == '[') depth++;
+				else if (str[j] == ']' && --depth == 0) break;
+			}
+			// without its closing square bracket, it stays as it is written, and \arg gives the error of what it is
+			if (j >= str.size()) {
+				out += str.substr(i);
+				break;
+			}
+			out += "\\arg { " + rewriteArgIndexes(str.substr(i + 2, j - i - 2)) + " }";
+			i = j + 1;
+			continue;
+		}
+		out += c;
+		i++;
+	}
+	return out;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::argAtIndex(const std::string& index)
+{
+	// as $1 gives the first argument: the arguments the function is called with, or those set with .setargs, and 0 past the last one
+	if (functionArgs.empty()) return genError("$[...] and \\arg give the arguments of a function, inside its lines");
+	if (!isNumber(index) || std::stoll(index) < 1) return genError("the index of an argument is a whole number from 1, not " + index);
+	const std::vector<std::string>& args = functionArgs.back();
+	long long ndx = std::stoll(index);
+	if (ndx > (long long)args.size()) return genOutput("0");
+	return genOutput(args[(size_t)ndx - 1]);
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdArg(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \arg x, or $[x]: the argument at the index x, a value, e.g. $[3], $[\i], or $[\add \i 1]
+	std::vector<std::string> args = {cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end()};
+	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
+	if (args.size() != 1) {
+		return genError("$[...] takes one value, the index of an argument, e.g. $[3], $[\\i], or $[\\add \\i 1], and arithmetic is done with commands");
+	}
+	return argAtIndex(args[0]);
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::interpolateArgIndexes(std::string& token, int lineNum, int numLines)
+{
+	// {$[x]} in a string, where x is evaluated as any argument, and the argument at its index replaces it, without its quotes
+	if (!isQuoted(token) || token.find("{$[") == std::string::npos) return CmdOutput();
+	std::string out;
+	size_t i = 0;
+	while (i < token.size()) {
+		if (token.compare(i, 3, "{$[") == 0) {
+			int depth = 0;
+			size_t j = i + 2;
+			for (; j < token.size(); j++) {
+				if (token[j] == '[') depth++;
+				else if (token[j] == ']' && --depth == 0) break;
+			}
+			if (j + 1 < token.size() && token[j+1] == '}') {
+				std::string expression = rewriteArgIndexes(token.substr(i + 3, j - i - 3));
+				CmdOutput index = evalArgs(tokenizeLine(expression), lineNum, numLines);
+				if (index.errorCode == 3) return index;
+				if (index.outputVec.size() != 1) {
+					return genError("{$[...]} takes one value, the index of an argument, e.g. {$[\\i]}, and arithmetic is done with commands");
+				}
+				CmdOutput value = argAtIndex(index.outputVec[0]);
+				if (value.errorCode == 3) return value;
+				out += unquoted(value.outputVec.empty() ? std::string() : value.outputVec[0]);
+				i = j + 2;
+				continue;
+			}
+		}
+		out += token[i];
+		i++;
+	}
+	token = out;
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+std::string Session::strayRoundError(const std::vector<std::string>& tokens)
+{
+	for (const std::string& token : tokens) {
+		if (token.size() >= 2 && token[0] == '$' && token[1] == 'n' && (token.size() == 2 || !isalnum((unsigned char)token[2]))) {
+			if (token.size() > 2 && std::string("+-*/%").find(token[2]) != std::string::npos) {
+				return "arithmetic is done with commands, e.g. $[\\mult $n 7] in place of $n*7, see \\help \\repeat";
+			}
+			return "$n is the number of the round of \\repeat, in its lines";
+		}
+	}
+	return "";
 }

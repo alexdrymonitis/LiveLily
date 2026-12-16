@@ -442,6 +442,16 @@ class Session
 		CmdOutput cmdEval(CmdInput& cmdInput, int lineNum, int numLines);
 		// \and, \or, \xor, and the bitwise \bitand, \bitor, \bitxor, \bitleft, and \bitright, of the values after them
 		CmdOutput cmdLogic(CmdInput& cmdInput, int lineNum, int numLines);
+		// \arg x gives the argument at the index x of the function that runs, as $[x] does (see rewriteArgIndexes())
+		CmdOutput cmdArg(CmdInput& cmdInput, int lineNum, int numLines);
+		// the argument at an index, which is a value (e.g. 3, or what \add \i 1 gives), or an error
+		CmdOutput argAtIndex(const std::string& index);
+		// $[x] in a line, outside strings, written as \arg {x}, which runs when its line runs, so x can be a variable of that line
+		static std::string rewriteArgIndexes(const std::string& str);
+		// {$[x]} in a string, replaced by the argument at the index x without its quotes, as in an f-string of Python
+		CmdOutput interpolateArgIndexes(std::string& token, int lineNum, int numLines);
+		// an error for $n left in a line outside the lines of \repeat, or an empty string
+		static std::string strayRoundError(const std::vector<std::string>& tokens);
 		// whether a value holds, as the condition of \if: unless it is 0 or empty
 		bool valueHolds(const std::string& value);
 		// \barname.add \inst notes: the bar defined again from its text, with the melodic line of an instrument it has no line of
@@ -624,6 +634,8 @@ class Session
 		bool collectingRepeat{};
 		int repeatDepth = 0;
 		int repeatCount = 0;
+		// the variable of \repeat 3 as i, which gets the number of the round, or empty
+		std::string repeatVariable;
 		std::vector<std::pair<int, std::string>> repeatLines;
 		CmdOutput runRepeat(int numLines);
 		// whether \break or \continue stop the lines of a loop, and taking them in the loop they are for (see parser.cpp)
