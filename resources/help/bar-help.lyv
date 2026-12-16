@@ -24,6 +24,29 @@ The time signature and the tempo of the previous bar are
 kept if the bar doesn't set its own. An instrument that is
 left out of a bar gets a whole bar rest.
 
+A note followed by an asterisk and a number is repeated
+that many times, and so are notes in square brackets
+followed by them:
+
+\bar name {
+    \inst1 c'4*4
+    \inst2 [c'8 e']*4
+}
+
+Square brackets without an asterisk and a number beam
+their notes together, as in LilyPond, with the opening
+bracket right after the first note, or before it:
+
+\bar name {
+    \inst1 c''8[ d'' e'' f''] g''[ a'' b'' c''']
+    \inst2 [c''8 d'' e''] f'' g''4 [a''16 b'' c''' d''']
+}
+
+The notes without beams of their own are beamed by the
+beats, as they are when a bar has none. A beam connects two
+or more notes of an eighth or shorter, and can't be inside
+another beam.
+
 An instrument can copy its line from another bar, or the
 line of another instrument of that bar:
 

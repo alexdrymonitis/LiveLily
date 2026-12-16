@@ -5849,6 +5849,8 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 			std::vector<int> beats = barBeats((numerator != sharedData.numerator.end() ? numerator->second : 4),
 					(denominator != sharedData.denominator.end() ? denominator->second : 4),
 					(beatAt != sharedData.beatAtValues.end() ? beatAt->second : std::vector<int>{1}));
+			// the x - notation has no beams of its own
+			tokens.erase(std::remove_if(tokens.begin(), tokens.end(), [](const std::string& t) { return t == "[" || t == "]"; }), tokens.end());
 			std::pair<std::vector<StepNote>, std::string> translation = translateSteps(tokens, seqResolution, beats);
 			if (!translation.second.empty()) return std::make_pair(3, translation.second);
 			std::vector<std::string> translated;
@@ -5866,7 +5868,11 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	// the ratio, the first and the last note of every tuplet, in the order they start
 	std::vector<std::pair<int, int>> tupletRatiosLocal;
 	std::vector<std::pair<int, int>> tupletRanges;
+	// the first and the last note of every beam written with square brackets (see detectRepetitions()), which the score draws
+	// in place of the beams it would draw by the beats, and which can't be nested
+	std::vector<std::pair<int, int>> beamRanges;
 	{
+		int openBeam = -1;
 		std::vector<size_t> openTuplets;
 		int currentOttava = 0;
 		for (size_t t = 0; t < tokens.size(); t++) {
@@ -5889,6 +5895,18 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 				t += 2;
 				continue;
 			}
+			if (token == "[") {
+				if (openBeam > -1) return std::make_pair(3, "a beam can't start inside another beam");
+				openBeam = (int)noteTokens.size();
+				continue;
+			}
+			if (token == "]") {
+				if (openBeam < 0) return std::make_pair(3, "a beam ends without starting");
+				if ((int)noteTokens.size() - openBeam < 2) return std::make_pair(3, "a beam connects two or more notes");
+				beamRanges.push_back(std::make_pair(openBeam, (int)noteTokens.size() - 1));
+				openBeam = -1;
+				continue;
+			}
 			if (token == "{") return std::make_pair(3, "curly bracket without a tuplet");
 			if (token == "}") {
 				if (openTuplets.empty()) return std::make_pair(3, "closing curly bracket without a tuplet");
@@ -5902,6 +5920,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 			noteOttavas.push_back(currentOttava);
 		}
 		if (!openTuplets.empty()) return std::make_pair(3, "tuplet without a closing curly bracket");
+		if (openBeam > -1) return std::make_pair(3, "a beam without its closing square bracket");
 		if (noteTokens.empty()) return std::make_pair(3, "no notes in the melodic line");
 	}
 	tokens = noteTokens;
@@ -7157,6 +7176,12 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	int64_t exactAccum = 0; // in units of 1/commonDen of the minimum duration
 	int64_t roundedAccum = 0;
 	// convert durations to number of beats with respect to minimum duration
+	// a beam connects notes of an eighth or shorter (the written durations, before they are turned to ticks below)
+	for (const std::pair<int, int>& beam : beamRanges) {
+		for (int n = beam.first; n <= beam.second; n++) {
+			if (dursData.at(n) < 8) return std::make_pair(3, "a beam connects notes of an eighth or shorter, not " + tokens.at(n));
+		}
+	}
 	for (i = 0; i < tokens.size(); i++) {
 		dursData.at(i) = MINDUR / dursData.at(i);
 		halfDur = dursData.at(i) / 2;
@@ -7293,6 +7318,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	sharedData.instruments.at(thisInstIndex).scoreDynamicsRampDir[barIndex] = std::move(dynamicsRampDirForScore);
 	sharedData.instruments.at(thisInstIndex).scoreTupletRatios[barIndex] = std::move(tupletRatios);
 	sharedData.instruments.at(thisInstIndex).scoreTupletStartStop[barIndex] = std::move(tupletStartStop);
+	sharedData.instruments.at(thisInstIndex).scoreBeams[barIndex] = std::move(beamRanges);
 	sharedData.instruments.at(thisInstIndex).scoreTexts[barIndex] = std::move(textsForScore);
 	sharedData.instruments.at(thisInstIndex).isWholeBarSlurred[barIndex] = false;
 	// in case we have no slurs, we must check if there is a slurred note that is not closed in the previous bar

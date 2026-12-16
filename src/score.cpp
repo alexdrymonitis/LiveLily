@@ -979,6 +979,26 @@ void Notes::setNotePositions(int bar)
 			prevFullBeatNdx = i + 1;
 		}
 	}
+	// the beams written with square brackets take the place of the beams by the beats that share notes with them
+	// and the notes of the beats they don't touch are beamed by the beats
+	auto manual = manualBeams.find(bar);
+	if (manual != manualBeams.end() && !manual->second.empty()) {
+		std::vector<std::pair<int, int>> beams;
+		for (const std::pair<int, int>& beam : manual->second) {
+			if (beam.first >= 0 && beam.second < (int)allNotes[bar].size() && beam.first < beam.second) beams.push_back(beam);
+		}
+		auto overlaps = [&beams](const std::vector<int>& group) {
+			for (int ndx : group) {
+				for (const std::pair<int, int>& beam : beams) {
+					if (ndx >= beam.first && ndx <= beam.second) return true;
+				}
+			}
+			return false;
+		};
+		beamsIndexesLocal.erase(std::remove_if(beamsIndexesLocal.begin(), beamsIndexesLocal.end(), overlaps), beamsIndexesLocal.end());
+		for (const std::pair<int, int>& beam : beams) beamsIndexesLocal.push_back({beam.first, beam.second});
+		std::sort(beamsIndexesLocal.begin(), beamsIndexesLocal.end(), [](const std::vector<int>& a, const std::vector<int>& b) { return a.front() < b.front(); });
+	}
 	// when done, keep only the first and last index of each std::vector in std::vector
 	for (i = 0; i < beamsIndexesLocal.size(); i++) {
 		if (beamsIndexesLocal[i].size() > 2) {
@@ -3105,6 +3125,12 @@ void Notes::drawAccidental(int ndx, float x, float y)
 void Notes::setClusters(int bar, const std::vector<bool>& isCluster)
 {
 	clusters[bar] = isCluster;
+}
+
+//--------------------------------------------------------------
+void Notes::setManualBeams(int bar, const std::vector<std::pair<int, int>>& beams)
+{
+	manualBeams[bar] = beams;
 }
 
 //--------------------------------------------------------------

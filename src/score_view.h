@@ -19,6 +19,7 @@ class ScoreView : public InstrumentDisplay
 		void setActiveNote(int ndx) override { notesObj.setActiveNote(ndx); }
 		bool isAnimated() const { return notesObj.isAnimated(); }
 		int activeNote() const { return notesObj.activeNote(); }
+		std::vector<std::vector<int>> beamGroups(int bar) const { return notesObj.beamGroups(bar); }
 		Color activeNotesColor() const { return notesObj.activeColor(); }
 		void setClef(int bar, int clefIdx) override { staff.setClef(bar, clefIdx); notesObj.setClef(bar, clefIdx); }
 		void deleteBar(int bar) override { notesObj.deleteBar(bar); }

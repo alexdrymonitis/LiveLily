@@ -3,6 +3,7 @@
 #include "workspace.h"
 #include "session.h"
 #include "session_dump.h"
+#include "score_view.h"
 #include "codetext.h"
 #include <map>
 #include "clock.h"
@@ -191,6 +192,22 @@ bool runFile(Workspace& workspace, Session& session, const std::string& file, st
 void writeState(Workspace& workspace, Session& session, std::ostream& out, float frameRate)
 {
 	dumpSession(out, session, frameRate, workspace.editors[session.whichPane].getSessionActivity());
+	// the groups of notes the score beams, as their first and last notes, in the bars that have beams written with square brackets
+	// (see Notes::setNotePositions()), only if there are any, so the dumps of other tests are as they were
+	std::ostringstream beams;
+	for (auto& inst : session.sharedData.instruments) {
+		std::shared_ptr<ScoreView> view = std::dynamic_pointer_cast<ScoreView>(inst.second.display);
+		if (!view) continue;
+		for (const auto& bar : inst.second.scoreBeams) {
+			if (bar.second.empty()) continue;
+			beams << "inst " << inst.first << " bar " << bar.first << ":";
+			for (const std::vector<int>& group : view->beamGroups(bar.first)) {
+				beams << " (" << group.front() << "," << group.back() << ")";
+			}
+			beams << "\n";
+		}
+	}
+	if (!beams.str().empty()) out << "=== score beams\n" << beams.str();
 	// the tokens of the editor every note highlights, by instrument and bar (see storeEditorNoteSpans()), e.g. c'4 or \1+c'4 for a copied bar
 	out << "=== editor highlights\n";
 	for (const auto& bar : workspace.editorNoteSpans) {

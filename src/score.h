@@ -203,6 +203,16 @@ class Notes
 		int drawRest(int bar, int restDur, float x, float yStartPnt, Color color, float yOffset);
 		// the notes that are clusters (see \cluster), which are drawn as LilyPond draws them (see drawClusters())
 		void setClusters(int bar, const std::vector<bool>& isCluster);
+		// the beams written with square brackets, as the first and the last note of each, which take the place of the beams by
+		// the beats that share notes with them (see setNotePositions())
+		void setManualBeams(int bar, const std::vector<std::pair<int, int>>& beams);
+		// the groups of notes the score beams in a bar, as their first and last notes, once the bar is laid out (for the tests)
+		std::vector<std::vector<int>> beamGroups(int bar) const
+		{
+			auto groups = beamsIndexes.find(bar);
+			return (groups != beamsIndexes.end() ? groups->second : std::vector<std::vector<int>>());
+		}
+		std::map<int, std::vector<std::pair<int, int>>> manualBeams;
 		bool isClusterNote(int bar, unsigned noteNdx);
 		void drawClusters(int bar, float xStartPnt, float yStartPnt, float yOffset, float xCoef, bool animation);
 		std::map<int, std::vector<bool>> clusters;

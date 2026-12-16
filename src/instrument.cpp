@@ -402,6 +402,7 @@ void Instrument::createEmptyMelody(int barIndex)
 	scoreTupletRatios[barIndex] = m1;
 	std::map<int, std::pair<unsigned, unsigned>> m2;
 	scoreTupletStartStop[barIndex] = m2;
+	scoreBeams[barIndex] = std::vector<std::pair<int, int>>();
 	scoreTexts[barIndex] = std::vector<std::string>(1, "");
 }
 
@@ -896,5 +897,5 @@ void Instrument::copyBar(int from, int to)
 	copy(scoreNaturalSignsNotWritten); copy(scoreOctaves); copy(scoreOttavas); copy(scoreGlissandi); copy(scoreHarmonics);
 	copy(scoreArticulations); copy(scoreDynamics); copy(scoreDynamicsIndexes); copy(scoreDynamicsRampStart);
 	copy(scoreDynamicsRampEnd); copy(scoreDynamicsRampDir); copy(isWholeBarSlurred); copy(scoreTupletRatios);
-	copy(scoreTupletStartStop); copy(scoreTexts); copy(barLines); copy(clefs); copy(meters);
+	copy(scoreTupletStartStop); copy(scoreBeams); copy(scoreTexts); copy(barLines); copy(clefs); copy(meters);
 }

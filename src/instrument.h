@@ -277,6 +277,9 @@ class Instrument
 		std::map<int, bool> isWholeBarSlurred;
 		std::map<int, std::map<int, std::pair<int, int>>> scoreTupletRatios;
 		std::map<int, std::map<int, std::pair<unsigned, unsigned>>> scoreTupletStartStop;
+		// the beams written with square brackets, as the first and the last note of each, which the score draws in place of
+		// the beams by the beats (see Notes::setManualBeams())
+		std::map<int, std::vector<std::pair<int, int>>> scoreBeams;
 		std::map<int, std::vector<std::string>> scoreTexts;
 
 		// variables for handling glissandi in the sequencer

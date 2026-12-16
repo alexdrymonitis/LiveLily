@@ -122,6 +122,13 @@ void dumpSession(std::ostream& out, Session& session, float targetFrameRate, boo
 			out << "\n";
 		}
 		dumpBarMap(out, "glissandi", inst.glissandi);
+		// the beams written with square brackets, as their first and last notes, only of the bars that have them
+		for (const auto& bar : inst.scoreBeams) {
+			if (bar.second.empty()) continue;
+			out << "    beams " << bar.first << ":";
+			for (const auto& beam : bar.second) out << " (" << beam.first << "," << beam.second << ")";
+			out << "\n";
+		}
 		dumpBarMap(out, "scoreNotes", inst.scoreNotes);
 		dumpBarMap(out, "scoreOctaves", inst.scoreOctaves);
 		dumpBarMap(out, "scoreAccidentals", inst.scoreAccidentals);

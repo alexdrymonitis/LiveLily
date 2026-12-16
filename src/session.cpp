@@ -1370,6 +1370,7 @@ void Session::deleteLastBar()
 			it->second.scoreDynamicsRampDir.erase(bar);
 			it->second.scoreTupletRatios.erase(bar);
 			it->second.scoreTupletStartStop.erase(bar);
+			it->second.scoreBeams.erase(bar);
 			it->second.scoreTexts.erase(bar);
 			it->second.passed = false;
 			it->second.deleteNotesBar(bar);
@@ -1881,6 +1882,12 @@ std::vector<std::string> Session::detectRepetitions(std::vector<std::string> tok
 			++pos;
 		}
 	};
+	// whether a '*' follows (after white space), so a group is repeated, and otherwise it is a beam
+	auto hasMultiplier = [&]() -> bool {
+		size_t p = pos;
+		while (p < expression.size() && std::isspace(static_cast<unsigned char>(expression[p]))) ++p;
+		return p < expression.size() && expression[p] == '*';
+	};
 	// parse an integer coefficient following '*'.
 	auto parseMultiplier = [&]() -> int {
 		skipWhitespace();
@@ -1912,7 +1919,14 @@ std::vector<std::string> Session::detectRepetitions(std::vector<std::string> tok
 				++pos;
 				continue;
 			}
+			// a beam whose opening bracket is attached to the note before it, as in LilyPond (e.g. c8[ d e f]), starts at that note
+			bool attached = (expression[pos] == '[' && pos > 0 && !std::isspace(static_cast<unsigned char>(expression[pos-1])) &&
+					expression[pos-1] != '[' && expression[pos-1] != ']');
 			std::vector<std::string> item = parseItem();
+			if (attached && !item.empty() && item.front() == "[" && !result.empty() && result.back() != "[" && result.back() != "]") {
+				result.insert(result.end() - 1, "[");
+				item.erase(item.begin());
+			}
 			result.insert(
 				result.end(),
 				item.begin(),
@@ -1933,6 +1947,13 @@ std::vector<std::string> Session::detectRepetitions(std::vector<std::string> tok
 			std::vector<std::string> contents = parseSequence(true);
 			// move pointer on closing square bracket
 			if (pos < expression.size() && expression[pos] == ']') ++pos;
+			// without a multiplier, the notes in the brackets are beamed together, as in LilyPond (see parseMelodicLine())
+			if (!hasMultiplier()) {
+				item.push_back("[");
+				item.insert(item.end(), contents.begin(), contents.end());
+				item.push_back("]");
+				return item;
+			}
 			// read the multiplier immediately following ']'.
 			int repetitions = parseMultiplier();
 			for (int i = 0; i < repetitions; ++i) {
