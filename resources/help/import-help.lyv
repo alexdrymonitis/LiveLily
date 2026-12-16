@@ -1,0 +1,38 @@
+\import runs a LiveLily file, as Python imports a module,
+so functions, lists, and anything else a file defines can
+be kept in a file of their own, out of the way of the code
+of a performance. It takes the name of the file, without
+.lyv, and more names import more files:
+
+\import decoder
+
+LiveLily looks for the file in the folder of the file of
+the pane, if the pane has one, then in the paths added with
+\paths, and then in the search paths of LiveLily (see
+\help \paths). A name can have folders too, in double
+quotes, e.g. \import "lib/decoder".
+
+A file is imported once, so running the line of \import
+again doesn't run the file again (and doesn't define its
+lists or OSC servers again, which is an error). The notes
+of the lines of the file are not shown, and an error in
+them stops the import, and is shown at the line of
+\import, with the name of the file and the line of the
+error in it.
+
+\from imports only some functions of a file, as from ...
+import of Python does. It takes the name of the file,
+\import, and the names of the functions, without a
+backslash:
+
+\from decoder \import decdyn
+\from decoder \import decdyn decarts
+
+Only the definitions of these functions run, not the rest
+of the file, so the lists or variables a function uses must
+be defined too, e.g. with \import. \from defines the
+functions every time it runs, so it defines them again
+after they are changed in their file.
+
+An error in the lines of an imported function is shown at
+the line that calls it, as its definition is not in a pane.

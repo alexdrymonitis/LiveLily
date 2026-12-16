@@ -431,6 +431,25 @@ class Session
 		variable* findVariable(const std::string& name);
 		// the variables a variable of a name is defined in: the local ones of the function that runs, unless it declares the name global
 		std::map<std::string, variable>& variableScopeFor(const std::string& name);
+		// \paths.init, \paths.add, \paths.remove, and \paths.clear, of the paths the user adds to the search paths, and \paths alone lists them all
+		CmdOutput cmdPaths(CmdInput& cmdInput, int lineNum, int numLines);
+		// \import file [file ...] runs LiveLily files, and \from file \import function [function ...] defines only functions of a file
+		CmdOutput cmdImport(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdFrom(CmdInput& cmdInput, int lineNum, int numLines);
+		// the file a name of \import is (the name, with .lyv added, in the folder of the file of the pane, the user's paths, or the search paths)
+		std::filesystem::path findImportFile(const std::string& name);
+		// runs the lines of a file, or only the definitions of the functions named, and gives its first error (or warning) at the line of \import
+		CmdOutput importFile(const std::filesystem::path& file, const std::vector<std::string>& functions, int numLines);
+		// the files being imported (an imported file can import too), whose messages are kept from the editor, as their line numbers are
+		// those of the file, and the level of the function bodies the import runs at (see setTracebackAt())
+		struct ImportState {
+			size_t bodyLevel;
+			std::pair<int, std::string> firstError{0, ""};
+			int errorLine{-1};
+		};
+		std::vector<ImportState> importStates;
+		// the files \import has run without errors, which it doesn't run again, as Python imports a module once
+		std::set<std::string> importedFiles;
 		// \add, \subtract, \multiply (\mult), \divide (\div), and \modulo, of the numbers (or the strings, which \add joins) after them
 		CmdOutput cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdShellunbind(CmdInput& cmdInput, int lineNum, int numLines);
@@ -523,6 +542,10 @@ class Session
 		std::string dataDirectory;
 		// where \help looks for help files (in their help folders), in order, which the front end sets (see paths.h)
 		std::vector<std::filesystem::path> searchPaths;
+		// the paths the user adds to the search paths (\paths), searched before them, by \help and by \import
+		std::vector<std::filesystem::path> userPaths;
+		// the search paths with the user's first
+		std::vector<std::filesystem::path> allSearchPaths() const;
 
 		// the languages of the code of the panes
 		enum languages {livelily, python};

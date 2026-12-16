@@ -1,0 +1,26 @@
+\paths adds folders to the search paths of LiveLily, where
+\import looks for files, and \help for help files (in a
+help folder in them). The paths are added as instruments
+are with \insts: \paths.init sets them, \paths.add adds
+to them, \paths.remove removes some of them, and
+\paths.clear removes all of them. A path is a string in
+double quotes, and more paths can be given at once:
+
+\paths.init "~/livelily/lib"
+\paths.add "~/livelily/decoders" "lib"
+\paths.remove "lib"
+\paths.clear
+
+A path that starts with ~ is in the home folder, and a
+relative path starts from the folder of the file of the
+pane (or the folder of LiveLily in Documents, if the pane
+has no file). A path must be a folder that exists, and
+\paths.init runs only when there are no paths added.
+
+The paths added are searched before the search paths of
+LiveLily: the folder of LiveLily in Documents, the folder
+of LiveLily for all the users of the computer, and the
+resources of LiveLily. \paths alone prints all of them, in
+the order they are searched:
+
+\paths

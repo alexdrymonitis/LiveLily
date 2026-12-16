@@ -692,6 +692,16 @@ static std::string lineNoteKey(int level, int lineNum)
 //--------------------------------------------------------------
 void Session::setTracebackAt(int level, int errorCode, const std::string& message, int lineNum)
 {
+	// the lines of an imported file are not lines of the editor, so their first error (or warning) is kept, for the line of \import
+	// (see importFile()), and their notes are dropped
+	if (!importStates.empty() && level < (int)importStates.back().bodyLevel) {
+		ImportState& state = importStates.back();
+		if (errorCode > state.firstError.first && errorCode >= 2) {
+			state.firstError = std::make_pair(errorCode, message);
+			state.errorLine = lineNum;
+		}
+		return;
+	}
 	// a note of a line that has printed before in this run of a line goes below the notes it has printed (e.g. two \print in a function)
 	// and any other message replaces them
 	std::string errorStr = message;
@@ -715,6 +725,7 @@ void Session::releaseEditorTraceback(int lineNum)
 {
 	if (restoringBar) return;
 	int level = (int)bodyFrames.size() - 1;
+	if (!importStates.empty() && level < (int)importStates.back().bodyLevel) return;
 	// the notes printed in this run of a line stay (see setEditorTraceback())
 	if (lineNotes.find(lineNoteKey(level, lineNum)) != lineNotes.end()) return;
 	frontend->clearLineMessage(whichPane, lineNum, tracebackFunction(level));
@@ -1851,6 +1862,10 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\var", {&Session::cmdVariable, {ArgsMode::raw}}},
 		// \global name [value]: inside a function, the global variable of that name (see cmdGlobal())
 		{"\\global", {&Session::cmdGlobal, {ArgsMode::raw}}},
+		// \import and \from take the names of files and of functions as they are written (see cmdImport())
+		{"\\import", {&Session::cmdImport, {ArgsMode::raw}}},
+		{"\\from", {&Session::cmdFrom, {ArgsMode::raw}}},
+		{"\\paths", {&Session::cmdPaths, {ArgsMode::values}, true}},
 		// the arithmetic, of everything written after it in a line (see CommandSpec::takesRest)
 		{"\\add", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\subtract", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
@@ -4382,7 +4397,9 @@ CmdOutput Session::cmdFunction(CmdInput& cmdInput, int lineNum, int numLines)
 		}
 		// store where the function is defined (also when redefining it), to show the errors of its lines there
 		// a function defined in the body of another function is found in the pane by its \function line (see Workspace::findFunctionDefinitionLine())
-		sharedData.functions[storingFunctionIndex].setDefinitionLocation(whichPane, bodyFrames.empty() ? editorLine(lineNum) : -1);
+		// (a function of an imported file is not in a pane, so the errors of its lines are given only at its call)
+		if (!importStates.empty()) sharedData.functions[storingFunctionIndex].setDefinitionLocation(-1, -1);
+		else sharedData.functions[storingFunctionIndex].setDefinitionLocation(whichPane, bodyFrames.empty() ? editorLine(lineNum) : -1);
 		// the lines of its body are counted from this line, in the line numbers this line has (those of a body, if it is defined in one)
 		storingFunctionLine = lineNum;
 	}
@@ -5210,15 +5227,15 @@ CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 	// the command can be given with or without its backslash
 	std::string helpName = cmdInput.inputVec[1];
 	if (startsWith(helpName, "\\")) helpName = helpName.substr(1);
-	// commands that share a help file: the alias of \variable and \global, and the arithmetic
+	// commands that share a help file: the alias of \variable and \global, \from with \import, and the arithmetic
 	static const std::map<std::string, std::string> sharedHelp = {
-		{"var", "variable"}, {"global", "variable"}, {"add", "arithmetic"}, {"subtract", "arithmetic"}, {"multiply", "arithmetic"}, {"mult", "arithmetic"},
+		{"var", "variable"}, {"global", "variable"}, {"from", "import"}, {"add", "arithmetic"}, {"subtract", "arithmetic"}, {"multiply", "arithmetic"}, {"mult", "arithmetic"},
 		{"divide", "arithmetic"}, {"div", "arithmetic"}, {"modulo", "arithmetic"}
 	};
 	auto shared = sharedHelp.find(helpName);
 	if (shared != sharedHelp.end()) helpName = shared->second;
 	// the help file is in the help folder of a search path: the user's, the one for all users, or the resources of LiveLily (see paths.h)
-	std::filesystem::path helpFile = Paths::find(searchPaths, std::filesystem::path("help") / (helpName + "-help.lyv"));
+	std::filesystem::path helpFile = Paths::find(allSearchPaths(), std::filesystem::path("help") / (helpName + "-help.lyv"));
 	if (helpFile.empty() || !frontend->openHelp(whichPane, helpFile.string(), newPane)) {
 		return genError("couldn't find help file for " + cmdInput.inputVec[1]);
 	}
@@ -8953,4 +8970,236 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 		}
 	}
 	return std::make_pair(varExists, cmdOutput);
+}
+
+//--------------------------------------------------------------
+std::vector<std::filesystem::path> Session::allSearchPaths() const
+{
+	std::vector<std::filesystem::path> paths = userPaths;
+	paths.insert(paths.end(), searchPaths.begin(), searchPaths.end());
+	return paths;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdPaths(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \paths.init "path" ..., \paths.add "path" ..., \paths.remove "path" ..., and \paths.clear, as \insts.init, add, remove, and clear
+	// of the paths the user adds to the search paths, which come before them (see allSearchPaths()), and \paths alone gives all of them
+	// a path is a string in double quotes, which starts with ~ for the home folder, and a relative one starts from the folder
+	// of the file of the pane (or the user's folder of LiveLily, if the pane has no file), and it must be a folder that exists
+	const std::string& command = cmdInput.inputVec[0];
+	if (command == "\\paths") {
+		if (cmdInput.inputVec.size() > 1) return genError("\\paths takes a method, e.g. \\paths.add \"~/lyv\", and alone it gives the search paths");
+		std::vector<std::string> quoted;
+		for (const std::filesystem::path& path : allSearchPaths()) quoted.push_back("\"" + path.string() + "\"");
+		// at the start of a line it is printed, and inside a line it gives them (e.g. \print \paths)
+		if (cmdInput.isMainCmd) return genNote(genStrFromVec(quoted));
+		return genOutput(quoted);
+	}
+	std::string method = command.substr(command.find('.') + 1);
+	if (method != "init" && method != "add" && method != "remove" && method != "clear") {
+		return genError(method + ": unknown method of \\paths, which has init, add, remove, and clear");
+	}
+	if (method == "clear") {
+		if (cmdInput.inputVec.size() > 1) return genError("\\paths.clear takes no arguments");
+		userPaths.clear();
+		return CmdOutput();
+	}
+	if (method == "init" && !userPaths.empty()) {
+		return genError("paths have already been initialized, can only add, remove, or clear now");
+	}
+	if (method == "add" && userPaths.empty()) {
+		return genError("there are no paths to add to, set them with \\paths.init");
+	}
+	if (cmdInput.inputVec.size() < 2) {
+		return genError("\\paths." + method + " takes paths in double quotes, e.g. \\paths." + method + " \"~/lyv\"");
+	}
+	std::vector<std::filesystem::path> paths;
+	// as they are written, for the errors
+	std::vector<std::string> writtenPaths;
+	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) {
+		const std::string& arg = cmdInput.inputVec[i];
+		if (!isQuoted(arg)) return genError("a path is a string in double quotes, e.g. \"~/lyv\"");
+		std::string pathStr = arg.substr(1, arg.size() - 2);
+		if (pathStr.empty()) return genError("the path is empty");
+		if (pathStr[0] == '~' && (pathStr.size() == 1 || pathStr[1] == '/' || pathStr[1] == '\\')) {
+#ifdef _WIN32
+			const char* home = std::getenv("USERPROFILE");
+#else
+			const char* home = std::getenv("HOME");
+#endif
+			if (home != nullptr) pathStr = std::string(home) + pathStr.substr(1);
+		}
+		const std::string written = arg;
+		std::filesystem::path path(pathStr);
+		if (path.is_relative()) {
+			std::string paneFile = frontend->paneFilePath(whichPane);
+			std::filesystem::path base = (!paneFile.empty() ? std::filesystem::path(paneFile).parent_path() : std::filesystem::path(dataDirectory));
+			path = base / path;
+		}
+		path = path.lexically_normal();
+		if (path.has_filename() == false && path.has_parent_path()) path = path.parent_path();
+		std::error_code error;
+		if (method != "remove" && !std::filesystem::is_directory(path, error)) {
+			return genError(written + " is not a folder");
+		}
+		paths.push_back(path);
+		writtenPaths.push_back(written);
+	}
+	for (size_t i = 0; i < paths.size(); i++) {
+		const std::filesystem::path& path = paths[i];
+		auto found = std::find(userPaths.begin(), userPaths.end(), path);
+		if (method == "remove") {
+			if (found == userPaths.end()) return genError(writtenPaths[i] + " is not in the paths");
+			userPaths.erase(found);
+		}
+		else if (found == userPaths.end()) userPaths.push_back(path);
+	}
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+std::filesystem::path Session::findImportFile(const std::string& name)
+{
+	// the name of the file, without .lyv (which is added), in the folder of the file of the pane, and then in the search paths
+	std::filesystem::path relative(endsWith(name, ".lyv") ? name : name + ".lyv");
+	std::error_code error;
+	if (relative.is_absolute()) return (std::filesystem::is_regular_file(relative, error) ? relative : std::filesystem::path());
+	std::vector<std::filesystem::path> folders;
+	std::string paneFile = frontend->paneFilePath(whichPane);
+	if (!paneFile.empty()) folders.push_back(std::filesystem::path(paneFile).parent_path());
+	std::vector<std::filesystem::path> paths = allSearchPaths();
+	folders.insert(folders.end(), paths.begin(), paths.end());
+	return Paths::find(folders, relative);
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::importFile(const std::filesystem::path& file, const std::vector<std::string>& functions, int numLines)
+{
+	std::ifstream stream(file);
+	if (!stream) return genError("couldn't read " + file.string());
+	std::vector<std::pair<int, std::string>> lines;
+	std::string text;
+	int lineNum = 0;
+	while (std::getline(stream, text)) {
+		if (!text.empty() && text.back() == '\r') text.pop_back();
+		// with spaces for the tabs, as the editor gives its lines (see Workspace::parseStrings())
+		std::string withSpaces;
+		for (char c : text) {
+			if (c == '\t') withSpaces += std::string(std::max(frontend->tabSize(whichPane), 1), ' ');
+			else withSpaces += c;
+		}
+		lines.push_back(std::make_pair(lineNum++, withSpaces));
+	}
+	// with names of functions, only the lines of their definitions run: a line that starts with \function and the name, at the top
+	// of the file, up to the line that closes its curly brackets (outside strings, and before a comment)
+	if (!functions.empty()) {
+		std::vector<std::pair<int, std::string>> definitions;
+		std::set<std::string> found;
+		int depth = 0;
+		bool inDefinition = false;
+		for (const auto& line : lines) {
+			std::string trimmed = line.second;
+			trimmed.erase(0, std::min(trimmed.find_first_not_of(" \t"), trimmed.size()));
+			if (!inDefinition && depth == 0 && startsWith(trimmed, "\\function")) {
+				std::vector<std::string> words = tokenizeString(trimmed, " ");
+				std::string name = (words.size() > 1 ? words[1] : "");
+				if (name.find('{') != std::string::npos) name = name.substr(0, name.find('{'));
+				if (std::find(functions.begin(), functions.end(), name) != functions.end()) {
+					inDefinition = true;
+					found.insert(name);
+				}
+			}
+			bool inString = false;
+			for (char c : line.second) {
+				if (c == '"') inString = !inString;
+				else if (!inString && c == '%') break;
+				else if (!inString && c == '{') depth++;
+				else if (!inString && c == '}') depth--;
+			}
+			if (inDefinition) definitions.push_back(line);
+			if (depth <= 0) {
+				depth = 0;
+				inDefinition = false;
+			}
+		}
+		for (const std::string& name : functions) {
+			if (found.find(name) == found.end()) return genError(file.filename().string() + " has no function " + name);
+		}
+		lines = definitions;
+	}
+	if (lines.empty()) return CmdOutput();
+	struct ImportGuard {
+		std::vector<ImportState>& states;
+		ImportGuard(std::vector<ImportState>& s, size_t level) : states(s) { states.push_back(ImportState{level}); }
+		~ImportGuard() { states.pop_back(); }
+	} importGuard(importStates, bodyFrames.size());
+	// in chunks, as the editor runs a file (definitions like bars and functions, and single lines), up to the first error
+	std::vector<std::string> texts;
+	for (const auto& line : lines) texts.push_back(line.second);
+	ImportState& state = importStates.back();
+	for (const BracketChunk& chunk : CodeText::findBracketChunksInLines(texts)) {
+		if (chunk.errorLine > -1) {
+			state.firstError = std::make_pair(3, chunk.errorStr);
+			state.errorLine = lines[chunk.errorLine].first;
+			break;
+		}
+		std::vector<std::pair<int, std::string>> chunkLines;
+		for (int i = chunk.top; i <= chunk.bottom; i++) chunkLines.push_back(lines[i]);
+		parseLines(chunkLines, (int)lines.size(), true);
+		if (state.firstError.first == 3) break;
+	}
+	if (state.firstError.first >= 2) {
+		CmdOutput output;
+		output.errorCode = state.firstError.first;
+		output.errorStr = file.filename().string() + ", line " + std::to_string(state.errorLine + 1) + ": " + state.firstError.second;
+		return output;
+	}
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdImport(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \import name [name ...]: runs the LiveLily files of the names, as Python's import does with a module
+	// e.g. \import decoder runs decoder.lyv (see findImportFile()), which defines its functions, lists, and variables
+	if (!cmdInput.isMainCmd) return genError("\\import must be at the start of a line, or after \\from and the name of a file");
+	if (cmdInput.inputVec.size() < 2) return genError("\\import takes the name of a LiveLily file, without .lyv, e.g. \\import decoder");
+	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) {
+		std::string name = cmdInput.inputVec[i];
+		if (isQuoted(name)) name = name.substr(1, name.size() - 2);
+		std::filesystem::path file = findImportFile(name);
+		if (file.empty()) return genError("couldn't find " + name + ".lyv in the folder of this file or in the search paths (see \\paths)");
+		// a file is run once, so running the lines that import it again doesn't define its lists or OSC servers again
+		// (\from defines its functions again, e.g. after they are changed in the file)
+		std::error_code error;
+		std::string key = std::filesystem::weakly_canonical(file, error).string();
+		if (importedFiles.find(key) != importedFiles.end()) continue;
+		CmdOutput output = importFile(file, {}, numLines);
+		if (output.errorCode == 3) return output;
+		importedFiles.insert(key);
+		if (output.errorCode == 2) return output;
+	}
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdFrom(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \from name \import function [function ...]: defines only these functions of the LiveLily file of the name
+	// as Python's from module import name does, and the rest of the file doesn't run (e.g. lists the functions use, see \import)
+	const std::string usage = "\\from takes the name of a LiveLily file, and \\import with the functions to define, e.g. \\from decoder \\import decbar";
+	if (!cmdInput.isMainCmd) return genError("\\from must be at the start of a line");
+	if (cmdInput.inputVec.size() < 4 || cmdInput.inputVec[2] != "\\import") return genError(usage);
+	std::string name = cmdInput.inputVec[1];
+	if (isQuoted(name)) name = name.substr(1, name.size() - 2);
+	std::vector<std::string> functions;
+	for (size_t i = 3; i < cmdInput.inputVec.size(); i++) {
+		std::string function = cmdInput.inputVec[i];
+		if (startsWith(function, "\\")) function = function.substr(1);
+		functions.push_back(function);
+	}
+	std::filesystem::path file = findImportFile(name);
+	if (file.empty()) return genError("couldn't find " + name + ".lyv in the folder of this file or in the search paths (see \\paths)");
+	return importFile(file, functions, numLines);
 }
