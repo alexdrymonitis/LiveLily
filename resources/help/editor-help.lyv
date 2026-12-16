@@ -106,6 +106,21 @@ text is typed once no modifier key (Ctrl, Shift, or Alt)
 is held, so the keys that execute the line (e.g.
 Ctrl+Return) are released first.
 
+To run the code at the cursor, as Ctrl+Return runs it,
+call:
+
+\editor.run
+
+and to run it as Shift+Return does, which also moves the
+cursor after the code it runs, call it with move:
+
+\editor.run move
+
+It runs after the text of \editor.type before it, so a text
+typed and then run is run as it is typed. Code that
+\editor.run runs can't call \editor.run, as it would run
+again and again.
+
 To get the mode of the pane, as one word, call:
 
 \print \editor.mode

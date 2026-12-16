@@ -566,6 +566,18 @@ void Workspace::setModeInPane(int pane, const std::string& mode)
 }
 
 //--------------------------------------------------------------
+std::string Workspace::runInPane(int pane, bool move)
+{
+	// code that \editor.run runs can't run \editor.run, as the code at the cursor (e.g. the line of \editor.run) would run again and again
+	if (runningFromQueue) return "\\editor.run can't run in the code it runs, which would run again and again";
+	std::lock_guard<std::mutex> lock(pendingTypingMutex);
+	PendingInput item{pane, "", ""};
+	item.run = (move ? 2 : 1);
+	pendingTyping.push_back(item);
+	return "";
+}
+
+//--------------------------------------------------------------
 void Workspace::updateTyping()
 {
 	std::vector<PendingInput> waiting;
@@ -586,6 +598,17 @@ void Workspace::updateTyping()
 		if (editors.find(item.pane) == editors.end()) continue;
 		if (!item.mode.empty()) {
 			setModeOfPane(item.pane, item.mode);
+			continue;
+		}
+		// the code at the cursor runs, as the keys run it: Ctrl (or Shift, which also moves the cursor after it) held with Return
+		if (item.run > 0) {
+			int modifier = (item.run == 2 ? Key::shift : Key::control);
+			runningFromQueue = true;
+			keyPressedInPane(modifier, item.pane);
+			keyPressedInPane(Key::enter, item.pane);
+			keyReleasedInPane(Key::enter, item.pane);
+			keyReleasedInPane(modifier, item.pane);
+			runningFromQueue = false;
 			continue;
 		}
 		// every character is a key pressed and released in the pane, in this frame, as if it were typed on the keyboard

@@ -3423,6 +3423,15 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		if (frontend->editorMode(whichPane) == "terminal") return genError("the mode of a terminal pane that takes the keys can't be set");
 		frontend->setEditorMode(whichPane, editorCommands[1]);
 	}
+	// the code at the cursor of the pane the command is executed in runs, as Ctrl+Return runs it, or as Shift+Return with move
+	// (which also moves the cursor after it), after the text of \editor.type before it (e.g. a bar typed and then run)
+	else if (editorCommands[0].compare("run") == 0) {
+		if (editorCommands.size() > 2 || (editorCommands.size() == 2 && editorCommands[1] != "move")) {
+			return genError("\\editor.run takes no arguments, or move, to move the cursor after the code it runs, as Shift+Return does");
+		}
+		std::string error = frontend->runInEditor(whichPane, editorCommands.size() == 2);
+		if (!error.empty()) return genError(error);
+	}
 	// text typed in the pane the command is executed in, at the cursor, at once (e.g. \editor.type "hello world!", without the quotes)
 	// once no modifier key is held in the pane, as the line is executed with Ctrl+Return or Shift+Return (see Workspace::typeInPane())
 	else if (editorCommands[0].compare("type") == 0) {

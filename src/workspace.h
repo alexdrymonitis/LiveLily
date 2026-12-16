@@ -146,6 +146,9 @@ class Workspace
 		// the mode to set a pane to (\editor.mode insert), in the same queue as the text to type, so they come in the order
 		// they are given: normal, insert, visual, visualline, or visualblock (see setModeOfPane())
 		void setModeInPane(int pane, const std::string& mode);
+		// runs the code at the cursor of a pane (\\editor.run), as Ctrl+Return does, or Shift+Return with move, once no modifier key is held
+		// in the order it comes with the text of \\editor.type (see updateTyping()), and returns an error, or an empty string
+		std::string runInPane(int pane, bool move);
 		void updateTyping();
 
 		// makes the panes shorter so that the shell area below them gets the number of lines it wants
@@ -298,11 +301,15 @@ class Workspace
 		std::mutex pendingTracebacksMutex;
 		// the text that waits to be typed, by the pane it is typed in, in the order it came (see typeInPane())
 		// a text to type, or a mode to set (see setModeInPane())
+		// text to type, a mode to set, or the code at the cursor to run (1, as Ctrl+Return, or 2, as Shift+Return, see runInPane())
 		struct PendingInput {
 			int pane;
 			std::string text;
 			std::string mode;
+			int run = 0;
 		};
+		// whether code run by \editor.run runs now, in which \editor.run would run again and again (see runInPane())
+		bool runningFromQueue = false;
 		std::vector<PendingInput> pendingTyping;
 		// sets the mode of a pane with the keys that set it: Esc to normal mode, and then i, v, V, or Ctrl+v
 		void setModeOfPane(int pane, const std::string& mode);

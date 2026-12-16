@@ -221,6 +221,9 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['t']["tune"] = Colors::violet;
 	commandsMap[livelily]['t']["type"] = Colors::violet;
 	commandsMap[livelily]['m']["mode"] = Colors::violet;
+	commandsMap[livelily]['r']["run"] = Colors::violet;
+	// the argument of \editor.run, which moves the cursor after the code it runs, as Shift+Return does
+	commandsMap[livelily]['m']["move"] = Colors::skyBlue;
 	// the modes \editor.mode sets a pane to (normal is there for \notedur)
 	commandsMap[livelily]['i']["insert"] = Colors::skyBlue;
 	commandsMap[livelily]['v']["visual"] = Colors::skyBlue;

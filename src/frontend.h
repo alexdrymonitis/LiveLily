@@ -46,6 +46,9 @@ class FrontendHost
 		virtual std::string paneFilePath(int pane) { (void)pane; return ""; }
 		// sets the mode of the editor of a pane (\editor.mode insert), once no modifier key is held (see Workspace::setModeInPane())
 		virtual void setEditorMode(int pane, const std::string& mode) { (void)pane; (void)mode; }
+		// runs the code at the cursor of the editor of a pane, as Ctrl+Return does, or as Shift+Return does with move (\editor.run)
+		// once no modifier key is held, after the text typed before it (see Workspace::runInPane()), and returns an error or ""
+		virtual std::string runInEditor(int pane, bool move) { (void)pane; (void)move; return "there are no panes to run code in"; }
 		// whether the code of a pane runs (\active and \inactive)
 		virtual void setPaneActive(int pane, bool active) = 0;
 		// sends the keys typed in a pane, or the lines executed in it, to a pane of LiveLily on another computer (\sendkeys, \sendlines)
