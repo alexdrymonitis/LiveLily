@@ -25,6 +25,8 @@ struct PendingTraceback
 	// name of the bound function that was running when this traceback was set, empty if none
 	// if not empty, the traceback goes to the line where this function is defined, if that line still defines it
 	std::string boundFunction;
+	// for an error, the word that caused it, as the parser hints it, which the editor highlights (see Editor::setErrorSpan())
+	std::string hint;
 };
 
 
@@ -290,6 +292,7 @@ class Workspace
 		void parseStrings(int index, int numLines);
 		// the message of a line, set or cleared from any thread, and applied on the main thread (by applyPendingTracebacks() from other threads)
 		void setLineMessage(int pane, int line, int errorCode, const std::string& text, const std::string& boundFunction);
+		void setLineError(int pane, int line, const std::string& text, const std::string& hint, const std::string& boundFunction);
 		void clearLineMessage(int pane, int line, const std::string& boundFunction);
 		void applyPendingTracebacks();
 		// returns the pane and line where a function is defined, searching its pane if the definition has moved

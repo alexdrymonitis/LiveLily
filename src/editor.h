@@ -52,6 +52,10 @@ struct line
 	int tracebackNumLines;
 	uint64_t tracebackTimeStamp;
 	size_t tracebackStrBreakPnt;
+	// the characters of an error that caused it, highlighted in the color of the selection, from a column (with spaces for tabs)
+	// or -1 for none, and as they are written, so they aren't highlighted once the line changes (see Editor::setErrorSpan())
+	int errorCol = -1;
+	std::string errorText;
 	// variable to dim the execution rectangle
 	bool isBeingExecuted;
 	int executionDegrade;
@@ -309,6 +313,13 @@ class Editor
 		// traceback functions
 		void setTraceback(int errorCode, std::string errorStr, int lineNum, size_t strBreakPnt=0);
 		void releaseTraceback(int lineNum);
+		// the characters of the line of an error that caused it, found from the words of its message and a hint (e.g. the command
+		// that gave it), which are highlighted in the color of the selection
+		void setErrorSpan(int lineNum, const std::string& message, const std::string& hint);
+		// the unmatched curly bracket of a line, the one left open (opening is true) or the one that closes nothing
+		void setBracketErrorSpan(int lineNum, bool opening);
+		// the column and the characters of the cause of an error in a line (with spaces for tabs), or -1 and empty if none is found
+		static std::pair<int, std::string> findErrorSpan(const std::string& text, const std::string& message, const std::string& hint);
 		std::string getTracebackStr(int lineNum);
 		int getTracebackColor(int lineNum);
 		uint64_t getTracebackTimeStamp(int lineNum);

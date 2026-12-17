@@ -26,7 +26,8 @@ static void writeChangedLines(Workspace& workspace, Editor& editor, std::ostream
 		if (line.second.tracebackStr == before[line.first]) continue;
 		if (!written) out << title << "\n";
 		written = true;
-		writeLineMessage(out, line.first, line.second.str, line.second.tracebackColor, line.second.tracebackStr);
+		writeLineMessage(out, line.first, line.second.str, line.second.tracebackColor, line.second.tracebackStr,
+				line.second.errorCol, line.second.errorText);
 	}
 }
 
@@ -130,7 +131,8 @@ bool runFile(Workspace& workspace, Session& session, const std::string& file, st
 			for (int lineNdx = chunk.top; lineNdx <= chunk.bottom; lineNdx++) {
 				auto it = editor.allLines.find(lineNdx);
 				if (it == editor.allLines.end() || it->second.tracebackStr.empty()) continue;
-				writeLineMessage(out, lineNdx, it->second.str, it->second.tracebackColor, it->second.tracebackStr);
+				writeLineMessage(out, lineNdx, it->second.str, it->second.tracebackColor, it->second.tracebackStr,
+						it->second.errorCol, it->second.errorText);
 			}
 		}
 	}

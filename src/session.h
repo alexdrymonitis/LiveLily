@@ -523,6 +523,8 @@ class Session
 		// the value of an ottava (-2 to 2), and whether it is valid
 		std::pair<bool, int> ottavaValue(const std::string& str);
 		std::pair<int, std::string> parseMelodicLine(std::vector<std::string> v, int lineNum, int numLines);
+		// the parsing of a melodic line, which parseMelodicLine() calls, and gives the token of its error as the hint of the error
+		std::pair<int, std::string> parseMelodicLineTokens(std::vector<std::string> tokens, int lineNum, int numLines);
 		std::pair<int, std::string> parseBarLoop(std::string str, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isInstrument(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isBarLoop(std::vector<std::string>& commands, bool isMainCmd, int lineNum, int numLines);

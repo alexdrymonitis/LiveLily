@@ -1115,6 +1115,28 @@ void Editor::drawText()
 			// but the selected text does need it
 			addSelection(count, posAndSize[0], lineText.substr(posAndSize[0] + allLines[i].startPos, posAndSize[1]), true);
 		}
+		// the characters that caused the error of the line, in the color of the selection, if the line still has them
+		const line& errorLine = allLines[i];
+		if (errorLine.tracebackColor == 2 && errorLine.errorCol > -1 && !errorLine.tracebackStr.empty() &&
+				errorLine.errorCol + errorLine.errorText.size() <= lineText.size() && lineText.compare(errorLine.errorCol, errorLine.errorText.size(), errorLine.errorText) == 0) {
+			if (wrapLines) {
+				int pos = errorLine.errorCol;
+				int end = pos + (int)errorLine.errorText.size();
+				while (pos < end) {
+					int row = firstRowOf(i) + pos / wrapWidth;
+					int col = pos % wrapWidth;
+					int numChars = std::min(end - pos, wrapWidth - col);
+					if (row >= 0 && row < maxNumLines) addSelection(row, col, lineText.substr(pos, numChars), false);
+					pos += numChars;
+				}
+			}
+			else {
+				// only what is on the screen of a line scrolled horizontally
+				int start = std::max(errorLine.errorCol, allLines[i].startPos);
+				int end = std::min(errorLine.errorCol + (int)errorLine.errorText.size(), allLines[i].startPos + maxCharactersPerString);
+				if (end > start) addSelection(count, start - allLines[i].startPos, lineText.substr(start, end - start), true);
+			}
+		}
 		count++;
 	}
 
@@ -4097,6 +4119,9 @@ void Editor::setTraceback(int errorCode, std::string errorStr, int lineNum, size
 	allLines[lineNum].tracebackTimeStamp = Clock::millis();
 	allLines[lineNum].tracebackNumLines = numLines;
 	allLines[lineNum].tracebackStrBreakPnt = strBreakPnt;
+	// the characters that caused an error are set after it (see setErrorSpan()), and any other message has none
+	allLines[lineNum].errorCol = -1;
+	allLines[lineNum].errorText.clear();
 	// a new message replaces the output of a shell command (e.g. :pwd) that might still be shown in its place
 	// unless a shell command is being typed
 	if (!typingShell) showShell = false;
@@ -4109,6 +4134,8 @@ void Editor::releaseTraceback(int lineNum)
 	if (it != allLines.end()) {
 		allLines[lineNum].tracebackStr = "";
 		allLines[lineNum].tracebackColor = 0;
+		allLines[lineNum].errorCol = -1;
+		allLines[lineNum].errorText.clear();
 		allLines[lineNum].tracebackNumLines = 1;
 		allLines[lineNum].tracebackStrBreakPnt = 0;
 	}
@@ -4984,4 +5011,117 @@ std::vector<GridPaint> Editor::takePaints()
 	std::vector<GridPaint> taken;
 	taken.swap(paints);
 	return taken;
+}
+
+//--------------------------------------------------------------
+std::pair<int, std::string> Editor::findErrorSpan(const std::string& text, const std::string& message, const std::string& hint)
+{
+	// the words of the line, with their columns
+	std::vector<std::pair<int, std::string>> words;
+	for (size_t i = 0; i < text.size();) {
+		if (isspace((unsigned char)text[i])) {
+			i++;
+			continue;
+		}
+		size_t end = i;
+		while (end < text.size() && !isspace((unsigned char)text[end])) end++;
+		words.push_back(std::make_pair((int)i, text.substr(i, end - i)));
+		i = end;
+	}
+	// a word of the line that is the word, or, if inside is true, that has it inside (e.g. c''4 in [c''4)
+	auto find = [&words](const std::string& word, bool inside) -> int {
+		for (const auto& w : words) if (w.second == word) return w.first;
+		if (!inside) return -1;
+		for (const auto& w : words) {
+			size_t at = w.second.find(word);
+			if (at != std::string::npos) return w.first + (int)at;
+		}
+		return -1;
+	};
+	// the words of the message that are written as in code (with a backslash, a digit, a quote, or other characters than letters)
+	// e.g. \nothere, 2.5, c''4, or "a", or longer words that are words of the line, and the last of them that the line has is the
+	// cause, as messages name it after what it is (e.g. \bitand takes whole numbers, not 2.5)
+	// (an example the message gives, after e.g., is not the cause, and the word after "not" is, whatever it is, e.g. not x)
+	std::pair<int, std::string> found(-1, "");
+	const std::string causes = message.substr(0, message.find(" e.g."));
+	bool afterNot = false;
+	size_t i = 0;
+	while (i < causes.size()) {
+		if (isspace((unsigned char)causes[i])) {
+			i++;
+			continue;
+		}
+		size_t end = i;
+		while (end < causes.size() && !isspace((unsigned char)causes[end])) end++;
+		std::string word = causes.substr(i, end - i);
+		i = end;
+		bool named = afterNot;
+		afterNot = (word == "not");
+		while (!word.empty() && std::string(",:;)").find(word.back()) != std::string::npos) word.pop_back();
+		while (!word.empty() && word.front() == '(') word.erase(0, 1);
+		if (word.empty()) continue;
+		bool asCode = std::any_of(word.begin(), word.end(), [](char c) { return !isalpha((unsigned char)c); });
+		// a plain word is a cause if it is a word of the line (e.g. foo in "foo is not defined"), unless it is a word of every message
+		static const std::set<std::string> plainWords = {"the", "and", "not", "for", "are", "can", "has", "its", "with", "from",
+			"one", "two", "all", "any", "only", "must", "takes", "than", "this", "that"};
+		if (!asCode && !named && (word.size() < 3 || plainWords.count(word) > 0)) continue;
+		// a word of code is also found inside a word of the line, if it is long enough not to be found by chance
+		bool inside = asCode && (word.size() >= 3 || word[0] == '\\' || word[0] == '"' || named);
+		int col = find(word, inside);
+		if (col > -1) found = std::make_pair(col, word);
+	}
+	if (found.first > -1) return found;
+	// otherwise the hint, e.g. the command that gave the error
+	if (!hint.empty()) {
+		int col = find(hint, true);
+		if (col > -1) return std::make_pair(col, hint);
+		// $[...] is written as \arg when it runs (see Session::rewriteArgIndexes())
+		if (hint == "\\arg") {
+			size_t at = text.find("$[");
+			if (at != std::string::npos) return std::make_pair((int)at, std::string("$["));
+		}
+	}
+	return std::make_pair(-1, std::string());
+}
+
+//--------------------------------------------------------------
+void Editor::setErrorSpan(int lineNum, const std::string& message, const std::string& hint)
+{
+	auto it = allLines.find(lineNum);
+	if (it == allLines.end()) return;
+	std::pair<int, std::string> span = findErrorSpan(withSpaces(it->second.str), message, hint);
+	it->second.errorCol = span.first;
+	it->second.errorText = span.second;
+}
+
+//--------------------------------------------------------------
+void Editor::setBracketErrorSpan(int lineNum, bool opening)
+{
+	auto it = allLines.find(lineNum);
+	if (it == allLines.end()) return;
+	const std::string text = withSpaces(it->second.str);
+	// the curly brackets of the line outside strings and before a comment: the first one left open, or the first that closes nothing
+	std::vector<int> open;
+	int found = -1;
+	bool inString = false;
+	for (size_t i = 0; i < text.size() && found < 0; i++) {
+		char c = text[i];
+		if (c == '"') inString = !inString;
+		if (inString) continue;
+		if (c == '%') break;
+		if (c == '{') open.push_back((int)i);
+		else if (c == '}') {
+			if (!open.empty()) open.pop_back();
+			else if (!opening) found = (int)i;
+		}
+	}
+	if (opening && !open.empty()) found = open.front();
+	// a bracket closed in the lines after the line, or opened before it, is found by the first one of its kind
+	if (found < 0) {
+		size_t first = (opening ? text.find('{') : text.rfind('}'));
+		if (first != std::string::npos) found = (int)first;
+	}
+	if (found < 0) return;
+	it->second.errorCol = found;
+	it->second.errorText = (opening ? "{" : "}");
 }

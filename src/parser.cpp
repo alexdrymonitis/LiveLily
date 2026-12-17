@@ -34,6 +34,14 @@ struct BodyFrame {
 	int callLine;
 };
 static thread_local std::vector<BodyFrame> bodyFrames;
+// the command (or the unknown word) whose error a line gives, the innermost one, which the editor highlights if the message
+// names nothing of the line itself (see Editor::findErrorSpan()), set again for every line that runs from the top
+static thread_local std::string errorHint;
+// the hint of the first error of every line that runs from the editor, kept until its error is shown at the end of the lines
+// that run together, after the lines after it have run (see parseLines())
+static thread_local std::map<int, std::string> lineErrorHints;
+// the token a melodic line is parsing, for the hint of its error (see parseMelodicLine())
+static thread_local std::string melodicToken;
 
 // transposes the notes of a token of a melodic line by a number of quarter tones (see \transpose and \instname.transpose)
 static std::string transposeNotesOfToken(const std::string& token, int quarterTonesArg)
@@ -402,10 +410,12 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 	// the first error, or the result of the last line if there is no error
 	std::pair<int, std::string> result = std::make_pair(0, "");
 	std::vector<std::pair<int, std::string>> errors;
+	if (parseDepth == 0) lineErrorHints.clear();
 	for (const std::pair<int, std::string>& line : lines) {
 		// parseString() returns a pair of int and string, where the int determines the error type
 		// 0 for nothing, 1 for note, 2 for warning, and 3 for error
 		errors.push_back(parseString(line.second, line.first, numLines));
+		if (errors.back().first == 3 && lineErrorHints.find(line.first) == lineErrorHints.end()) lineErrorHints[line.first] = errorHint;
 		if (errors.back().first == 3 && stopOnError) break;
 		if (loopInterrupted()) break;
 	}
@@ -712,7 +722,12 @@ void Session::setTracebackAt(int level, int errorCode, const std::string& messag
 		lineNotes[key] = errorStr;
 	}
 	else lineNotes.erase(key);
-	frontend->setLineMessage(whichPane, lineNum, errorCode, errorStr, tracebackFunction(level));
+	// an error, with the hint of its cause, which the editor highlights
+	if (errorCode == 3) {
+		auto kept = (level < 0 ? lineErrorHints.find(lineNum) : lineErrorHints.end());
+		frontend->setLineError(whichPane, lineNum, errorStr, (kept != lineErrorHints.end() ? kept->second : errorHint), tracebackFunction(level));
+	}
+	else frontend->setLineMessage(whichPane, lineNum, errorCode, errorStr, tracebackFunction(level));
 	// a note of a body shows at the line of the call too, and so on up to the editor, except at the \function line of a bound function
 	// (an error is given at the call by the function that returns it, see isFunction())
 	if (errorCode == 1 && level >= 0 && (level > 0 || currentBoundFunction.empty())) {
@@ -800,7 +815,11 @@ std::pair<int, std::string> Session::storeFunctionLine(const std::string& str, i
 std::pair<int, std::string> Session::parseString(std::string str, int lineNum, int numLines)
 {
 	// a line run from the top starts with no notes of this run (see lineNotes), and the lines it runs (e.g. of a function) add to them
-	if (parseDepth == 0) lineNotes.clear();
+	// and with no hint of the cause of an error (see errorHint)
+	if (parseDepth == 0) {
+		lineNotes.clear();
+		errorHint.clear();
+	}
 	struct DepthGuard {
 		int& depth;
 		DepthGuard(int& d) : depth(d) { depth++; }
@@ -1744,7 +1763,11 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 	// the handler of the command (see commandHandler()), then a variable definition (e.g. x = 5)
 	// and then the names defined in a session (instruments, bars and loops, functions, etc.)
 	CommandHandler handler = commandHandler(cmdInput.inputVec[0]);
-	if (handler != nullptr) return (this->*handler)(cmdInput, lineNum, numLines);
+	if (handler != nullptr) {
+		CmdOutput output = (this->*handler)(cmdInput, lineNum, numLines);
+		if (output.errorCode == 3 && errorHint.empty()) errorHint = cmdInput.inputVec[0];
+		return output;
+	}
 	// (a melodic line of a rhythm staff can start with a hold, =, which is an error of its own, see translateSteps())
 	if (cmdInput.inputVec.size() >= 2 && cmdInput.inputVec[1].compare("=") == 0 &&
 			nameKind(cmdInput.inputVec[0].substr(0, cmdInput.inputVec[0].find('.'))) != NameKind::instrument) {
@@ -1773,6 +1796,7 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 		case NameKind::none: break;
 	}
 	if (p.first) return p.second;
+	if (errorHint.empty()) errorHint = cmdInput.inputVec[0];
 	return genError(cmdInput.inputVec[0] + ": unknown command");
 }
 
@@ -2235,7 +2259,7 @@ CmdOutput Session::cmdTuplet(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	std::pair<int, int> ratio = tupletRatio(cmdInput.inputVec[1]);
 	if (ratio.first == 0) {
-		return genError("badly formatted tuplet ratio, it must be two numbers greater than zero, e.g. 3/2");
+		return genError("badly formatted tuplet ratio " + cmdInput.inputVec[1] + ", it must be two numbers greater than zero, e.g. 3/2");
 	}
 	// the tuplet stays in the melodic line as it is, with its notes inside curly brackets (e.g. \tuplet 3/2 { c8 d e })
 	// and parseMelodicLine() determines which notes it includes, so tuplets can be nested to any depth
@@ -2996,7 +3020,12 @@ static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<s
 	auto isNAt = [](const std::string& str, size_t i) {
 		return str[i] == '$' && i + 1 < str.size() && str[i+1] == 'n' && (i + 2 == str.size() || !isalnum((unsigned char)str[i+2]));
 	};
-	// $n with arithmetic written after it, e.g. $n*7-1
+	// $n with arithmetic written after it, e.g. $n*7-1, and the error that names it
+	auto arithmeticError = [](const std::string& str, size_t i) {
+		size_t end = i + 2;
+		while (end < str.size() && std::string("+-*/%0123456789").find(str[end]) != std::string::npos) end++;
+		return str.substr(i, end - i) + ": arithmetic is done with commands, e.g. $[\\mult $n 7] in place of $n*7, see \\help \\repeat";
+	};
 	auto arithmeticAt = [](const std::string& str, size_t i) {
 		return i + 3 < str.size() && std::string("+-*/%").find(str[i+2]) != std::string::npos && isdigit((unsigned char)str[i+3]);
 	};
@@ -3024,7 +3053,7 @@ static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<s
 				if (braced || (argDepth > 0 && isNAt(str, i))) {
 					size_t n = (braced ? i + 1 : i);
 					if (arithmeticAt(str, n)) {
-						error = "arithmetic is done with commands, e.g. $[\\mult $n 7] in place of $n*7, see \\help \\repeat";
+						error = arithmeticError(str, n);
 						return result;
 					}
 					if (braced && n + 2 < str.size() && str[n+2] == '}') {
@@ -3067,7 +3096,7 @@ static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<s
 				continue;
 			}
 			if (arithmeticAt(str, i)) {
-				error = "arithmetic is done with commands, e.g. $[\\mult $n 7] in place of $n*7, see \\help \\repeat";
+				error = arithmeticError(str, i);
 				return result;
 			}
 			out += roundStr;
@@ -5608,6 +5637,17 @@ void expandRepetitions(const std::vector<PositionedToken>& tokens, size_t& ndx, 
 //--------------------------------------------------------------
 std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> tokens, int lineNum, int numLines)
 {
+	// the token of the line that is parsed when an error comes, which the editor highlights if the message doesn't name it
+	// (see errorHint), e.g. h4 for "first character must be a note", or the last note for durations that don't fill the bar
+	melodicToken.clear();
+	std::pair<int, std::string> result = parseMelodicLineTokens(tokens, lineNum, numLines);
+	if (result.first == 3 && errorHint.empty() && !melodicToken.empty()) errorHint = melodicToken;
+	return result;
+}
+
+//--------------------------------------------------------------
+std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::string> tokens, int lineNum, int numLines)
+{
 	// a warning of a command in the melodic line (e.g. \euclide), which is returned if the line has no errors (see isInstrument())
 	melodicLineWarning.clear();
 	if (barError) {
@@ -5888,7 +5928,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 			if (token == "\\tuplet" || token == "\\tup") {
 				if (t + 2 >= tokens.size() || tokens[t+2] != "{") return std::make_pair(3, "badly formatted tuplet, the notes of a tuplet must be inside curly brackets");
 				std::pair<int, int> ratio = tupletRatio(tokens[t+1]);
-				if (ratio.first == 0) return std::make_pair(3, "badly formatted tuplet ratio, it must be two numbers greater than zero, e.g. 3/2");
+				if (ratio.first == 0) return std::make_pair(3, "badly formatted tuplet ratio " + tokens[t+1] + ", it must be two numbers greater than zero, e.g. 3/2");
 				openTuplets.push_back(tupletRatiosLocal.size());
 				tupletRatiosLocal.push_back(ratio);
 				tupletRanges.push_back(std::make_pair((int)noteTokens.size(), -1));
@@ -6051,6 +6091,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	std::vector<std::vector<std::pair<int, int>>> notePairs;
 	// then iterate over all the tokens and parse them to store the notes
 	for (i = 0; i < tokens.size(); i++) {
+		melodicToken = tokens[i];
 		firstChar.at(i) = 0;
 		// first check if the token is a comment so we exit the loop
 		if (startsWith(tokens.at(i), "%")) continue;
@@ -6183,6 +6224,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 
 	// now run through the entire subtoken to check if we have a character that is forbidden inside a chord
 	for (i = 0; i < tokens.size(); i++) {
+		melodicToken = tokens[i];
 		// here we need to include the angle brackets to make sure we check for invalid characters inside a chord and not outside of it
 		std::vector<std::string> subtokens = tokenizeChord(tokens.at(i), true);
 		if (subtokens.size() == 1) continue;
@@ -6313,6 +6355,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	int textsCounter;
 	std::vector<std::vector<int>> textIndexesLocal;
 	for (i = 0; i < tokens.size(); i++) {
+		melodicToken = tokens[i];
 		// check if we have a comment, so we exit the loop
 		if (startsWith(tokens.at(i), "%")) break;
 		// create an empty entry for every note/chord
@@ -6366,6 +6409,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	unsigned openQuote, closeQuote;
 	std::vector<std::string> texts;
 	for (i = 0; i < tokens.size(); i++) {
+		melodicToken = tokens[i];
 		// again, check if we have a comment, so we exit the loop
 		if (startsWith(tokens.at(i), "%")) break;
 		for (j = 0; j < tokens.at(i).size(); j++) {
@@ -6428,6 +6472,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	int quotesCounter = 0; // so we can ignore anything that is passed as text
 	std::vector<std::vector<int>> articulationIndexes;
 	for (i = 0; i < tokens.size(); i++) {
+		melodicToken = tokens[i];
 		foundArticulation = false;
 		unsigned firstArticulIndex = 0;
 		if (articulationIndexes.size() <= i) {
@@ -6524,6 +6569,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	unsigned dynamicsRampCounter = 0;
 	unsigned slursCounter = 0;
 	for (i = 0; i < tokens.size(); i++) {
+		melodicToken = tokens[i];
 		// first check for accidentals, if any
 		std::vector<std::string> subtokens = tokenizeChord(tokens.at(i));
 		int loopStartNdx = 1;
@@ -6639,6 +6685,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	int prevScoreDynamic = -1;
 	quotesCounter = 0;
 	for (i = 0; i < tokens.size(); i++) {
+		melodicToken = tokens[i];
 		foundArticulation = false;
 		if (beginningOfChords.at(i)) {
 			beginningOfChordIndex = i;
@@ -7019,6 +7066,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 
 	// once all elements have been parsed we can determine whether we're fine to go on
 	for (i = 0; i < tokens.size(); i++) {
+		melodicToken = tokens[i];
 		if (!foundNotes.at(i) && !foundDynamics.at(i) && !foundAccidentals.at(i) && !foundOctaves.at(i)) {
 			return std::make_pair(3, tokens.at(i) + (std::string)": unknown token");
 		}
@@ -7035,6 +7083,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 		return std::make_pair(3, tokens.at(0) + ": the first note doesn't have a duration");
 	}
 	for (i = 0; i < tokens.size(); i++) {
+		melodicToken = tokens[i];
 		if ((int)i != durIndexes.at(i)) {
 			dursData.at(i) = dursData.at(i-1);
 			if (dotsCounter.at(i) == 0) {
@@ -7047,6 +7096,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	// fill in possible empty slots of dynamics
 	if (numDynamics == 0) {
 		for (i = 0; i < tokens.size(); i++) {
+		melodicToken = tokens[i];
 			// if this is not the very first bar get the last value of the previous bar
 			int prevBar = getPrevBarIndex();
 			Instrument& prevInst = sharedData.instruments.at(lastInstrumentIndex);
@@ -7067,6 +7117,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	}
 	else {
 		for (i = 0; i < tokens.size(); i++) {
+		melodicToken = tokens[i];
 			// if a dynamic has not been stored, fill in the last
 			// stored dynamic in this empty slot
 			if ((int)i != dynamicsIndexes.at(i)) {
@@ -7183,6 +7234,7 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 		}
 	}
 	for (i = 0; i < tokens.size(); i++) {
+		melodicToken = tokens[i];
 		dursData.at(i) = MINDUR / dursData.at(i);
 		halfDur = dursData.at(i) / 2;
 		if (dotIndexes.at(i) == 1) {
@@ -9610,7 +9662,7 @@ std::string Session::strayRoundError(const std::vector<std::string>& tokens)
 	for (const std::string& token : tokens) {
 		if (token.size() >= 2 && token[0] == '$' && token[1] == 'n' && (token.size() == 2 || !isalnum((unsigned char)token[2]))) {
 			if (token.size() > 2 && std::string("+-*/%").find(token[2]) != std::string::npos) {
-				return "arithmetic is done with commands, e.g. $[\\mult $n 7] in place of $n*7, see \\help \\repeat";
+				return token + ": arithmetic is done with commands, e.g. $[\\mult $n 7] in place of $n*7, see \\help \\repeat";
 			}
 			return "$n is the number of the round of \\repeat, in its lines";
 		}

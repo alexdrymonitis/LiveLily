@@ -25,6 +25,13 @@ class FrontendHost
 		// errorCode is 1 for a note, 2 for a warning, 3 for an error (see Editor::setTraceback())
 		virtual void setLineMessage(int pane, int line, int errorCode, const std::string& text, const std::string& boundFunction) = 0;
 		virtual void clearLineMessage(int pane, int line, const std::string& boundFunction) = 0;
+		// an error at a line, with a hint of the word that caused it (e.g. the command that gave it), from which the editor finds
+		// the characters to highlight (see Editor::setErrorSpan()), and a front end without editors shows it as any message
+		virtual void setLineError(int pane, int line, const std::string& text, const std::string& hint, const std::string& boundFunction)
+		{
+			(void)hint;
+			setLineMessage(pane, line, 3, text, boundFunction);
+		}
 		// the window: the mouse cursor over it (\cursor), and how many times a second it is drawn (\framerate)
 		virtual void showMouseCursor(bool show) = 0;
 		virtual float frameRate() = 0;

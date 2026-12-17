@@ -192,6 +192,10 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 			workspace.setLineMessage(pane, line, errorCode, text, boundFunction);
 		}
 		void clearLineMessage(int pane, int line, const std::string& boundFunction) override { workspace.clearLineMessage(pane, line, boundFunction); }
+		void setLineError(int pane, int line, const std::string& text, const std::string& hint, const std::string& boundFunction) override
+		{
+			workspace.setLineError(pane, line, text, hint, boundFunction);
+		}
 		std::string bindKeys(int pane, const std::vector<std::string>& keys, const std::vector<std::string>& action) override
 		{
 			return workspace.bindKeys(pane, keys, action);

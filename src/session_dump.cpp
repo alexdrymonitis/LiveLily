@@ -60,7 +60,8 @@ std::string escapedForDump(const std::string& str)
 }
 
 //--------------------------------------------------------------
-void writeLineMessage(std::ostream& out, int lineNdx, const std::string& lineStr, int color, const std::string& text)
+void writeLineMessage(std::ostream& out, int lineNdx, const std::string& lineStr, int color, const std::string& text,
+		int errorCol, const std::string& errorText)
 {
 	static const char* kinds[] = {"note", "warning", "error"};
 	// the ports and devices listed depend on the machine (e.g. the process number in the name of a FluidSynth port)
@@ -71,7 +72,9 @@ void writeLineMessage(std::ostream& out, int lineNdx, const std::string& lineStr
 	if (firstChar != std::string::npos) firstToken = firstToken.substr(firstChar);
 	bool listing = std::find(listingCommands.begin(), listingCommands.end(), firstToken) != listingCommands.end();
 	std::string message = (listing && color == 0 ? std::string("(the list of this machine)") : escaped(text));
-	out << "line " << lineNdx + 1 << " " << (color >= 0 && color <= 2 ? kinds[color] : "?") << ": " << message << "\n";
+	out << "line " << lineNdx + 1 << " " << (color >= 0 && color <= 2 ? kinds[color] : "?") << ": " << message;
+	if (color == 2 && errorCol > -1) out << " [highlights " << escaped(errorText) << " at " << errorCol << "]";
+	out << "\n";
 }
 
 //--------------------------------------------------------------

@@ -527,6 +527,8 @@ void Workspace::parseStrings(int index, int numLines)
 	int unmatchedBracketLine = editors[session.whichPane].findUnmatchedBracket(index, numLines, bracketError);
 	if (unmatchedBracketLine > -1) {
 		editors[session.whichPane].setTraceback(3, bracketError, unmatchedBracketLine);
+		// the bracket itself is highlighted, in the color of the selection
+		editors[session.whichPane].setBracketErrorSpan(unmatchedBracketLine, bracketError.find("opening") != std::string::npos);
 		return;
 	}
 	// collect the lines to parse from the editor
@@ -579,7 +581,10 @@ void Workspace::applyPendingTracebacks()
 		// setTraceback() uses operator[] which would create the line if it doesn't exist
 		if (editorIt->second.allLines.find(lineNum) == editorIt->second.allLines.end()) continue;
 		if (tb.release) editorIt->second.releaseTraceback(lineNum);
-		else editorIt->second.setTraceback(tb.errorCode, tb.errorStr, lineNum);
+		else {
+			editorIt->second.setTraceback(tb.errorCode, tb.errorStr, lineNum);
+			if (tb.errorCode == 3) editorIt->second.setErrorSpan(lineNum, tb.errorStr, tb.hint);
+		}
 	}
 }
 
@@ -662,6 +667,18 @@ void Workspace::setLineMessage(int pane, int line, int errorCode, const std::str
 	}
 	std::lock_guard<std::mutex> lock(pendingTracebacksMutex);
 	pendingTracebacks.push_back({pane, line, false, errorCode, text, boundFunction});
+}
+
+//--------------------------------------------------------------
+void Workspace::setLineError(int pane, int line, const std::string& text, const std::string& hint, const std::string& boundFunction)
+{
+	if (std::this_thread::get_id() == mainThreadId && boundFunction.empty()) {
+		editors[pane].setTraceback(3, text, line);
+		editors[pane].setErrorSpan(line, text, hint);
+		return;
+	}
+	std::lock_guard<std::mutex> lock(pendingTracebacksMutex);
+	pendingTracebacks.push_back({pane, line, false, 3, text, boundFunction, hint});
 }
 
 //--------------------------------------------------------------
