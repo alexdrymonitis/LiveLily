@@ -630,10 +630,11 @@ class Editor
 		bool altPressed;
 		bool dPressed;
 		std::string fromOscStr;
-		std::string yankedStr;
+		// the yanked text, one for all the panes, as the registers of Vim are for all its windows, so a yank in a pane is pasted in another
+		inline static std::string yankedStr;
 		// how the yanked text was selected, 0 for characters, 1 for whole lines (V), 2 for a block (Ctrl+v)
 		// so that p pastes lines below the line of the cursor, and a block as columns, as in Vim
-		int yankedType = 0;
+		inline static int yankedType = 0;
 		// pasting yanked lines and blocks (see pasteStringUnrecorded())
 		void pasteLinesUnrecorded(const std::vector<std::string>& lines);
 		void pasteBlockUnrecorded(const std::vector<std::string>& rows);
