@@ -163,7 +163,12 @@ class Editor
 		bool findMatchingBracket(int lineNdx, int pos, int& matchLine, int& matchPos);
 		// where a comment starts in a line (its length if it has none), and the bracket at a position (0 if none), see findMatchingBracket()
 		int commentStartOf(const std::string& str);
-		char bracketAt(const std::string& str, int pos, int commentStart);
+		// the positions of a line that are code, outside its strings and its comment (see bracketAt())
+		std::vector<bool> codePositions(const std::string& str);
+		char bracketAt(const std::string& str, int pos, const std::vector<bool>& code);
+		// % in normal mode, as in Vim: moves the cursor to the bracket that pairs with the bracket under it, or with the first
+		// bracket after it in its line (see findMatchingBracket())
+		void jumpToMatchingBracket();
 		std::vector<int> findEnclosingBraceIndexes();
 		// get the number of digits of line count, used in the text drawing function
 		int getNumDigitsOfLineCount();

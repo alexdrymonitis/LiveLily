@@ -521,12 +521,38 @@ int Editor::commentStartOf(const std::string& str)
 }
 
 //--------------------------------------------------------------
-char Editor::bracketAt(const std::string& str, int pos, int commentStart)
+std::vector<bool> Editor::codePositions(const std::string& str)
 {
-	// the bracket at a position of a line, or 0 if there is no bracket there, or the position is in a comment
+	// the positions of a line that are code: not in its comment (see commentStartOf()), and not in a string, in double quotes
+	// in LiveLily, and in single or double quotes in Python, where a backslash escapes a quote
+	std::vector<bool> code(str.size(), true);
+	int commentStart = commentStartOf(str);
+	char quote = 0;
+	for (size_t i = 0; i < str.size(); i++) {
+		if ((int)i >= commentStart) {
+			code[i] = false;
+			continue;
+		}
+		char c = str[i];
+		if (quote) {
+			code[i] = false;
+			if (c == quote && (thisLang == 0 || i == 0 || str[i-1] != '\\')) quote = 0;
+		}
+		else if (c == '"' || (thisLang == 1 && c == '\'')) {
+			quote = c;
+			code[i] = false;
+		}
+	}
+	return code;
+}
+
+//--------------------------------------------------------------
+char Editor::bracketAt(const std::string& str, int pos, const std::vector<bool>& code)
+{
+	// the bracket at a position of a line, or 0 if there is no bracket there, or the position is in a comment or a string
 	// round, square and curly brackets, and in LiveLily angle brackets (of chords), except those of hairpins (\< and \>)
 	// and of accents (->), as the parser does (see Session::tokenizeLine())
-	if (pos < 0 || pos >= commentStart || pos >= (int)str.size()) return 0;
+	if (pos < 0 || pos >= (int)str.size() || pos >= (int)code.size() || !code[pos]) return 0;
 	char c = str[pos];
 	if (c == '{' || c == '}' || c == '[' || c == ']' || c == '(' || c == ')') return c;
 	if (thisLang == 0) {
@@ -544,7 +570,7 @@ bool Editor::findMatchingBracket(int lineNdx, int pos, int& matchLine, int& matc
 	// positions are in the line, and not on the screen
 	auto lineIt = allLines.find(lineNdx);
 	if (lineIt == allLines.end() || pos < 0 || pos >= (int)lineIt->second.str.size()) return false;
-	char bracket = bracketAt(lineIt->second.str, pos, commentStartOf(lineIt->second.str));
+	char bracket = bracketAt(lineIt->second.str, pos, codePositions(lineIt->second.str));
 	if (bracket == 0) return false;
 	const std::string openings = "{[(<";
 	const std::string closings = "}])>";
@@ -561,9 +587,9 @@ bool Editor::findMatchingBracket(int lineNdx, int pos, int& matchLine, int& matc
 		int startPos = pos + 1;
 		for (auto it = lineIt; it != allLines.end() && it->first - lineNdx <= maxLines; ++it) {
 			const std::string& str = it->second.str;
-			int commentStart = commentStartOf(str);
-			for (int i = (it == lineIt ? startPos : 0); i < commentStart; i++) {
-				char c = bracketAt(str, i, commentStart);
+			std::vector<bool> code = codePositions(str);
+			for (int i = (it == lineIt ? startPos : 0); i < (int)str.size(); i++) {
+				char c = bracketAt(str, i, code);
 				if (c == opening) depth++;
 				else if (c == closing) {
 					if (depth == 0) {
@@ -580,10 +606,10 @@ bool Editor::findMatchingBracket(int lineNdx, int pos, int& matchLine, int& matc
 		auto it = std::make_reverse_iterator(std::next(lineIt));
 		for (; it != allLines.rend() && lineNdx - it->first <= maxLines; ++it) {
 			const std::string& str = it->second.str;
-			int commentStart = commentStartOf(str);
+			std::vector<bool> code = codePositions(str);
 			// signed positions, so that the loop ends below 0, also for empty lines
-			for (int i = std::min(it->first == lineNdx ? pos - 1 : (int)str.size() - 1, commentStart - 1); i >= 0; i--) {
-				char c = bracketAt(str, i, commentStart);
+			for (int i = (it->first == lineNdx ? pos - 1 : (int)str.size() - 1); i >= 0; i--) {
+				char c = bracketAt(str, i, code);
 				if (c == closing) depth++;
 				else if (c == opening) {
 					if (depth == 0) {
@@ -783,9 +809,9 @@ void Editor::drawText()
 		// the position of the cursor in its line, as the cursor position is relative to how much the line has scrolled
 		int posInLine = cursorPos + allLines[cursorLineIndex].startPos;
 		if (posInLine < (int)allLines[cursorLineIndex].str.size()) {
-			// a bracket in a comment, or the angle bracket of a hairpin, is not highlighted (see bracketAt())
+			// a bracket in a comment or a string, or the angle bracket of a hairpin, is not highlighted (see bracketAt())
 			const std::string& cursorLineStr = allLines[cursorLineIndex].str;
-			bool onBracket = (bracketAt(cursorLineStr, posInLine, commentStartOf(cursorLineStr)) != 0);
+			bool onBracket = (bracketAt(cursorLineStr, posInLine, codePositions(cursorLineStr)) != 0);
 			// highlightBracket is also used when pressing return between two curly brackets, see assembleString()
 			// so it is true only if autocompletion of brackets is on, as it was before
 			if (onBracket && autobrackets) highlightBracket = true;
@@ -5124,4 +5150,36 @@ void Editor::setBracketErrorSpan(int lineNum, bool opening)
 	if (found < 0) return;
 	it->second.errorCol = found;
 	it->second.errorText = (opening ? "{" : "}");
+}
+
+//--------------------------------------------------------------
+void Editor::jumpToMatchingBracket()
+{
+	// the bracket under the cursor, or the first one after it in its line, as % of Vim does
+	auto lineIt = allLines.find(cursorLineIndex);
+	if (lineIt == allLines.end()) return;
+	const std::string& str = lineIt->second.str;
+	std::vector<bool> code = codePositions(str);
+	int pos = cursorPos + lineIt->second.startPos;
+	int bracketPos = -1;
+	for (int i = std::max(pos, 0); i < (int)str.size(); i++) {
+		if (bracketAt(str, i, code) != 0) {
+			bracketPos = i;
+			break;
+		}
+	}
+	int matchLine, matchPos;
+	if (bracketPos < 0 || !findMatchingBracket(cursorLineIndex, bracketPos, matchLine, matchPos)) return;
+	// to the line of the pair, as the arrows move (which scroll the pane, and in visual mode extend the selection)
+	if (matchLine > cursorLineIndex) downArrow(matchLine);
+	else if (matchLine < cursorLineIndex) upArrow(matchLine);
+	// and to its column, scrolling a long line so that it shows
+	line& target = allLines[cursorLineIndex];
+	if (!wrapLines) {
+		if (matchPos < target.startPos) target.startPos = matchPos;
+		else if (matchPos - target.startPos >= maxCharactersPerString) target.startPos = matchPos - maxCharactersPerString + 1;
+	}
+	cursorPos = matchPos - target.startPos;
+	arrowCursorPos = cursorPos;
+	updateModeSelection();
 }

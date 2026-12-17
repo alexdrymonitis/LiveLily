@@ -494,6 +494,11 @@ void Workspace::executeKeyPressed(int key)
 						gPressed = true;
 					}
 				}
+				else if (key == 37) { // % moves the cursor to the bracket that pairs with the one under it (or after it), as in Vim
+					setNormalModeShift();
+					editors[session.whichPane].jumpToMatchingBracket();
+					editors[session.whichPane].setShiftPressed(shiftPressed);
+				}
 				else if (key == 71) { // G moves the cursor to the last line
 					// G is typed with Shift, which makes the editor select text when moving the cursor
 					// so Shift is considered pressed only in visual mode, where the selection extends

@@ -19,7 +19,10 @@ Running code
 The pane starts in insert mode, where you type as in any
 editor. Esc switches to normal mode, where keys move
 around and edit as in Vim, and i switches back to insert
-mode.
+mode. In normal mode, % moves the cursor to the bracket
+that pairs with the one under it, or with the first one
+after it in its line, and the brackets in strings and
+comments are not paired.
 
 Ctrl+Enter runs the line of the cursor. Move the cursor to
 the line below and press Ctrl+Enter:
