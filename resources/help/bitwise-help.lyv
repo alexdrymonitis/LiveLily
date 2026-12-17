@@ -21,5 +21,14 @@ a value that adds up bits:
 \if \bitand \art 4 \then { \print marcato }
 \if \bitand \art 2 \then { \print accent }
 
-which prints only accent (66 is 64 and 2). For \and, \or,
-and \xor, of values that hold or not, see \help \and.
+which prints only accent (66 is 64 and 2). \bitnot gives
+the one's complement of a whole number, all its bits
+inverted, which is -1 minus the number, so it takes one
+value, the item right after it, and clears bits with
+\bitand:
+
+\print \bitnot 5
+\print \bitand 255 \bitnot 15
+
+which print -6 and 240. For \and, \or, \xor, and \not, of
+values that hold or not, see \help \and.

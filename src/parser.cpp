@@ -1929,6 +1929,9 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		// \arg x, the argument at an index, which $[x] is written as (see rewriteArgIndexes())
 		{"\\arg", {&Session::cmdArg, {ArgsMode::values}}},
 		{"\\and", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
+		// \not and \bitnot take one value, the item after them, as most commands do, so they can be values of \and and the others
+		{"\\not", {&Session::cmdLogic, {ArgsMode::values}}},
+		{"\\bitnot", {&Session::cmdLogic, {ArgsMode::values}}},
 		{"\\or", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
 		{"\\xor", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
 		{"\\bitand", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
@@ -5316,8 +5319,8 @@ CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 	// commands that share a help file: the alias of \variable and \global, \from with \import, and the arithmetic
 	static const std::map<std::string, std::string> sharedHelp = {
 		{"var", "variable"}, {"global", "variable"}, {"from", "import"}, {"add", "arithmetic"}, {"subtract", "arithmetic"}, {"sub", "arithmetic"}, {"multiply", "arithmetic"}, {"mult", "arithmetic"},
-		{"divide", "arithmetic"}, {"div", "arithmetic"}, {"modulo", "arithmetic"}, {"mod", "arithmetic"}, {"and", "logic"}, {"or", "logic"}, {"xor", "logic"},
-		{"bitand", "bitwise"}, {"bitor", "bitwise"}, {"bitxor", "bitwise"}, {"bitleft", "bitwise"}, {"bitright", "bitwise"}, {"arg", "repeat"}
+		{"divide", "arithmetic"}, {"div", "arithmetic"}, {"modulo", "arithmetic"}, {"mod", "arithmetic"}, {"and", "logic"}, {"or", "logic"}, {"xor", "logic"}, {"not", "logic"},
+		{"bitand", "bitwise"}, {"bitor", "bitwise"}, {"bitxor", "bitwise"}, {"bitleft", "bitwise"}, {"bitright", "bitwise"}, {"bitnot", "bitwise"}, {"arg", "repeat"}
 	};
 	auto shared = sharedHelp.find(helpName);
 	if (shared != sharedHelp.end()) helpName = shared->second;
@@ -9527,6 +9530,19 @@ CmdOutput Session::cmdLogic(CmdInput& cmdInput, int lineNum, int numLines)
 	// check that their values are whole numbers before they do anything
 	const std::string& command = cmdInput.inputVec[0];
 	std::vector<std::string> values = {cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end()};
+	if (values.size() >= 2 && values.front() == "{" && values.back() == "}") values = {values.begin() + 1, values.end() - 1};
+	// \not a gives 1 if a doesn't hold, and 0 if it does, and \bitnot a the one's complement of a whole number (its bits inverted)
+	if (command == "\\not" || command == "\\bitnot") {
+		if (values.size() != 1) return genError(command + " takes one value, e.g. " + command + (command == "\\not" ? " \\equal {\\x 3}" : " 5"));
+		if (command == "\\not") return genOutput(valueHolds(values[0]) ? "0" : "1");
+		if (!isNumber(values[0])) return genError(command + " takes a whole number, not " + values[0]);
+		try {
+			return genOutput(std::to_string(~std::stoll(values[0])));
+		}
+		catch (const std::out_of_range&) {
+			return genError(command + ": " + values[0] + " is too large");
+		}
+	}
 	bool shift = (command == "\\bitleft" || command == "\\bitright");
 	if (shift && values.size() != 2) {
 		return genError(command + " takes two whole numbers, the number and how many places its bits move, e.g. " + command + " 5 1");
