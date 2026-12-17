@@ -15,8 +15,8 @@ namespace {
 constexpr float minScoreScale = 0.4f;
 
 // the size of the font of the names of the instruments beside their staves, which follows the size of the score
-// 14 at the default size of the score (35), and two more or less for every step of its size (see changeScoreSize())
-// whose staff lines are two pixels further apart or closer, which makes the score font 7 larger or smaller
+// 14 at the default size of the score (35), and one more or less for about every step of its size (see changeScoreSize())
+// whose staff lines are one pixel further apart or closer, which makes the score font 3 or 4 larger or smaller
 int instrumentNameFontSize(int scoreFontSize)
 {
 	return std::max(1, (int)(scoreFontSize / 3.5) + 4);

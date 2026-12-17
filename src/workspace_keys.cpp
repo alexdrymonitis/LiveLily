@@ -281,10 +281,10 @@ void Workspace::executeKeyPressed(int key)
 				host.changeFontSize(-1);
 			}
 			else if (key == 43 && editors[session.whichPane].isCtrlPressed()) { // + with shift pressed
-				host.changeScoreSize(2);
+				host.changeScoreSize(1);
 			}
 			else if (key == 95 && editors[session.whichPane].isCtrlPressed()) { // - with shift pressed
-				host.changeScoreSize(-2);
+				host.changeScoreSize(-1);
 			}
 			else if (key == 61 && editors[session.whichPane].isCtrlPressed() && editors[session.whichPane].isAltPressed()) { // + (actually =)
 				host.changeBrightness(0.01f);
