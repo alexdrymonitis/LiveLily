@@ -381,7 +381,7 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		//std::vector<std::vector<int>> curlyIndexes;
 
 
-		int fontSize = 18; // the size of the font of the editor
+		int fontSize = 16; // the size of the font of the editor
 		float cursorHeight = 22;
 		// from the baseline of the text to the bottom of its row in the editor (see setFontSize())
 		float characterOffset = 0;
