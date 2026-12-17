@@ -60,16 +60,16 @@ loops that include it play its new notes. It can't while
 it plays (in the loop that plays), and a definition with
 an error leaves it as it was.
 
-The add method adds the melodic line of an instrument that
+The insert method inserts the melodic line of an instrument that
 a bar has no line of (e.g. one that got a whole bar rest),
 as if it were written in the bar, which is defined again:
 
-\name.add \inst3 c'4 d' e' f'
+\name.insert \inst3 c'4 d' e' f'
 
 It can't while the bar plays (in the loop that plays),
 and a line with an error leaves the bar as it was. The line
 can be the string of a variable (see \help \var), e.g.
-\name.add \s, where \s holds "\inst3 c'4 d' e' f'".
+\name.insert \s, where \s holds "\inst3 c'4 d' e' f'".
 A bar name can't start with a backslash, and it can't be
 the name of a LiveLily command (e.g. \bar merge is an
 error, as \merge is a command). A bar can't copy itself.

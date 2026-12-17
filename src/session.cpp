@@ -285,7 +285,7 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 					 "update", "volume", "view"}},
 		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "run", "type"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},
-		{"\\paths", {"add", "clear", "init", "remove"}},
+		{"\\paths", {"append", "clear", "remove"}},
 		{"\\python", {"send"}},
 		{"\\clicktrack", {"pan", "tune", "volume"}},
 		{"\\sndfont", {"gain"}},
@@ -302,7 +302,7 @@ const std::map<Session::NameKind, std::vector<std::string>>& Session::nameMethod
 	static const std::map<NameKind, std::vector<std::string>> names = {
 		{NameKind::function, {"bind", "onrelease", "setargs", "unbind"}},
 		{NameKind::list, {"traverse"}},
-		{NameKind::loop, {"add", "check", "export", "goto", "locate"}},
+		{NameKind::loop, {"check", "export", "goto", "insert", "locate"}},
 		{NameKind::oscClient, {"send", "setup"}},
 		{NameKind::oscServer, {"map", "setup"}},
 		{NameKind::variable, {"add", "div", "mod", "mul", "set", "sub", "val"}}
@@ -2419,7 +2419,7 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 	}
 
 	else {
-		return genError("unknown method to \\score");
+		return genErrorAt(commands[0], commands[0] + ": unknown method of \\score");
 	}
 	return cmdOutput;
 }

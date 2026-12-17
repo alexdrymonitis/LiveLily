@@ -37,6 +37,14 @@ static thread_local std::vector<BodyFrame> bodyFrames;
 // the command (or the unknown word) whose error a line gives, the innermost one, which the editor highlights if the message
 // names nothing of the line itself (see Editor::findErrorSpan()), set again for every line that runs from the top
 static thread_local std::string errorHint;
+// the cause of an error that a command names itself (see genErrorAt()), the characters of the line the editor highlights, which come
+// before what the message names, and \x02 for an error of the whole line (e.g. of the durations of a bar), which highlights nothing
+static thread_local std::string errorCause;
+// the hint the editor gets for an error: the cause, after \x01, if there is one, and otherwise the command that gave it (see errorHint)
+static std::string errorHintForEditor()
+{
+	return errorCause.empty() ? errorHint : "\x01" + errorCause;
+}
 // the hint of the first error of every line that runs from the editor, kept until its error is shown at the end of the lines
 // that run together, after the lines after it have run (see parseLines())
 static thread_local std::map<int, std::string> lineErrorHints;
@@ -415,7 +423,7 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 		// parseString() returns a pair of int and string, where the int determines the error type
 		// 0 for nothing, 1 for note, 2 for warning, and 3 for error
 		errors.push_back(parseString(line.second, line.first, numLines));
-		if (errors.back().first == 3 && lineErrorHints.find(line.first) == lineErrorHints.end()) lineErrorHints[line.first] = errorHint;
+		if (errors.back().first == 3 && lineErrorHints.find(line.first) == lineErrorHints.end()) lineErrorHints[line.first] = errorHintForEditor();
 		if (errors.back().first == 3 && stopOnError) break;
 		if (loopInterrupted()) break;
 	}
@@ -725,7 +733,7 @@ void Session::setTracebackAt(int level, int errorCode, const std::string& messag
 	// an error, with the hint of its cause, which the editor highlights
 	if (errorCode == 3) {
 		auto kept = (level < 0 ? lineErrorHints.find(lineNum) : lineErrorHints.end());
-		frontend->setLineError(whichPane, lineNum, errorStr, (kept != lineErrorHints.end() ? kept->second : errorHint), tracebackFunction(level));
+		frontend->setLineError(whichPane, lineNum, errorStr, (kept != lineErrorHints.end() ? kept->second : errorHintForEditor()), tracebackFunction(level));
 	}
 	else frontend->setLineMessage(whichPane, lineNum, errorCode, errorStr, tracebackFunction(level));
 	// a note of a body shows at the line of the call too, and so on up to the editor, except at the \function line of a bound function
@@ -819,6 +827,7 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 	if (parseDepth == 0) {
 		lineNotes.clear();
 		errorHint.clear();
+		errorCause.clear();
 	}
 	struct DepthGuard {
 		int& depth;
@@ -1912,7 +1921,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		// \import and \from take the names of files and of functions as they are written (see cmdImport())
 		{"\\import", {&Session::cmdImport, {ArgsMode::raw}}},
 		// \eval runs the code of a string (see cmdEval())
-		{"\\eval", {&Session::cmdEval, {ArgsMode::values}}},
+		{"\\eval", {&Session::cmdEval, {ArgsMode::raw}}},
 		{"\\from", {&Session::cmdFrom, {ArgsMode::raw}}},
 		{"\\paths", {&Session::cmdPaths, {ArgsMode::values}, true}},
 		// the arithmetic, of everything written after it in a line (see CommandSpec::takesRest)
@@ -2257,8 +2266,11 @@ CmdOutput Session::cmdTuplet(CmdInput& cmdInput, int lineNum, int numLines)
 	if (!parsingBar && !parsingBars) {
 		return genError("a tuplet can only be written inside a bar");
 	}
-	if (cmdInput.inputVec.size() < 2 || !cmdInput.hasBrackets) {
-		return genError("badly formatted tuplet");
+	if (cmdInput.inputVec.size() < 2) {
+		return genError("\\tuplet takes its ratio, and its notes in curly brackets, e.g. \\tuplet 3/2 { c8 d e }");
+	}
+	if (!cmdInput.hasBrackets) {
+		return genError("the notes of a tuplet are written in curly brackets after its ratio, e.g. \\tuplet 3/2 { c8 d e }");
 	}
 	std::pair<int, int> ratio = tupletRatio(cmdInput.inputVec[1]);
 	if (ratio.first == 0) {
@@ -2835,7 +2847,7 @@ CmdOutput Session::cmdCompare(CmdInput& cmdInput, int lineNum, int numLines)
 		result = (numbers ? std::stod(a) == std::stod(b) : a == b);
 	}
 	else {
-		if (!numbers) return genError(command + " compares numbers, not " + a + " and " + b);
+		if (!numbers) return genErrorAt((isNumber(a) || isFloat(a)) ? args[1] : args[0], command + " compares numbers, not " + a + " and " + b);
 		result = (command == "\\greater" ? std::stod(a) > std::stod(b) : std::stod(a) < std::stod(b));
 	}
 	return genOutput(result ? "1" : "0");
@@ -3129,7 +3141,7 @@ CmdOutput Session::cmdRepeat(CmdInput& cmdInput, int lineNum, int numLines)
 		countEnd = open - 2;
 		if (countEnd == 0) return genError(usage);
 		if (startsWith(roundVariable, "\\")) {
-			return genError("the variable of the round is written without a backslash, e.g. \\repeat 3 as i { \\print \\i }");
+			return genErrorAt(roundVariable, "the variable of the round is written without a backslash, e.g. \\repeat 3 as i { \\print \\i }");
 		}
 	}
 	else if (std::find(tokens.begin(), tokens.begin() + open, "as") != tokens.begin() + open) {
@@ -3612,7 +3624,8 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		if (editorCommands.size() == 1) return genOutput(frontend->editorMode(whichPane));
 		static const std::vector<std::string> modes = {"normal", "insert", "visual", "visualline", "visualblock"};
 		if (editorCommands.size() > 2 || std::find(modes.begin(), modes.end(), editorCommands[1]) == modes.end()) {
-			return genError("\\editor.mode takes no arguments, or one of the modes it sets the pane to: normal, insert, visual, visualline, or visualblock");
+			if (editorCommands.size() > 2) return genErrorAt(editorCommands[2], "\\editor.mode takes no arguments, or one of the modes it sets the pane to: normal, insert, visual, visualline, or visualblock");
+			return genErrorAt(editorCommands[1], "\\editor.mode takes no arguments, or one of the modes it sets the pane to: normal, insert, visual, visualline, or visualblock, not " + editorCommands[1]);
 		}
 		if (frontend->editorMode(whichPane) == "terminal") return genError("the mode of a terminal pane that takes the keys can't be set");
 		frontend->setEditorMode(whichPane, editorCommands[1]);
@@ -3671,7 +3684,7 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		frontend->typeInEditor(whichPane, text);
 	}
 	else {
-		return genError(editorCommands[0] + ": unknown editor command");
+		return genErrorAt(editorCommands[0], editorCommands[0] + ": unknown method of \\editor");
 	}
 	return CmdOutput();
 }
@@ -3946,7 +3959,7 @@ CmdOutput Session::cmdTrill(CmdInput& cmdInput, int lineNum, int numLines)
 		sharedData.trillSpeed = (float)speed;
 		return CmdOutput();
 	}
-	if (method != "to") return genError(method + ": unknown method of \\trill");
+	if (method != "to") return genErrorAt(method, method + ": unknown method of \\trill");
 	static const std::vector<std::string> modes = {"natural", "semitone", "wholetone"};
 	if (cmdInput.inputVec.size() == 1) {
 		if (sharedData.trillTo < 3) return genOutput(modes[sharedData.trillTo]);
@@ -3990,7 +4003,7 @@ CmdOutput Session::cmdSndfont(CmdInput& cmdInput, int lineNum, int numLines)
 	const std::string& command = cmdInput.inputVec[0];
 	if (command == "\\sndfont") return genError("\\sndfont takes a method, e.g. \\sndfont.gain 1");
 	std::string method = command.substr(command.find('.') + 1);
-	if (method != "gain") return genError(method + ": unknown method of \\sndfont");
+	if (method != "gain") return genErrorAt(method, method + ": unknown method of \\sndfont");
 	if (cmdInput.inputVec.size() == 1) {
 		std::ostringstream gain;
 		gain << sharedData.soundFonts.getGain();
@@ -4513,11 +4526,11 @@ CmdOutput Session::cmdTune(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("\\tune takes one argument, the tuning frequency");
 	}
 	if (!isNumber(cmdInput.inputVec[1]) && !isFloat(cmdInput.inputVec[1])) {
-		return genError("the argument to \\tune must be a number");
+		return genErrorAt(cmdInput.inputVec[1], "the argument to \\tune must be a number, not " + cmdInput.inputVec[1]);
 	}
 	float midiTune = std::stof(cmdInput.inputVec[1]);
 	if (midiTune <= 0) {
-		return genError("tuning frequency must be positive");
+		return genErrorAt(cmdInput.inputVec[1], "tuning frequency must be positive, not " + cmdInput.inputVec[1]);
 	}
 	sequencer.setMidiTune(midiTune);
 	return CmdOutput();
@@ -4743,7 +4756,7 @@ CmdOutput Session::cmdNotedur(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("percentage to \\notedur." + subcommand + " can't be over 100%");
 	}
 	if (subcommand != "normal" && subcommand != "staccato" && subcommand != "staccatissimo" && subcommand != "tenuto" && subcommand != "portato") {
-		return genError(subcommand + ": unknown \\notedur method");
+		return genErrorAt(subcommand, subcommand + ": unknown method of \\notedur");
 	}
 	// stored, so that instruments created afterwards get it too (see initializeInstrument())
 	noteDurSettings[subcommand] = (float)percentage/100.0;
@@ -4963,7 +4976,7 @@ CmdOutput Session::cmdClicktrack(CmdInput& cmdInput, int lineNum, int numLines)
 			return cmdOutput;
 		}
 		if (method.compare("tune") != 0) {
-			return genError(method + ": unknown method of \\clicktrack");
+			return genErrorAt(method, method + ": unknown method of \\clicktrack");
 		}
 		if (cmdInput.inputVec.size() != 2) {
 			return genError("\\clicktrack.tune takes one argument, the frequency of the clicks in Hz");
@@ -5079,7 +5092,7 @@ CmdOutput Session::cmdFramerate(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("\\framerate takes one argument, the framerate");
 	}
 	if (!isNumber(cmdInput.inputVec[1])) {
-		return genError("argument to \\framerate must be an integer");
+		return genErrorAt(cmdInput.inputVec[1], "argument to \\framerate must be an integer, not " + cmdInput.inputVec[1]);
 	}
 	int framerate = stoi(cmdInput.inputVec[1]);
 	if (framerate <= 0) {
@@ -5347,7 +5360,7 @@ CmdOutput Session::cmdVariable(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	std::string plainVarName = cmdInput.inputVec[1];
 	if (startsWith(plainVarName, "\\")) {
-		return genError("the name of a variable is written without a backslash, e.g. \\var " + plainVarName.substr(1) + " 5");
+		return genErrorAt(plainVarName, "the name of a variable is written without a backslash, e.g. \\var " + plainVarName.substr(1) + " 5");
 	}
 	if (plainVarName.empty() || plainVarName.find('.') != std::string::npos || plainVarName.find('\\') != std::string::npos ||
 			plainVarName.find('"') != std::string::npos || isFloat(plainVarName)) {
@@ -5453,14 +5466,26 @@ CmdOutput Session::cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines)
 		if (operation == 4) {
 			if (resultIsString || isString) return genError(command + " takes numbers, not strings");
 			double divisor = std::stod(value);
-			if (divisor == 0) return genError(command + ": division by zero");
+			if (divisor == 0) return genErrorAt(cmdInput.inputVec[i], command + ": division by zero");
 			// the remainder of whole numbers is a whole number (e.g. 7 3 gives 1), and of other numbers a number (e.g. 7.5 2 gives 1.5)
 			if (isNumber(result) && isNumber(value)) result = std::to_string(std::stoll(result) % std::stoll(value));
 			else result = formatNumber(std::fmod(std::stod(result), divisor), true);
 			continue;
 		}
 		std::string error = operate(result, resultIsString, value, isString, operation, result, resultIsString);
-		if (!error.empty()) return genError(command + ": " + error);
+		if (!error.empty()) {
+			// the divisor that is 0, or the first string, which can only be added to
+			std::string cause = cmdInput.inputVec[i];
+			if (error.find("division by zero") == std::string::npos) {
+				for (size_t j = 1; j <= i; j++) {
+					if (isQuoted(cmdInput.inputVec[j])) {
+						cause = cmdInput.inputVec[j];
+						break;
+					}
+				}
+			}
+			return genErrorAt(cause, command + ": " + error);
+		}
 	}
 	return genOutput(resultIsString ? "\"" + result + "\"" : result);
 }
@@ -5636,7 +5661,10 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	// (see errorHint), e.g. h4 for "first character must be a note", or the last note for durations that don't fill the bar
 	melodicToken.clear();
 	std::pair<int, std::string> result = parseMelodicLineTokens(tokens, lineNum, numLines);
-	if (result.first == 3 && errorHint.empty() && !melodicToken.empty()) errorHint = melodicToken;
+	if (result.first == 3 && startsWith(result.second, "durations sum")) {
+		if (errorCause.empty()) errorCause = "\x02";
+	}
+	else if (result.first == 3 && errorHint.empty() && !melodicToken.empty()) errorHint = melodicToken;
 	return result;
 }
 
@@ -8169,6 +8197,10 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					std::string hint = (commands[1] == "delay" ? ", or to play it ahead of the score, see \\" + name + ".ahead" : "");
 					return std::make_pair(instrumentExists, genError(name + " has no " + commands[1] + " in its stack, see \\" + name + ".stack" + hint));
 				}
+				// a word after a dot is a method, and one that is none of the above is unknown (and not a melodic line)
+				else if (hasDot) {
+					return std::make_pair(instrumentExists, genErrorAt(commands[1], commands[1] + ": unknown method of " + commands[0]));
+				}
 				else {
 					if (parsingBars && barsIterCounter == 1 && !firstInstForBarsSet) {
 						firstInstForBarsIndex = lastInstrumentIndex;
@@ -8247,10 +8279,10 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 				if (bars.empty()) return std::make_pair(barLoopExists, genError(barLoopName + " has no bars"));
 				return std::make_pair(barLoopExists, exportScore(bars, commands[0].substr(1), {commands.begin() + 2, commands.end()}));
 			}
-			// \barname.add \inst c'4 d' e' f' adds the melodic line of an instrument to a bar (see addLineToBar())
-			if (commands.size() > 1 && commands[1] == "add" && hasDot) {
+			// \barname.insert \inst c'4 d' e' f' inserts the melodic line of an instrument in a bar (see addLineToBar())
+			if (commands.size() > 1 && commands[1] == "insert" && hasDot) {
 				if (sharedData.barsIndexes.find(commands[0]) == sharedData.barsIndexes.end()) {
-					return std::make_pair(barLoopExists, genError("\"add\" is a method of bars, and " + commands[0] + " is a loop"));
+					return std::make_pair(barLoopExists, genErrorAt(commands[0], "\"insert\" is a method of bars, and " + commands[0] + " is a loop"));
 				}
 				if (!isMainCmd) return std::make_pair(barLoopExists, genError(originalCommands[0] + " must be at the start of a line"));
 				return std::make_pair(barLoopExists, addLineToBar(commands[0], {commands.begin() + 2, commands.end()}, lineNum, numLines));
@@ -8336,7 +8368,7 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 				}
 				else if (commands.size() == 2) {
 					if (commands[1].compare("check") != 0 && sharedData.instrumentIndexes.find(commands[1]) == sharedData.instrumentIndexes.end()) {
-						return std::make_pair(barLoopExists, genError(commands[1] + ": unknown method to " + commands[0]));
+						return std::make_pair(barLoopExists, genErrorAt(commands[1], commands[1] + ": unknown method of " + commands[0]));
 					}
 					if (commands[1].compare("check") == 0) {
 						sequencer.setCheckLoop(barLoopName, 1);
@@ -9048,8 +9080,8 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 				size_t symbolNdx = (hasDot && commands.size() > 1 && commands[1] == "val" ? 2 : 1);
 				if (commands.size() > symbolNdx && std::find(symbols.begin(), symbols.end(), commands[symbolNdx]) != symbols.end()) {
 					std::string plain = varName.substr(1);
-					return std::make_pair(varExists, genError("a variable is given a new value with \\var, e.g. \\var " + plain + " 5, or \\var " + plain +
-							" \\add \\" + plain + " 1"));
+					return std::make_pair(varExists, genError("a variable is given a new value with its methods, e.g. \\" + plain + ".set 5, or \\" +
+							plain + ".add 1"));
 				}
 			}
 			// \x.set value gives the variable a new value, as \var gives it its first one (see variableValue())
@@ -9163,13 +9195,13 @@ std::vector<std::filesystem::path> Session::allSearchPaths() const
 //--------------------------------------------------------------
 CmdOutput Session::cmdPaths(CmdInput& cmdInput, int lineNum, int numLines)
 {
-	// \paths.init "path" ..., \paths.add "path" ..., \paths.remove "path" ..., and \paths.clear, as \insts.init, add, remove, and clear
-	// of the paths the user adds to the search paths, which come before them (see allSearchPaths()), and \paths alone gives all of them
+	// \paths.append "path" ..., \paths.remove "path" ..., and \paths.clear, of the paths the user adds to the search paths, which come
+	// before them, in the order they are appended (see allSearchPaths()), and \paths alone gives all of them
 	// a path is a string in double quotes, which starts with ~ for the home folder, and a relative one starts from the folder
 	// of the file of the pane (or the user's folder of LiveLily, if the pane has no file), and it must be a folder that exists
 	const std::string& command = cmdInput.inputVec[0];
 	if (command == "\\paths") {
-		if (cmdInput.inputVec.size() > 1) return genError("\\paths takes a method, e.g. \\paths.add \"~/lyv\", and alone it gives the search paths");
+		if (cmdInput.inputVec.size() > 1) return genError("\\paths takes a method, e.g. \\paths.append \"~/lyv\", and alone it gives the search paths");
 		std::vector<std::string> quoted;
 		for (const std::filesystem::path& path : allSearchPaths()) quoted.push_back("\"" + path.string() + "\"");
 		// at the start of a line it is printed, and inside a line it gives them (e.g. \print \paths)
@@ -9177,19 +9209,13 @@ CmdOutput Session::cmdPaths(CmdInput& cmdInput, int lineNum, int numLines)
 		return genOutput(quoted);
 	}
 	std::string method = command.substr(command.find('.') + 1);
-	if (method != "init" && method != "add" && method != "remove" && method != "clear") {
-		return genError(method + ": unknown method of \\paths, which has init, add, remove, and clear");
+	if (method != "append" && method != "remove" && method != "clear") {
+		return genErrorAt(method, method + ": unknown method of \\paths, which has append, remove, and clear");
 	}
 	if (method == "clear") {
 		if (cmdInput.inputVec.size() > 1) return genError("\\paths.clear takes no arguments");
 		userPaths.clear();
 		return CmdOutput();
-	}
-	if (method == "init" && !userPaths.empty()) {
-		return genError("paths have already been initialized, can only add, remove, or clear now");
-	}
-	if (method == "add" && userPaths.empty()) {
-		return genError("there are no paths to add to, set them with \\paths.init");
 	}
 	if (cmdInput.inputVec.size() < 2) {
 		return genError("\\paths." + method + " takes paths in double quotes, e.g. \\paths." + method + " \"~/lyv\"");
@@ -9199,7 +9225,7 @@ CmdOutput Session::cmdPaths(CmdInput& cmdInput, int lineNum, int numLines)
 	std::vector<std::string> writtenPaths;
 	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) {
 		const std::string& arg = cmdInput.inputVec[i];
-		if (!isQuoted(arg)) return genError("a path is a string in double quotes, e.g. \"~/lyv\"");
+		if (!isQuoted(arg)) return genErrorAt(arg, "a path is a string in double quotes, e.g. \"~/lyv\"");
 		std::string pathStr = arg.substr(1, arg.size() - 2);
 		if (pathStr.empty()) return genError("the path is empty");
 		if (pathStr[0] == '~' && (pathStr.size() == 1 || pathStr[1] == '/' || pathStr[1] == '\\')) {
@@ -9354,7 +9380,7 @@ CmdOutput Session::cmdImport(CmdInput& cmdInput, int lineNum, int numLines)
 		std::string name = cmdInput.inputVec[i];
 		if (isQuoted(name)) name = name.substr(1, name.size() - 2);
 		std::filesystem::path file = findImportFile(name);
-		if (file.empty()) return genError("couldn't find " + name + ".lyv in the folder of this file or in the search paths (see \\paths)");
+		if (file.empty()) return genErrorAt(cmdInput.inputVec[i], "couldn't find " + name + ".lyv in the folder of this file or in the search paths (see \\paths)");
 		// a file is run once, so running the lines that import it again doesn't define its lists or OSC servers again
 		// (\from defines its functions again, e.g. after they are changed in the file)
 		std::error_code error;
@@ -9385,7 +9411,7 @@ CmdOutput Session::cmdFrom(CmdInput& cmdInput, int lineNum, int numLines)
 		functions.push_back(function);
 	}
 	std::filesystem::path file = findImportFile(name);
-	if (file.empty()) return genError("couldn't find " + name + ".lyv in the folder of this file or in the search paths (see \\paths)");
+	if (file.empty()) return genErrorAt(cmdInput.inputVec[1], "couldn't find " + name + ".lyv in the folder of this file or in the search paths (see \\paths)");
 	return importFile(file, functions, numLines);
 }
 
@@ -9415,6 +9441,27 @@ std::string Session::expandEscapes(const std::string& text)
 
 //--------------------------------------------------------------
 CmdOutput Session::cmdEval(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// the argument is evaluated here (\eval is raw, see commandTable()), so that an error of the code it runs is highlighted at the
+	// argument as it is written (e.g. the string, or the variable that holds the code), as the code is not in the line
+	if (cmdInput.inputVec.size() < 2) return genError("\\eval takes code in a string, e.g. \\eval \"\\print 1\", or a variable that holds it");
+	std::vector<std::string> written = {cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end()};
+	if (written.size() >= 2 && written.front() == "{" && written.back() == "}") written = {written.begin() + 1, written.end() - 1};
+	CmdOutput evaluated = evalArgs(written, lineNum, numLines);
+	if (evaluated.errorCode == 3) return evaluated;
+	CmdInput codeInput = cmdInput;
+	codeInput.inputVec.resize(1);
+	codeInput.inputVec.insert(codeInput.inputVec.end(), evaluated.outputVec.begin(), evaluated.outputVec.end());
+	CmdOutput output = runEvalCode(codeInput, lineNum, numLines);
+	if (output.errorCode == 3) {
+		errorCause = genStrFromVec(written);
+		lineErrorHints.erase(lineNum);
+	}
+	return output;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::runEvalCode(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	// \eval "code" runs a string as LiveLily code, as if it were written in the pane, without typing it (see \editor.type)
 	// e.g. \eval \code, of a bar assembled in a variable, where \n is a new line and \t a tab, as \editor.type has them
@@ -9456,10 +9503,10 @@ CmdOutput Session::cmdEval(CmdInput& cmdInput, int lineNum, int numLines)
 //--------------------------------------------------------------
 CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<std::string>& args, int lineNum, int numLines)
 {
-	// the melodic line is written as in a bar, with its instrument, e.g. \b1.add \vla c4 d e f, or is the string of a variable
-	// (e.g. \b1.add \line), and the bar is defined again from its text with the line added, as if it were written in it
+	// the melodic line is written as in a bar, with its instrument, e.g. \b1.insert \vla c4 d e f, or is the string of a variable
+	// (e.g. \b1.insert \line), and the bar is defined again from its text with the line added, as if it were written in it
 	// so as a bar is defined again, not while the sequencer plays it, and an error in the line leaves the bar as it was
-	const std::string usage = barName + ".add takes the melodic line of an instrument, e.g. " + barName + ".add \\" +
+	const std::string usage = barName + ".insert takes the melodic line of an instrument, e.g. " + barName + ".insert \\" +
 		(sharedData.instruments.empty() ? std::string("inst") : sharedData.instruments.begin()->second.getName()) + " c'4 d' e' f'";
 	if (args.empty()) return genError(usage);
 	std::string line;
@@ -9477,7 +9524,7 @@ CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<st
 	std::string instName = line.substr(0, line.find_first_of(" \t."));
 	if (sharedData.instrumentIndexes.find(instName) == sharedData.instrumentIndexes.end()) return genError(usage);
 	auto barIt = sharedData.barsIndexes.find(barName);
-	if (inPlayingLoop(barIt->second)) return genError("can't add to bar " + barName.substr(1) + " while it's playing");
+	if (inPlayingLoop(barIt->second)) return genError("can't insert in bar " + barName.substr(1) + " while it's playing");
 	auto textIt = sharedData.barLines.find(barName);
 	if (textIt == sharedData.barLines.end()) return genError("bar " + barName.substr(1) + " has no text to add to");
 	std::string text = textIt->second;
@@ -9487,7 +9534,7 @@ CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<st
 		size_t first = barLine.find_first_not_of(" \t");
 		if (first == std::string::npos) continue;
 		std::string word = barLine.substr(first, barLine.find_first_of(" \t.", first) - first);
-		if (word == instName) return genError("bar " + barName.substr(1) + " has a line of " + instName + " already");
+		if (word == instName) return genErrorAt(instName, "bar " + barName.substr(1) + " has a line of " + instName + " already");
 	}
 	text = text.substr(0, closing);
 	if (!text.empty() && text.back() != '\n') text += '\n';
@@ -9508,7 +9555,7 @@ CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<st
 		}
 		lines.push_back(std::make_pair(lineNum, withSpaces));
 	}
-	return runLines(lines, numLines, barName + ".add");
+	return runLines(lines, numLines, barName + ".insert");
 }
 
 //--------------------------------------------------------------
@@ -9724,4 +9771,13 @@ CmdOutput Session::variableValue(const std::vector<std::string>& valueTokens, co
 		return genError(token + " is not defined, a string is written in double quotes, e.g. \"" + token + "\"");
 	}
 	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::genErrorAt(const std::string& cause, const std::string& message)
+{
+	// an error whose cause is written in the line (e.g. a value, or a name), which the editor highlights (see errorCause), the cause
+	// of the innermost command that gives an error, as the errors of the commands around it come from it
+	if (errorCause.empty()) errorCause = cause;
+	return genError(message);
 }

@@ -5054,16 +5054,33 @@ std::pair<int, std::string> Editor::findErrorSpan(const std::string& text, const
 		words.push_back(std::make_pair((int)i, text.substr(i, end - i)));
 		i = end;
 	}
-	// a word of the line that is the word, or, if inside is true, that has it inside (e.g. c''4 in [c''4)
-	auto find = [&words](const std::string& word, bool inside) -> int {
+	// a word of the line that is the word, or, if inside is true, that has it inside (e.g. c''4 in [c''4), standing on its own
+	// there, without a letter or a digit right before or after it (so a is not found in \greater, nor osuch in \nosuch)
+	auto standsAlone = [](const std::string& str, size_t at, size_t length) {
+		bool before = (at == 0 || !isalnum((unsigned char)str[at-1]) || !isalnum((unsigned char)str[at]));
+		size_t after = at + length;
+		bool behind = (after >= str.size() || !isalnum((unsigned char)str[after]) || !isalnum((unsigned char)str[after-1]));
+		return before && behind;
+	};
+	auto find = [&words, &standsAlone](const std::string& word, bool inside) -> int {
 		for (const auto& w : words) if (w.second == word) return w.first;
-		if (!inside) return -1;
+		if (!inside || word.empty()) return -1;
 		for (const auto& w : words) {
-			size_t at = w.second.find(word);
-			if (at != std::string::npos) return w.first + (int)at;
+			for (size_t at = w.second.find(word); at != std::string::npos; at = w.second.find(word, at + 1)) {
+				if (standsAlone(w.second, at, word.size())) return w.first + (int)at;
+			}
 		}
 		return -1;
 	};
+	// the cause a command names (after \x01, see Session::genErrorAt()), which can have spaces (e.g. a string), found in the line
+	// as it is written, and \x02, an error of the whole line, which has nothing to highlight
+	if (!hint.empty() && hint[0] == '\x01') {
+		std::string cause = hint.substr(1);
+		if (cause == "\x02") return std::make_pair(-1, std::string());
+		for (size_t at = text.find(cause); !cause.empty() && at != std::string::npos; at = text.find(cause, at + 1)) {
+			if (standsAlone(text, at, cause.size())) return std::make_pair((int)at, cause);
+		}
+	}
 	// the words of the message that are written as in code (with a backslash, a digit, a quote, or other characters than letters)
 	// e.g. \nothere, 2.5, c''4, or "a", or longer words that are words of the line, and the last of them that the line has is the
 	// cause, as messages name it after what it is (e.g. \bitand takes whole numbers, not 2.5)
@@ -5098,14 +5115,21 @@ std::pair<int, std::string> Editor::findErrorSpan(const std::string& text, const
 	}
 	if (found.first > -1) return found;
 	// otherwise the hint, e.g. the command that gave the error
-	if (!hint.empty()) {
-		int col = find(hint, true);
-		if (col > -1) return std::make_pair(col, hint);
-		// $[...] is written as \arg when it runs (see Session::rewriteArgIndexes())
+	if (!hint.empty() && hint[0] != '\x01') {
+		// $[...] is written as \arg when it runs (see Session::rewriteArgIndexes()), and it is highlighted up to its closing bracket
 		if (hint == "\\arg") {
 			size_t at = text.find("$[");
-			if (at != std::string::npos) return std::make_pair((int)at, std::string("$["));
+			if (at != std::string::npos) {
+				int depth = 0;
+				for (size_t end = at + 1; end < text.size(); end++) {
+					if (text[end] == '[') depth++;
+					else if (text[end] == ']' && --depth == 0) return std::make_pair((int)at, text.substr(at, end - at + 1));
+				}
+				return std::make_pair((int)at, std::string("$["));
+			}
 		}
+		int col = find(hint, true);
+		if (col > -1) return std::make_pair(col, hint);
 	}
 	return std::make_pair(-1, std::string());
 }
@@ -5115,9 +5139,84 @@ void Editor::setErrorSpan(int lineNum, const std::string& message, const std::st
 {
 	auto it = allLines.find(lineNum);
 	if (it == allLines.end()) return;
-	std::pair<int, std::string> span = findErrorSpan(withSpaces(it->second.str), message, hint);
+	const std::string text = withSpaces(it->second.str);
+	it->second.errorCol = -1;
+	it->second.errorText.clear();
+	// a line of one word (e.g. \break) is the cause of its error, so nothing more is highlighted in it (its words are counted
+	// before its comment, strings included, e.g. \x.sub "a" has two)
+	std::vector<bool> code = codePositions(text);
+	int commentStart = commentStartOf(text);
+	int numWords = 0;
+	for (int i = 0; i < commentStart; i++) {
+		if (!isspace((unsigned char)text[i]) && (i == 0 || isspace((unsigned char)text[i-1]))) numWords++;
+	}
+	// unless the parser names a part of it as the cause (e.g. the method of \score.nomethod)
+	bool partOfWord = (!hint.empty() && hint[0] == '\x01' && hint.size() > 1 && hint[1] != '\x02' &&
+			text.find_first_not_of(' ') != std::string::npos && text.substr(text.find_first_not_of(' ')).rfind(hint.substr(1), 0) != 0);
+	if (numWords < 2 && !partOfWord) return;
+	std::pair<int, std::string> span = bracketErrorSpan(text, code, message);
+	if (span.first < 0) span = findErrorSpan(text, message, hint);
 	it->second.errorCol = span.first;
 	it->second.errorText = span.second;
+}
+
+//--------------------------------------------------------------
+std::pair<int, std::string> Editor::bracketErrorSpan(const std::string& text, const std::vector<bool>& code, const std::string& message)
+{
+	// the brackets of the errors of the brackets of a melodic line, which name nothing of the line: the bracket that is not balanced
+	// (a square bracket, or an angle bracket of a chord), a beam inside another one (up to its closing bracket), and a beam of one note
+	auto isCode = [&](size_t i) { return i < code.size() && code[i]; };
+	// the closing square bracket of the one at a position, or npos
+	auto closingOf = [&](size_t open) -> size_t {
+		int depth = 0;
+		for (size_t i = open; i < text.size(); i++) {
+			if (!isCode(i)) continue;
+			if (text[i] == '[') depth++;
+			else if (text[i] == ']' && --depth == 0) return i;
+		}
+		return std::string::npos;
+	};
+	if (message == "brackets are not balanced") {
+		std::vector<size_t> open;
+		for (size_t i = 0; i < text.size(); i++) {
+			if (!isCode(i)) continue;
+			char c = text[i];
+			bool chordOpen = (c == '<' && !(i > 0 && text[i-1] == '\\'));
+			bool chordClose = (c == '>' && !(i > 0 && (text[i-1] == '\\' || text[i-1] == '-')));
+			if (c == '[' || chordOpen) open.push_back(i);
+			else if (c == ']' || chordClose) {
+				char opening = (c == ']' ? '[' : '<');
+				if (open.empty() || text[open.back()] != opening) return std::make_pair((int)i, std::string(1, c));
+				open.pop_back();
+			}
+		}
+		if (!open.empty()) return std::make_pair((int)open.front(), std::string(1, text[open.front()]));
+	}
+	else if (message == "a beam can't start inside another beam" || message == "a beam connects two or more notes") {
+		bool nested = (message[2] == 'b' && message.find("inside") != std::string::npos);
+		int depth = 0;
+		for (size_t i = 0; i < text.size(); i++) {
+			if (!isCode(i)) continue;
+			if (text[i] == ']') depth--;
+			if (text[i] != '[') continue;
+			depth++;
+			size_t close = closingOf(i);
+			if (close == std::string::npos) continue;
+			// a group followed by * and a number is repeated, and is not a beam
+			size_t after = text.find_first_not_of(' ', close + 1);
+			bool repeated = (after != std::string::npos && text[after] == '*');
+			if (repeated) continue;
+			std::string group = text.substr(i, close - i + 1);
+			if (nested && depth > 1) return std::make_pair((int)i, group);
+			if (!nested) {
+				std::string inside = group.substr(1, group.size() - 2);
+				size_t first = inside.find_first_not_of(' ');
+				if (first != std::string::npos && inside.find(' ', first) == std::string::npos) return std::make_pair((int)i, group);
+				if (first != std::string::npos && inside.find_first_not_of(' ', inside.find(' ', first)) == std::string::npos) return std::make_pair((int)i, group);
+			}
+		}
+	}
+	return std::make_pair(-1, std::string());
 }
 
 //--------------------------------------------------------------

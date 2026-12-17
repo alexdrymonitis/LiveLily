@@ -323,6 +323,8 @@ class Editor
 		void setErrorSpan(int lineNum, const std::string& message, const std::string& hint);
 		// the unmatched curly bracket of a line, the one left open (opening is true) or the one that closes nothing
 		void setBracketErrorSpan(int lineNum, bool opening);
+		// the bracket an error of the brackets of a melodic line comes from (see setErrorSpan()), or -1
+		std::pair<int, std::string> bracketErrorSpan(const std::string& text, const std::vector<bool>& code, const std::string& message);
 		// the column and the characters of the cause of an error in a line (with spaces for tabs), or -1 and empty if none is found
 		static std::pair<int, std::string> findErrorSpan(const std::string& text, const std::string& message, const std::string& hint);
 		std::string getTracebackStr(int lineNum);

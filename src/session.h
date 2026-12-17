@@ -152,8 +152,8 @@ class Session
 			// goto and locate take a bar or loop name, and check takes a number
 			{{NameKind::loop, ""}, {ArgsMode::values, true}}, {{NameKind::loop, "*"}, {ArgsMode::values, true}},
 			{{NameKind::loop, "goto"}, {ArgsMode::raw}}, {{NameKind::loop, "locate"}, {ArgsMode::raw}}, {{NameKind::loop, "check"}, {ArgsMode::values}},
-			// add takes a melodic line as it is written (see addLineToBar())
-			{{NameKind::loop, "add"}, {ArgsMode::raw}},
+			// insert takes a melodic line as it is written (see addLineToBar())
+			{{NameKind::loop, "insert"}, {ArgsMode::raw}},
 			// the set method of a variable takes its value as it is written, as \var does (see Session::variableValue())
 			{{NameKind::variable, "set"}, {ArgsMode::raw}},
 			// an item of a list takes no arguments, and traverse runs its lines later
@@ -444,8 +444,12 @@ class Session
 		CmdOutput cmdFrom(CmdInput& cmdInput, int lineNum, int numLines);
 		// \eval "code" runs a string as code, and inside a line gives the value of one line of code
 		CmdOutput cmdEval(CmdInput& cmdInput, int lineNum, int numLines);
+		// the code of \eval, with its argument evaluated
+		CmdOutput runEvalCode(CmdInput& cmdInput, int lineNum, int numLines);
 		// \and, \or, \xor, and the bitwise \bitand, \bitor, \bitxor, \bitleft, and \bitright, of the values after them
 		CmdOutput cmdLogic(CmdInput& cmdInput, int lineNum, int numLines);
+		// an error, with the characters of the line that cause it, which the editor highlights (see errorCause in parser.cpp)
+		CmdOutput genErrorAt(const std::string& cause, const std::string& message);
 		// \arg x gives the argument at the index x of the function that runs, as $[x] does (see rewriteArgIndexes())
 		CmdOutput cmdArg(CmdInput& cmdInput, int lineNum, int numLines);
 		// the argument at an index, which is a value (e.g. 3, or what \add \i 1 gives), or an error
@@ -458,7 +462,7 @@ class Session
 		static std::string strayRoundError(const std::vector<std::string>& tokens);
 		// whether a value holds, as the condition of \if: unless it is 0 or empty
 		bool valueHolds(const std::string& value);
-		// \barname.add \inst notes: the bar defined again from its text, with the melodic line of an instrument it has no line of
+		// \barname.insert \inst notes: the bar defined again from its text, with the melodic line of an instrument it has no line of
 		CmdOutput addLineToBar(const std::string& barName, const std::vector<std::string>& args, int lineNum, int numLines);
 		// a text with \n as new lines and \t as tabs, unless they start a command or a name (e.g. \time), for \editor.type and \eval
 		std::string expandEscapes(const std::string& text);
