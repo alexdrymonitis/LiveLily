@@ -43,7 +43,14 @@ static thread_local std::string errorCause;
 // the hint the editor gets for an error: the cause, after \x01, if there is one, and otherwise the command that gave it (see errorHint)
 static std::string errorHintForEditor()
 {
-	return errorCause.empty() ? errorHint : "\x01" + errorCause;
+	// (and after the cause, and another \x01, the command, which the editor highlights if the cause is not in the line, e.g. the value of
+	// a variable)
+	return errorCause.empty() ? errorHint : "\x01" + errorCause + "\x01" + errorHint;
+}
+// a name as it is written after its command (e.g. foo of \loop foo), which the session stores with a backslash (\foo)
+static std::string withoutBackslash(const std::string& name)
+{
+	return (startsWith(name, "\\") ? name.substr(1) : name);
 }
 // the hint of the first error of every line that runs from the editor, kept until its error is shown at the end of the lines
 // that run together, after the lines after it have run (see parseLines())
@@ -1629,7 +1636,12 @@ CmdOutput Session::evalArgs(const std::vector<std::string>& args, int lineNum, i
 	// the arguments are evaluated as the arguments of a command, after a placeholder for that command, which evaluateTokens() leaves as it is
 	// ($n is replaced in the lines of \repeat, so it is an error anywhere else, and {$[x]} in a string is replaced by an argument)
 	std::string strayRound = strayRoundError(args);
-	if (!strayRound.empty()) return genError(strayRound);
+	if (!strayRound.empty()) {
+		for (const std::string& arg : args) {
+			if (startsWith(arg, "$n")) return genErrorAt(arg, strayRound);
+		}
+		return genError(strayRound);
+	}
 	std::vector<std::string> interpolated = args;
 	for (std::string& arg : interpolated) {
 		CmdOutput error = interpolateArgIndexes(arg, lineNum, numLines);
@@ -1661,6 +1673,7 @@ std::string Session::nameTakenError(const std::string& name, NameKind kind)
 		{NameKind::function, "a function"}, {NameKind::list, "a list"}, {NameKind::oscClient, "an OSC client"},
 		{NameKind::oscServer, "an OSC server"}, {NameKind::group, "a group"}
 	};
+	if (errorCause.empty()) errorCause = name.substr(1);
 	return name.substr(1) + " can't be the name of " + kindNames.at(kind) + ", " + name + " is " + kindNames.at(existing);
 }
 
@@ -1804,9 +1817,13 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 		case NameKind::group: p = isGroup(cmdInput.inputVec, lineNum, numLines); break;
 		case NameKind::none: break;
 	}
-	if (p.first) return p.second;
+	if (p.first) {
+		// an error of a name (e.g. of a method of a bar or of a variable) is of the name with its method, as an error of a command is
+		if (p.second.errorCode == 3 && errorHint.empty()) errorHint = cmdInput.inputVec[0];
+		return p.second;
+	}
 	if (errorHint.empty()) errorHint = cmdInput.inputVec[0];
-	return genError(cmdInput.inputVec[0] + ": unknown command");
+	return genErrorAt(cmdInput.inputVec[0], cmdInput.inputVec[0] + ": unknown command");
 }
 
 //--------------------------------------------------------------
@@ -2011,14 +2028,14 @@ CmdOutput Session::cmdTime(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	else {
 		barError = true;
-		return genError(numeratorStr + " is not an int");
+		return genErrorAt(numeratorStr, numeratorStr + " is not an int");
 	}
 	if (isNumber(denominatorStr)) {
 		denominatorLocal = stoi(denominatorStr);
 	}
 	else {
 		barError = true;
-		return genError(denominatorStr + " is not an int");
+		return genErrorAt(denominatorStr, denominatorStr + " is not an int");
 	}
 	if (numeratorLocal == 0 || denominatorLocal == 0) {
 		barError = true;
@@ -2129,12 +2146,12 @@ CmdOutput Session::cmdTempo(CmdInput& cmdInput, int lineNum, int numLines)
 			}
 			if (!isNumber(cmdInput.inputVec[3])) {
 				barError = true;
-				return genError(cmdInput.inputVec[3] + " is not a number");
+				return genErrorAt(cmdInput.inputVec[3], cmdInput.inputVec[3] + " is not a number");
 			}
 			int tempoVal = stoi(cmdInput.inputVec[3]);
 			if (tempoVal <= 0) {
 				barError = true;
-				return genError("tempo can't be zero or negative");
+				return genErrorAt(cmdInput.inputVec[3], "the tempo must be greater than 0, not " + cmdInput.inputVec[3]);
 			}
 			sharedData.BPMMultiplier[bar] = getBaseDurValue(cmdInput.inputVec[1], sharedData.denominator[bar]);
 			sharedData.beatAtValues[bar] = {sharedData.BPMMultiplier[bar]};
@@ -2166,7 +2183,7 @@ CmdOutput Session::cmdTempo(CmdInput& cmdInput, int lineNum, int numLines)
 			int tempoVal = stoi(cmdInput.inputVec[1]);
 			if (tempoVal <= 0) {
 				barError = true;
-				return genError("tempo can't be zero or negative");
+				return genErrorAt(cmdInput.inputVec[1], "the tempo must be greater than 0, not " + cmdInput.inputVec[1]);
 			}
 			sharedData.BPMTempi[bar] = tempoVal;
 			// convert BPM to ms
@@ -2183,7 +2200,7 @@ CmdOutput Session::cmdTempo(CmdInput& cmdInput, int lineNum, int numLines)
 		}
 		else {
 			barError = true;
-			return genError(cmdInput.inputVec[1] + " is not a number");
+			return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[1] + " is not a number");
 		}
 	}
 	// store the tempo information to the barLines string
@@ -2274,7 +2291,7 @@ CmdOutput Session::cmdTuplet(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	std::pair<int, int> ratio = tupletRatio(cmdInput.inputVec[1]);
 	if (ratio.first == 0) {
-		return genError("badly formatted tuplet ratio " + cmdInput.inputVec[1] + ", it must be two numbers greater than zero, e.g. 3/2");
+		return genErrorAt(cmdInput.inputVec[1], "badly formatted tuplet ratio " + cmdInput.inputVec[1] + ", it must be two numbers greater than zero, e.g. 3/2");
 	}
 	// the tuplet stays in the melodic line as it is, with its notes inside curly brackets (e.g. \tuplet 3/2 { c8 d e })
 	// and parseMelodicLine() determines which notes it includes, so tuplets can be nested to any depth
@@ -2303,7 +2320,7 @@ CmdOutput Session::cmdOttava(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	std::pair<bool, int> ottava = ottavaValue(cmdInput.inputVec[1]);
 	if (!ottava.first) {
-		return genError("argument to \\ottava must be a number between -2 and 2");
+		return genErrorAt(cmdInput.inputVec[1], "argument to \\ottava must be a number between -2 and 2, not " + cmdInput.inputVec[1]);
 	}
 	// the ottava stays in the melodic line as it is, and applies to all the notes after it, until the next \ottava
 	// parseMelodicLine() stores it with the notes
@@ -2413,7 +2430,7 @@ CmdOutput Session::cmdClef(CmdInput& cmdInput, int lineNum, int numLines)
 		clefNdx = 3;
 	}
 	else {
-		return genError("unknown clef");
+		return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[1] + ": unknown clef, which is treble, bass, alto, or perc");
 	}
 	if (sharedData.instruments[lastInstrumentIndex].sendToPart) {
 		OscMessage m;
@@ -2475,21 +2492,21 @@ CmdOutput Session::cmdEuclide(CmdInput& cmdInput, int lineNum, int numLines)
 		durStr = cmdInput.inputVec[3];
 		int dur = std::stoi(durStr);
 		if (std::find(dursArr.begin(), dursArr.end(), dur) == dursArr.end()) {
-			return genError(durStr + ": invalid duration");
+			return genErrorAt(durStr, durStr + ": invalid duration");
 		}
 		// every dot adds half of the previous value
 		int numDots = (int)(durStr.size() - std::to_string(dur).size());
 		int value = 64 / dur;
 		onsetLength = value;
 		for (int i = 0; i < numDots; i++) {
-			if (value % 2 != 0) return genError(durStr + ": too many dots for this duration");
+			if (value % 2 != 0) return genErrorAt(durStr, durStr + ": too many dots for this duration");
 			value /= 2;
 			onsetLength += value;
 		}
 		notesStart = 4;
 		if (cmdInput.inputVec.size() > 4 && isNumber(cmdInput.inputVec[4])) {
 			offset = std::stoi(cmdInput.inputVec[4]);
-			if (offset < 0) return genError("the offset can't be negative");
+			if (offset < 0) return genErrorAt(cmdInput.inputVec[4], "the offset must be 0 or more, not " + cmdInput.inputVec[4]);
 			notesStart = 5;
 		}
 	}
@@ -2504,7 +2521,7 @@ CmdOutput Session::cmdEuclide(CmdInput& cmdInput, int lineNum, int numLines)
 			dynamics.push_back(cmdInput.inputVec[i]);
 		}
 		else if (startsWith(cmdInput.inputVec[i], "\\")) {
-			return genError(cmdInput.inputVec[i] + ": \\euclide takes notes and dynamics after its numbers");
+			return genErrorAt(cmdInput.inputVec[i], cmdInput.inputVec[i] + ": \\euclide takes notes and dynamics after its numbers");
 		}
 		else {
 			notes.push_back(cmdInput.inputVec[i]);
@@ -2662,7 +2679,7 @@ CmdOutput Session::cmdPpqn(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("\\ppqn command takes one argument only");
 	}
 	if (!isNumber(cmdInput.inputVec[1])) {
-		return genError("the argument to \\ppqn must be a number");
+		return genErrorAt(cmdInput.inputVec[1], "the argument to \\ppqn must be a number, not " + cmdInput.inputVec[1]);
 	}
 	int PPQNLocal = stoi(cmdInput.inputVec[1]);
 	if (PPQNLocal != 24 && PPQNLocal != 48 && PPQNLocal != 96) {
@@ -2690,7 +2707,7 @@ CmdOutput Session::cmdMidiclock(CmdInput& cmdInput, int lineNum, int numLines)
 		sequencer.setSendMidiClock(false);
 	}
 	else {
-		return genError(cmdInput.inputVec[1] + ": unknown argument, \\midiclock takes on or off");
+		return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[1] + ": unknown argument, \\midiclock takes on or off");
 	}
 	return CmdOutput();
 }
@@ -2768,7 +2785,7 @@ CmdOutput Session::cmdIf(CmdInput& cmdInput, int lineNum, int numLines)
 			CmdOutput evaluated = evalArgs(condition, lineNum, numLines);
 			if (evaluated.errorCode == 3) return evaluated;
 			if (evaluated.outputVec.size() != 1) {
-				return genError("the condition of " + command + " is one value, e.g. \\equal {$1 on}, not " + genStrFromVec(evaluated.outputVec));
+				return genErrorAt(genStrFromVec(evaluated.outputVec), "the condition of " + command + " is one value, e.g. \\equal {$1 on}, not " + genStrFromVec(evaluated.outputVec));
 			}
 			std::string value = evaluated.outputVec[0];
 			if (isQuoted(value)) value = value.substr(1, value.size() - 2);
@@ -2992,11 +3009,11 @@ CmdOutput Session::cmdBreak(CmdInput& cmdInput, int lineNum, int numLines)
 	if (cmdInput.inputVec.size() > 2) return genError("\\break takes no arguments, or the number of loops it ends");
 	if (cmdInput.inputVec.size() == 2) {
 		if (!isNumber(cmdInput.inputVec[1]) || stoi(cmdInput.inputVec[1]) < 1) {
-			return genError("\\break takes the number of loops it ends, from 1, not " + cmdInput.inputVec[1]);
+			return genErrorAt(cmdInput.inputVec[1], "\\break takes the number of loops it ends, from 1, not " + cmdInput.inputVec[1]);
 		}
 		levels = stoi(cmdInput.inputVec[1]);
 		if (levels > loopState.depth) {
-			return genError("\\break " + cmdInput.inputVec[1] + ": there " + (loopState.depth == 1 ? "is 1 loop" : "are " + std::to_string(loopState.depth) + " loops") + " around it");
+			return genErrorAt(cmdInput.inputVec[1], "\\break " + cmdInput.inputVec[1] + ": there " + (loopState.depth == 1 ? "is 1 loop" : "are " + std::to_string(loopState.depth) + " loops") + " around it");
 		}
 	}
 	loopState.breakLevels = levels;
@@ -3150,7 +3167,7 @@ CmdOutput Session::cmdRepeat(CmdInput& cmdInput, int lineNum, int numLines)
 	CmdOutput evaluated = evalArgs({tokens.begin(), tokens.begin() + countEnd}, lineNum, numLines);
 	if (evaluated.errorCode == 3) return evaluated;
 	if (evaluated.outputVec.size() != 1 || !isNumber(evaluated.outputVec[0]) || stoi(evaluated.outputVec[0]) < 0) {
-		return genError("\\repeat runs its lines a whole number of times, from 0, not " + genStrFromVec(evaluated.outputVec));
+		return genErrorAt(genStrFromVec(evaluated.outputVec), "\\repeat runs its lines a whole number of times, from 0, not " + genStrFromVec(evaluated.outputVec));
 	}
 	int count = stoi(evaluated.outputVec[0]);
 	// the lines, up to their closing curly bracket, in this line or in the lines below it
@@ -3211,7 +3228,8 @@ CmdOutput Session::runRepeat(int numLines)
 		}
 		std::string roundError;
 		std::vector<std::pair<int, std::string>> roundLines = linesOfRound(lines, round, roundError);
-		if (!roundError.empty()) return genError(roundError);
+		// the error names $n with what is written after it (e.g. $n*2: arithmetic is done with commands, see linesOfRound())
+		if (!roundError.empty()) return genErrorAt(roundError.substr(0, roundError.find(':')), roundError);
 		output = runLines(roundLines, numLines, "\\repeat");
 		if (output.errorCode == 3) {
 			loopState.breakLevels = 0;
@@ -3240,7 +3258,7 @@ CmdOutput Session::cmdOsc(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("OSC client already exists");
 	}
 	if (isReservedName(oscClientName)) {
-		return genError(cmdInput.inputVec[1] + " can't be the name of an OSC client, " + oscClientName + " is a command");
+		return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[1] + " can't be the name of an OSC client, " + oscClientName + " is a command");
 	}
 	std::string taken = nameTakenError(oscClientName, NameKind::oscClient);
 	if (!taken.empty()) return genError(taken);
@@ -3257,7 +3275,7 @@ CmdOutput Session::cmdOscserver(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	std::string oscServerName = "\\" + cmdInput.inputVec[1];
 	if (isReservedName(oscServerName)) {
-		return genError(cmdInput.inputVec[1] + " can't be the name of an OSC server, " + oscServerName + " is a command");
+		return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[1] + " can't be the name of an OSC server, " + oscServerName + " is a command");
 	}
 	std::string taken = nameTakenError(oscServerName, NameKind::oscServer);
 	if (!taken.empty()) return genError(taken);
@@ -3381,7 +3399,7 @@ CmdOutput Session::cmdInsts(CmdInput& cmdInput, int lineNum, int numLines)
 			std::string name = (startsWith(commands[i], "\\") ? commands[i] : "\\" + commands[i]);
 			auto instIt = sharedData.instrumentIndexes.find(name);
 			if (instIt == sharedData.instrumentIndexes.end()) {
-				return genError(commands[i] + ": unknown instrument");
+				return genErrorAt(commands[i], commands[i] + ": unknown instrument");
 			}
 			if (std::find(toRemove.begin(), toRemove.end(), instIt->second) == toRemove.end()) toRemove.push_back(instIt->second);
 		}
@@ -3409,7 +3427,7 @@ CmdOutput Session::cmdInsts(CmdInput& cmdInput, int lineNum, int numLines)
 				return genError("instrument names can't start with a backslash");
 			}
 			if (isReservedName("\\" + *it)) {
-				return genError(*it + " can't be an instrument name, \\" + *it + " is a command");
+				return genErrorAt(*it, *it + " can't be an instrument name, \\" + *it + " is a command");
 			}
 			std::string taken = nameTakenError("\\" + *it, NameKind::instrument);
 			if (!taken.empty()) return genError(taken);
@@ -3478,10 +3496,10 @@ CmdOutput Session::cmdMerge(CmdInput& cmdInput, int lineNum, int numLines)
 	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) {
 		auto instIt = sharedData.instrumentIndexes.find(cmdInput.inputVec[i]);
 		if (instIt == sharedData.instrumentIndexes.end()) {
-			return genError(cmdInput.inputVec[i] + ": unknown instrument");
+			return genErrorAt(cmdInput.inputVec[i], cmdInput.inputVec[i] + ": unknown instrument");
 		}
 		if (std::find(insts.begin(), insts.end(), instIt->second) != insts.end()) {
-			return genError(cmdInput.inputVec[i] + " is given more than once");
+			return genErrorAt(cmdInput.inputVec[i], cmdInput.inputVec[i] + " is given more than once");
 		}
 		insts.push_back(instIt->second);
 	}
@@ -3520,12 +3538,12 @@ CmdOutput Session::cmdGroup(CmdInput& cmdInput, int lineNum, int numLines)
 			// otherwise, if we're not at the last argument, again we raise an error as only the last argument
 			// can be the name of the group, the previous arguments must be instrument names
 			if (cmdInput.inputVec.size() == 3 || i < cmdInput.inputVec.size() - 1) {
-				return genError(cmdInput.inputVec[i] + ": unknown instrument");
+				return genErrorAt(cmdInput.inputVec[i], cmdInput.inputVec[i] + ": unknown instrument");
 			}
 			else if (i == cmdInput.inputVec.size()-1) {
 				groupName = "\\" + cmdInput.inputVec[i];
 				if (isReservedName(groupName)) {
-					return genError(cmdInput.inputVec[i] + " can't be a group name, " + groupName + " is a command");
+					return genErrorAt(cmdInput.inputVec[i], cmdInput.inputVec[i] + " can't be a group name, " + groupName + " is a command");
 				}
 				std::string taken = nameTakenError(groupName, NameKind::group);
 				if (!taken.empty()) return genError(taken);
@@ -3702,7 +3720,7 @@ CmdOutput Session::cmdCursor(CmdInput& cmdInput, int lineNum, int numLines)
 		frontend->showMouseCursor(true);
 	}
 	else {
-		return genError("unknown argument for \\cursor");
+		return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[1] + ": unknown argument to \\cursor, which takes hide or show");
 	}
 	return CmdOutput();
 }
@@ -3732,7 +3750,7 @@ CmdOutput Session::cmdBar(CmdInput& cmdInput, int lineNum, int numLines)
 		// (the bars of a \bars that is defined again are, see cmdBars())
 		if (parsingBars && redefiningBarsCount == 0) {
 			barError = true;
-			return genError((std::string)"bar " + barName.substr(1) + (std::string)" already exists");
+			return genErrorAt(barName.substr(1), (std::string)"bar " + barName.substr(1) + (std::string)" already exists");
 		}
 		if (inPlayingLoop(barExists->second)) {
 			barError = true;
@@ -3805,7 +3823,7 @@ CmdOutput Session::cmdLoop(CmdInput& cmdInput, int lineNum, int numLines)
 		// a loop can be defined again, unless the sequencer plays it, and it keeps its index
 		// (a bar is a loop too, of itself, which \loop doesn't define again)
 		if (sharedData.barsIndexes.find(loopName) != sharedData.barsIndexes.end()) {
-			return genError((std::string)"loop " + loopName + (std::string)" already exists");
+			return genErrorAt(withoutBackslash(loopName), (std::string)"loop " + loopName + (std::string)" already exists");
 		}
 		if (inPlayingLoop(loopExists->second)) {
 			return genError("can't update loop while it's playing");
@@ -3868,7 +3886,7 @@ CmdOutput Session::cmdBars(CmdInput& cmdInput, int lineNum, int numLines)
 			if (count == 0) {
 				barError = true;
 				parsingBars = false;
-				return genError("loop " + multiBarsName + " already exists, and is not a set of \\bars");
+				return genErrorAt(withoutBackslash(multiBarsName), "loop " + multiBarsName + " already exists, and is not a set of \\bars");
 			}
 			bool playing = inPlayingLoop(barsExist->second);
 			for (int i = 1; i <= count && !playing; i++) playing = inPlayingLoop(sharedData.barsIndexes["\\" + multiBarsName + "-" + std::to_string(i)]);
@@ -3912,7 +3930,7 @@ CmdOutput Session::exportScore(const std::vector<ExportBar>& bars, const std::st
 	if (args.empty() || args.size() > 2) return genError(usage);
 	const std::string& format = args[0];
 	std::string extension = (format == "xml" ? ".musicxml" : (format == "mxl" ? ".mxl" : (format == "midi" ? ".mid" : "")));
-	if (extension.empty()) return genError(format + ": " + usage);
+	if (extension.empty()) return genErrorAt(format, format + ": " + usage);
 	std::string path = (args.size() == 2 ? args[1] : name + extension);
 	if (path.size() > 1 && path.front() == '"' && path.back() == '"') path = path.substr(1, path.size() - 2);
 	if (path.empty()) return genError(usage);
@@ -3955,7 +3973,7 @@ CmdOutput Session::cmdTrill(CmdInput& cmdInput, int lineNum, int numLines)
 			return genError("\\trill.speed takes one argument, the number of notes a trill plays in a second");
 		}
 		double speed = std::stod(cmdInput.inputVec[1]);
-		if (speed < 1 || speed > 50) return genError("the speed of trills must be from 1 to 50 notes in a second, not " + cmdInput.inputVec[1]);
+		if (speed < 1 || speed > 50) return genErrorAt(cmdInput.inputVec[1], "the speed of trills must be from 1 to 50 notes in a second, not " + cmdInput.inputVec[1]);
 		sharedData.trillSpeed = (float)speed;
 		return CmdOutput();
 	}
@@ -3976,7 +3994,7 @@ CmdOutput Session::cmdTrill(CmdInput& cmdInput, int lineNum, int numLines)
 	static const std::string letters = "cdefgab";
 	static const int semitones[] = {0, 2, 4, 5, 7, 9, 11};
 	size_t letter = (to.empty() ? std::string::npos : letters.find(to[0]));
-	if (letter == std::string::npos) return genError(to + ": \\trill.to takes natural, semitone, wholetone, or a note");
+	if (letter == std::string::npos) return genErrorAt(to, to + ": \\trill.to takes natural, semitone, wholetone, or a note");
 	double pitch = 48 + semitones[letter];
 	size_t pos = 1;
 	while (pos + 1 < to.size() && (to[pos] == 'i' || to[pos] == 'e') && (to[pos+1] == 's' || to[pos+1] == 'h')) {
@@ -3988,7 +4006,7 @@ CmdOutput Session::cmdTrill(CmdInput& cmdInput, int lineNum, int numLines)
 		pitch += (to[pos] == '\'' ? 12 : -12);
 		pos++;
 	}
-	if (pos != to.size()) return genError(to + ": \\trill.to takes natural, semitone, wholetone, or a note");
+	if (pos != to.size()) return genErrorAt(to, to + ": \\trill.to takes natural, semitone, wholetone, or a note");
 	sharedData.trillTo = 3;
 	sharedData.trillToNote = (float)pitch;
 	trillToName = to;
@@ -4013,7 +4031,7 @@ CmdOutput Session::cmdSndfont(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("\\sndfont.gain takes one argument, the gain of the SoundFonts from 0 to 10 (0.2 by default)");
 	}
 	double gain = std::stod(cmdInput.inputVec[1]);
-	if (gain < 0 || gain > 10) return genError("the gain of the SoundFonts must be from 0 to 10, not " + cmdInput.inputVec[1]);
+	if (gain < 0 || gain > 10) return genErrorAt(cmdInput.inputVec[1], "the gain of the SoundFonts must be from 0 to 10, not " + cmdInput.inputVec[1]);
 	sharedData.soundFonts.setGain(gain);
 	return CmdOutput();
 }
@@ -4040,15 +4058,15 @@ CmdOutput Session::cmdMtol(CmdInput& cmdInput, int lineNum, int numLines)
 		parsed = 0;
 	}
 	if (!plainNumber || parsed == 0 || parsed != arg.size()) {
-		return genError(cmdInput.inputVec[0] + " takes a MIDI note number, not " + arg);
+		return genErrorAt(arg, cmdInput.inputVec[0] + " takes a MIDI note number, not " + arg);
 	}
 	if (midi < 0 || midi > 127) {
-		return genError(cmdInput.inputVec[0] + ": " + arg + " is not a MIDI note number, from 0 to 127");
+		return genErrorAt(arg, cmdInput.inputVec[0] + ": " + arg + " is not a MIDI note number, from 0 to 127");
 	}
 	// in quarter tones, which must be whole (e.g. 60.5, but not 60.3)
 	double quarterTones = midi * 2;
 	if (quarterTones != std::floor(quarterTones)) {
-		return genError(cmdInput.inputVec[0] + ": " + arg + " is not a semitone or a quarter tone (e.g. 60 or 60.5)");
+		return genErrorAt(arg, cmdInput.inputVec[0] + ": " + arg + " is not a semitone or a quarter tone (e.g. 60 or 60.5)");
 	}
 	static const char* names[12] = {"c", "cis", "d", "dis", "e", "f", "fis", "g", "gis", "a", "bes", "b"};
 	int semitones = (int)quarterTones / 2;
@@ -4075,13 +4093,13 @@ CmdOutput Session::cmdRandom(CmdInput& cmdInput, int lineNum, int numLines)
 			end = stoi(cmdInput.inputVec[1]);
 		}
 		else {
-			return genError("if only one argument is provided to " + cmdInput.inputVec[0] + ", it must be a number");
+			return genErrorAt(cmdInput.inputVec[1], "if only one argument is provided to " + cmdInput.inputVec[0] + ", it must be a number");
 		}
 	}
 	else {
 		if (cmdInput.inputVec.size() == 3) {
 			if ((isNumber(cmdInput.inputVec[1]) && !isNumber(cmdInput.inputVec[2])) || (!isNumber(cmdInput.inputVec[1]) && isNumber(cmdInput.inputVec[2]))) {
-				return genError("if " + cmdInput.inputVec[0] + " receives two arguments, they should both be of the same type, int or std::string");
+				return genErrorAt(cmdInput.inputVec[2], "if " + cmdInput.inputVec[0] + " receives two arguments, they should both be of the same type, int or std::string");
 			}
 			if (isNumber(cmdInput.inputVec[1])) {
 				start = stoi(cmdInput.inputVec[1]);
@@ -4100,8 +4118,8 @@ CmdOutput Session::cmdRandom(CmdInput& cmdInput, int lineNum, int numLines)
 	diff = end - start;
 	// the random value goes from start up to end, not including end, so end must be greater
 	if (diff <= 0) {
-		if (cmdInput.inputVec.size() == 2) return genError("the argument of " + cmdInput.inputVec[0] + " must be greater than 0");
-		return genError("the second argument of " + cmdInput.inputVec[0] + " must be greater than the first");
+		if (cmdInput.inputVec.size() == 2) return genErrorAt(cmdInput.inputVec[1], "the argument of " + cmdInput.inputVec[0] + " must be greater than 0");
+		return genErrorAt(cmdInput.inputVec[2], "the second argument of " + cmdInput.inputVec[0] + " must be greater than the first");
 	}
 	randVal = rand() % diff + start;
 	// a symbol or a number, which replaces \rand and its arguments
@@ -4196,7 +4214,7 @@ CmdOutput Session::cmdRemaining(CmdInput& cmdInput, int lineNum, int numLines)
 	int numFoundInsts = 0;
 	if (cmdInput.inputVec.size() == 2) {
 		if (sharedData.loopsIndexes.find(cmdInput.inputVec[1]) == sharedData.loopsIndexes.end()) {
-			return genError("bar " + cmdInput.inputVec[1] + " doesn't exist");
+			return genErrorAt(cmdInput.inputVec[1], "bar " + cmdInput.inputVec[1] + " doesn't exist");
 		}
 	}
 	else {
@@ -4248,7 +4266,7 @@ CmdOutput Session::cmdSolo(CmdInput& cmdInput, int lineNum, int numLines)
 		std::vector<std::string> soloInsts;
 		for (unsigned i = 1; i < cmdInput.inputVec.size(); i++) {
 			if (sharedData.instrumentIndexes.find(cmdInput.inputVec[i]) == sharedData.instrumentIndexes.end()) {
-				return genError(cmdInput.inputVec[i] + ": unknown instrument");
+				return genErrorAt(cmdInput.inputVec[i], cmdInput.inputVec[i] + ": unknown instrument");
 			}
 			else {
 				soloInsts.push_back(cmdInput.inputVec[i]);
@@ -4289,7 +4307,7 @@ CmdOutput Session::cmdSolonow(CmdInput& cmdInput, int lineNum, int numLines)
 		std::vector<std::string> soloInsts;
 		for (unsigned i = 1; i < cmdInput.inputVec.size(); i++) {
 			if (sharedData.instrumentIndexes.find(cmdInput.inputVec[i]) == sharedData.instrumentIndexes.end()) {
-				return genError(cmdInput.inputVec[i] + ": unknown instrument");
+				return genErrorAt(cmdInput.inputVec[i], cmdInput.inputVec[i] + ": unknown instrument");
 			}
 			else {
 				soloInsts.push_back(cmdInput.inputVec[i]);
@@ -4329,7 +4347,7 @@ CmdOutput Session::cmdMute(CmdInput& cmdInput, int lineNum, int numLines)
 		std::vector<std::string> muteInsts;
 		for (unsigned i = 1; i < cmdInput.inputVec.size(); i++) {
 			if (sharedData.instrumentIndexes.find(cmdInput.inputVec[i]) == sharedData.instrumentIndexes.end()) {
-				return genError(cmdInput.inputVec[i] + ": unknown instrument");
+				return genErrorAt(cmdInput.inputVec[i], cmdInput.inputVec[i] + ": unknown instrument");
 			}
 			else {
 				muteInsts.push_back(cmdInput.inputVec[i]);
@@ -4365,7 +4383,7 @@ CmdOutput Session::cmdUnmute(CmdInput& cmdInput, int lineNum, int numLines)
 		std::vector<std::string> unmuteInsts;
 		for (unsigned i = 1; i < cmdInput.inputVec.size(); i++) {
 			if (sharedData.instrumentIndexes.find(cmdInput.inputVec[i]) == sharedData.instrumentIndexes.end()) {
-				return genError(cmdInput.inputVec[i] + ": unknown instrument");
+				return genErrorAt(cmdInput.inputVec[i], cmdInput.inputVec[i] + ": unknown instrument");
 			}
 			else {
 				unmuteInsts.push_back(cmdInput.inputVec[i]);
@@ -4400,7 +4418,7 @@ CmdOutput Session::cmdMutenow(CmdInput& cmdInput, int lineNum, int numLines)
 		std::vector<std::string> muteInsts;
 		for (unsigned i = 1; i < cmdInput.inputVec.size(); i++) {
 			if (sharedData.instrumentIndexes.find(cmdInput.inputVec[i]) == sharedData.instrumentIndexes.end()) {
-				return genError(cmdInput.inputVec[i] + ": unknown instrument");
+				return genErrorAt(cmdInput.inputVec[i], cmdInput.inputVec[i] + ": unknown instrument");
 			}
 			else {
 				muteInsts.push_back(cmdInput.inputVec[i]);
@@ -4434,7 +4452,7 @@ CmdOutput Session::cmdUnmutenow(CmdInput& cmdInput, int lineNum, int numLines)
 		std::vector<std::string> unmuteInsts;
 		for (unsigned i = 1; i < cmdInput.inputVec.size(); i++) {
 			if (sharedData.instrumentIndexes.find(cmdInput.inputVec[i]) == sharedData.instrumentIndexes.end()) {
-				return genError(cmdInput.inputVec[i] + ": unknown instrument");
+				return genErrorAt(cmdInput.inputVec[i], cmdInput.inputVec[i] + ": unknown instrument");
 			}
 			else {
 				unmuteInsts.push_back(cmdInput.inputVec[i]);
@@ -4640,7 +4658,7 @@ CmdOutput Session::cmdOpenmidiport(CmdInput& cmdInput, int lineNum, int numLines
 	// an out port that is already open, with an in port that isn't, opens its in port, and the other way round
 	bool outOpen = sequencer.isGenericMidiPort(midiPort);
 	bool inOpen = (inPort >= 0 && midiIn->isOpen(inPort));
-	if (outOpen && (inPort < 0 || inOpen)) return genError("MIDI port " + cmdInput.inputVec[1] + " is already open");
+	if (outOpen && (inPort < 0 || inOpen)) return genErrorAt(cmdInput.inputVec[1], "MIDI port " + cmdInput.inputVec[1] + " is already open");
 	if (!outOpen) openOutMidiPort(midiPort);
 	if (inPort < 0) return genNote("opened MIDI out port " + cmdInput.inputVec[1] + " (its device has no MIDI in port)");
 	if (!inOpen) {
@@ -4687,13 +4705,13 @@ CmdOutput Session::cmdCtlchange(CmdInput& cmdInput, int lineNum, int numLines)
 	int control = stoi(cmdInput.inputVec[3]);
 	int val = stoi(cmdInput.inputVec[4]);
 	if (channel < 1 || channel > 16) {
-		return genError("MIDI channel must be between 1 and 16");
+		return genErrorAt(cmdInput.inputVec[2], "MIDI channel must be between 1 and 16, not " + cmdInput.inputVec[2]);
 	}
 	if (control < 0) {
-		return genError("control number must be positive");
+		return genErrorAt(cmdInput.inputVec[3], "the control number must be 0 or more, not " + cmdInput.inputVec[3]);
 	}
 	if (val < 0 || val > 127) {
-		return genError("MIDI value must be between 0 and 127");
+		return genErrorAt(cmdInput.inputVec[4], "MIDI value must be between 0 and 127, not " + cmdInput.inputVec[4]);
 	}
 	midi->controlChange(port, channel, control, val);
 	return CmdOutput();
@@ -4715,10 +4733,10 @@ CmdOutput Session::cmdPgmchange(CmdInput& cmdInput, int lineNum, int numLines)
 	int channel = stoi(cmdInput.inputVec[2]);
 	int val = stoi(cmdInput.inputVec[3]);
 	if (channel < 1 || channel > 16) {
-		return genError("MIDI channel must be between 1 and 16");
+		return genErrorAt(cmdInput.inputVec[2], "MIDI channel must be between 1 and 16, not " + cmdInput.inputVec[2]);
 	}
 	if (val < 0 || val > 127) {
-		return genError("MIDI value must be between 0 and 127");
+		return genErrorAt(cmdInput.inputVec[3], "MIDI value must be between 0 and 127, not " + cmdInput.inputVec[3]);
 	}
 	midi->programChange(port, channel, val);
 	return CmdOutput();
@@ -4743,17 +4761,17 @@ CmdOutput Session::cmdNotedur(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("\\notedur." + subcommand + " command takes one argument only");
 	}
 	if (!isNumber(cmdInput.inputVec[1])) {
-		return genError("percentage to \\notedur." + subcommand + " must be an integer");
+		return genErrorAt(cmdInput.inputVec[1], "percentage to \\notedur." + subcommand + " must be an integer");
 	}
 	int percentage = stoi(cmdInput.inputVec[1]);
 	if (percentage < 0) {
-		return genError("percentage to \\notedur." + subcommand + " can't be below 0");
+		return genErrorAt(cmdInput.inputVec[1], "percentage to \\notedur." + subcommand + " can't be below 0");
 	}
 	if (percentage == 0) {
-		return genError("percentage to \\notedur." + subcommand + " can't be 0");
+		return genErrorAt(cmdInput.inputVec[1], "percentage to \\notedur." + subcommand + " can't be 0");
 	}
 	if (percentage > 100) {
-		return genError("percentage to \\notedur." + subcommand + " can't be over 100%");
+		return genErrorAt(cmdInput.inputVec[1], "percentage to \\notedur." + subcommand + " can't be over 100%");
 	}
 	if (subcommand != "normal" && subcommand != "staccato" && subcommand != "staccatissimo" && subcommand != "tenuto" && subcommand != "portato") {
 		return genErrorAt(subcommand, subcommand + ": unknown method of \\notedur");
@@ -4799,7 +4817,7 @@ CmdOutput Session::cmdOpenserialport(CmdInput& cmdInput, int lineNum, int numLin
 	if (isNumber(cmdInput.inputVec[1])) {
 		serialPort = stoi(cmdInput.inputVec[1]);
 		if (serialPort < 0) {
-			return genError("serial port list number must be positive");
+			return genErrorAt(cmdInput.inputVec[1], "the number of the serial port in the list must be 0 or more, not " + cmdInput.inputVec[1]);
 		}
 		if (serialPort >= (int)serialDeviceList.size()) {
 			return genError("serial port list number out of range");
@@ -4807,7 +4825,7 @@ CmdOutput Session::cmdOpenserialport(CmdInput& cmdInput, int lineNum, int numLin
 		serialPortNumSet = true;
 	}
 	if (!isNumber(cmdInput.inputVec[2])) {
-		return genError("second argument must be baud rate");
+		return genErrorAt(cmdInput.inputVec[2], "the second argument must be the baud rate, a number, not " + cmdInput.inputVec[2]);
 	}
 	std::string path;
 	if (serialPortNumSet) {
@@ -4822,13 +4840,13 @@ CmdOutput Session::cmdOpenserialport(CmdInput& cmdInput, int lineNum, int numLin
 			}
 		}
 		if (!serialPortPathFound) {
-			return genError("serial port path \"" + cmdInput.inputVec[1] + "\" doesn't exist");
+			return genErrorAt(cmdInput.inputVec[1], "serial port path \"" + cmdInput.inputVec[1] + "\" doesn't exist");
 		}
 		path = cmdInput.inputVec[1];
 	}
 	// the device can exist but not open (e.g. without permission, or used by another program)
 	if (!serial->open(path, stoi(cmdInput.inputVec[2]))) {
-		return genError("could not open serial port " + path);
+		return genErrorAt(cmdInput.inputVec[1], "could not open serial port " + path);
 	}
 	serialPortOpen = true;
 	return genNote("opened " + cmdInput.inputVec[1] + " at baud " + cmdInput.inputVec[2]);
@@ -4956,11 +4974,11 @@ CmdOutput Session::cmdClicktrack(CmdInput& cmdInput, int lineNum, int numLines)
 				return genError("\\clicktrack.volume takes one argument, the volume of the clicks from 0 to 1");
 			}
 			if (!isNumber(cmdInput.inputVec[1]) && !isFloat(cmdInput.inputVec[1])) {
-				return genError(cmdInput.inputVec[1] + " is not a number");
+				return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[1] + " is not a number");
 			}
 			float vol = std::stof(cmdInput.inputVec[1]);
 			if (vol < 0 || vol > 1) {
-				return genError("the volume of the click track must be between 0 and 1");
+				return genErrorAt(cmdInput.inputVec[1], "the volume of the click track must be between 0 and 1, not " + cmdInput.inputVec[1]);
 			}
 			sharedData.clickTrack.setVolume(vol);
 			return cmdOutput;
@@ -4971,7 +4989,7 @@ CmdOutput Session::cmdClicktrack(CmdInput& cmdInput, int lineNum, int numLines)
 				return genError("\\clicktrack.pan takes one argument, left, right, center, or the number of a channel of the output, from 1");
 			}
 			std::pair<int, std::string> destination = outputDestination(cmdInput.inputVec[1]);
-			if (!destination.second.empty()) return genError("\\clicktrack.pan: " + destination.second);
+			if (!destination.second.empty()) return genErrorAt(cmdInput.inputVec[1], "\\clicktrack.pan: " + destination.second);
 			sharedData.clickTrack.setDestination(destination.first);
 			return cmdOutput;
 		}
@@ -4982,11 +5000,11 @@ CmdOutput Session::cmdClicktrack(CmdInput& cmdInput, int lineNum, int numLines)
 			return genError("\\clicktrack.tune takes one argument, the frequency of the clicks in Hz");
 		}
 		if (!isNumber(cmdInput.inputVec[1]) && !isFloat(cmdInput.inputVec[1])) {
-			return genError(cmdInput.inputVec[1] + " is not a number");
+			return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[1] + " is not a number");
 		}
 		float freq = std::stof(cmdInput.inputVec[1]);
 		if (freq <= 0) {
-			return genError("the frequency of the click track must be greater than 0");
+			return genErrorAt(cmdInput.inputVec[1], "the frequency of the click track must be greater than 0, not " + cmdInput.inputVec[1]);
 		}
 		// the first beat of a bar is an octave higher, so it must stay below half the sample rate
 		if (freq * 2 >= sampleRate / 2) {
@@ -5010,7 +5028,7 @@ CmdOutput Session::cmdPystr(CmdInput& cmdInput, int lineNum, int numLines)
 		frontend->setPythonTyping(false);
 	}
 	else {
-		return genError(cmdInput.inputVec[1] + ": unknown argument to \\pystr");
+		return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[1] + ": unknown argument to \\pystr");
 	}
 	return CmdOutput();
 }
@@ -5044,7 +5062,7 @@ CmdOutput Session::cmdSendkeys(CmdInput& cmdInput, int lineNum, int numLines)
 	std::string hostIP = cmdInput.inputVec[1];
 	int paneNdx;
 	if (!isNumber(cmdInput.inputVec[2])) {
-		return genError("pane index of host is not a number");
+		return genErrorAt(cmdInput.inputVec[2], "the pane index of the host must be a number, not " + cmdInput.inputVec[2]);
 	}
 	paneNdx = stoi(cmdInput.inputVec[2]);
 	frontend->sendKeysTo(whichPane, hostIP, paneNdx);
@@ -5060,7 +5078,7 @@ CmdOutput Session::cmdSendlines(CmdInput& cmdInput, int lineNum, int numLines)
 	std::string hostIP = cmdInput.inputVec[1];
 	int paneNdx;
 	if (!isNumber(cmdInput.inputVec[2])) {
-		return genError("pane index of host is not a number");
+		return genErrorAt(cmdInput.inputVec[2], "the pane index of the host must be a number, not " + cmdInput.inputVec[2]);
 	}
 	paneNdx = stoi(cmdInput.inputVec[2]);
 	frontend->sendLinesTo(whichPane, hostIP, paneNdx);
@@ -5096,7 +5114,7 @@ CmdOutput Session::cmdFramerate(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	int framerate = stoi(cmdInput.inputVec[1]);
 	if (framerate <= 0) {
-		return genError("framerate must be positive and higher than 0");
+		return genErrorAt(cmdInput.inputVec[1], "the framerate must be greater than 0, not " + cmdInput.inputVec[1]);
 	}
 	frontend->setFrameRate(framerate);
 	return CmdOutput();
@@ -5124,12 +5142,12 @@ CmdOutput Session::cmdSetaudiodev(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("\\setaudiodev takes one argument, the audio device ID");
 	}
 	if (!isNumber(cmdInput.inputVec[1])) {
-		return genError("argument to \\setaudiodev must be an integer");
+		return genErrorAt(cmdInput.inputVec[1], "argument to \\setaudiodev must be an integer, not " + cmdInput.inputVec[1]);
 	}
 	int devID = stoi(cmdInput.inputVec[1]);
 	std::vector<AudioDevice> v = audioStream->devices();
 	if (devID < 0) {
-		return genError("audio device ID can't be negative");
+		return genErrorAt(cmdInput.inputVec[1], "the audio device ID must be 0 or more, not " + cmdInput.inputVec[1]);
 	}
 	if (devID >= (int)v.size()) {
 		return genError("wrong audio device ID");
@@ -5148,12 +5166,12 @@ CmdOutput Session::cmdSetinaudiodev(CmdInput& cmdInput, int lineNum, int numLine
 		return genError("\\setinaudiodev takes one argument, the audio device ID");
 	}
 	if (!isNumber(cmdInput.inputVec[1])) {
-		return genError("argument to \\setinaudiodev must be an integer");
+		return genErrorAt(cmdInput.inputVec[1], "argument to \\setinaudiodev must be an integer, not " + cmdInput.inputVec[1]);
 	}
 	int devID = stoi(cmdInput.inputVec[1]);
 	std::vector<AudioDevice> v = audioStream->devices();
 	if (devID < 0) {
-		return genError("audio device ID can't be negative");
+		return genErrorAt(cmdInput.inputVec[1], "the audio device ID must be 0 or more, not " + cmdInput.inputVec[1]);
 	}
 	if (devID >= (int)v.size()) {
 		return genError("wrong audio device ID");
@@ -5170,12 +5188,12 @@ CmdOutput Session::cmdSetoutaudiodev(CmdInput& cmdInput, int lineNum, int numLin
 		return genError("\\setoutaudiodev takes one argument, the audio device ID");
 	}
 	if (!isNumber(cmdInput.inputVec[1])) {
-		return genError("argument to \\setoutaudiodev must be an integer");
+		return genErrorAt(cmdInput.inputVec[1], "argument to \\setoutaudiodev must be an integer, not " + cmdInput.inputVec[1]);
 	}
 	int devID = stoi(cmdInput.inputVec[1]);
 	std::vector<AudioDevice> v = audioStream->devices();
 	if (devID < 0) {
-		return genError("audio device ID can't be negative");
+		return genErrorAt(cmdInput.inputVec[1], "the audio device ID must be 0 or more, not " + cmdInput.inputVec[1]);
 	}
 	if (devID >= (int)v.size()) {
 		return genError("wrong audio device ID");
@@ -5192,7 +5210,7 @@ CmdOutput Session::cmdSamplerate(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("\\samplerate takes one argument, the audio sample rate");
 	}
 	if (!isNumber(cmdInput.inputVec[1])) {
-		return genError("argument to \\samplerate must be an integer");
+		return genErrorAt(cmdInput.inputVec[1], "argument to \\samplerate must be an integer, not " + cmdInput.inputVec[1]);
 	}
 	sampleRate = stoi(cmdInput.inputVec[1]);
 	return CmdOutput();
@@ -5205,7 +5223,7 @@ CmdOutput Session::cmdBuffersize(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("\\buffersize takes one argument, the audio buffer size");
 	}
 	if (!isNumber(cmdInput.inputVec[1])) {
-		return genError("argument to \\buffersize must be an integer");
+		return genErrorAt(cmdInput.inputVec[1], "argument to \\buffersize must be an integer, not " + cmdInput.inputVec[1]);
 	}
 	bufferSize = stoi(cmdInput.inputVec[1]);
 	return CmdOutput();
@@ -5218,7 +5236,7 @@ CmdOutput Session::cmdNchannels(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("\\nchannels takes one argument, the number of audio I/O channels");
 	}
 	if (!isNumber(cmdInput.inputVec[1])) {
-		return genError("argument to \\nchannels must be an integer");
+		return genErrorAt(cmdInput.inputVec[1], "argument to \\nchannels must be an integer, not " + cmdInput.inputVec[1]);
 	}
 	inChannels = outChannels = stoi(cmdInput.inputVec[1]);
 	return CmdOutput();
@@ -5231,7 +5249,7 @@ CmdOutput Session::cmdInchannels(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("\\inchannels takes one argument, the number of audio input channels");
 	}
 	if (!isNumber(cmdInput.inputVec[1])) {
-		return genError("argument to \\inchannels must be an integer");
+		return genErrorAt(cmdInput.inputVec[1], "argument to \\inchannels must be an integer, not " + cmdInput.inputVec[1]);
 	}
 	inChannels = stoi(cmdInput.inputVec[1]);
 	return CmdOutput();
@@ -5244,7 +5262,7 @@ CmdOutput Session::cmdOutchannels(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("\\outchannels takes one argument, the number of audio output channels");
 	}
 	if (!isNumber(cmdInput.inputVec[1])) {
-		return genError("argument to \\outchannels must be an integer");
+		return genErrorAt(cmdInput.inputVec[1], "argument to \\outchannels must be an integer, not " + cmdInput.inputVec[1]);
 	}
 	outChannels = stoi(cmdInput.inputVec[1]);
 	return CmdOutput();
@@ -5300,7 +5318,7 @@ CmdOutput Session::cmdAccoffset(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("\\accoffset command takes one argument, the offset for accidentals that are close together");
 	}
 	if (!isFloat(cmdInput.inputVec[1])) {
-		return genError("argument to \\accoffset is not a number");
+		return genErrorAt(cmdInput.inputVec[1], "the argument to \\accoffset must be a number, not " + cmdInput.inputVec[1]);
 	}
 	float coef = std::stof(cmdInput.inputVec[1]);
 	// stored, so that instruments created afterwards get it too (see initializeInstrument())
@@ -5340,7 +5358,7 @@ CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 	// the help file is in the help folder of a search path: the user's, the one for all users, or the resources of LiveLily (see paths.h)
 	std::filesystem::path helpFile = Paths::find(allSearchPaths(), std::filesystem::path("help") / (helpName + "-help.lyv"));
 	if (helpFile.empty() || !frontend->openHelp(whichPane, helpFile.string(), newPane)) {
-		return genError("couldn't find help file for " + cmdInput.inputVec[1]);
+		return genErrorAt(cmdInput.inputVec[1], "couldn't find help file for " + cmdInput.inputVec[1]);
 	}
 	return CmdOutput();
 }
@@ -5364,11 +5382,11 @@ CmdOutput Session::cmdVariable(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	if (plainVarName.empty() || plainVarName.find('.') != std::string::npos || plainVarName.find('\\') != std::string::npos ||
 			plainVarName.find('"') != std::string::npos || isFloat(plainVarName)) {
-		return genError("wrong variable name: " + plainVarName);
+		return genErrorAt(plainVarName, "wrong variable name: " + plainVarName);
 	}
 	std::string varName = "\\" + plainVarName;
 	if (isReservedName(varName)) {
-		return genError(plainVarName + " can't be a variable name, " + varName + " is a command");
+		return genErrorAt(plainVarName, plainVarName + " can't be a variable name, " + varName + " is a command");
 	}
 	std::string taken = nameTakenError(varName, NameKind::variable);
 	if (!taken.empty()) return genError(taken);
@@ -5376,7 +5394,7 @@ CmdOutput Session::cmdVariable(CmdInput& cmdInput, int lineNum, int numLines)
 	// and a variable that exists there already is given a new value with set, not defined again
 	std::map<std::string, variable>& scope = variableScopeFor(varName);
 	if (scope.find(varName) != scope.end()) {
-		return genError(plainVarName + " exists already, it is given a new value with " + varName + ".set, e.g. " + varName + ".set 0");
+		return genErrorAt(plainVarName, plainVarName + " exists already, it is given a new value with " + varName + ".set, e.g. " + varName + ".set 0");
 	}
 	variable var;
 	CmdOutput value = variableValue({cmdInput.inputVec.begin() + 2, cmdInput.inputVec.end()}, cmdInput.inputVec[0], var, lineNum, numLines);
@@ -5419,12 +5437,12 @@ CmdOutput Session::cmdGlobal(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	std::string plainVarName = cmdInput.inputVec[1];
 	if (startsWith(plainVarName, "\\")) {
-		return genError("the name of a variable is written without a backslash, e.g. \\global " + plainVarName.substr(1));
+		return genErrorAt(plainVarName, "the name of a variable is written without a backslash, e.g. \\global " + plainVarName.substr(1));
 	}
 	std::string varName = "\\" + plainVarName;
 	if (!variableFrames.empty()) {
 		if (variableFrames.back().locals.count(varName)) {
-			return genError(plainVarName + " is a local variable of this function already, \\global " + plainVarName + " must come before \\var " + plainVarName);
+			return genErrorAt(plainVarName, plainVarName + " is a local variable of this function already, \\global " + plainVarName + " must come before \\var " + plainVarName);
 		}
 		variableFrames.back().globals.insert(varName);
 	}
@@ -5457,7 +5475,7 @@ CmdOutput Session::cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines)
 		std::string value = cmdInput.inputVec[i];
 		bool isString = isQuoted(value);
 		if (isString) value = value.substr(1, value.size() - 2);
-		else if (!isFloat(value)) return genError(command + ": " + value + " is not a number, nor a string in double quotes");
+		else if (!isFloat(value)) return genErrorAt(cmdInput.inputVec[i], command + ": " + value + " is not a number, nor a string in double quotes");
 		if (i == 1) {
 			result = value;
 			resultIsString = isString;
@@ -5514,6 +5532,7 @@ std::pair<int, std::string> Session::checkNameAvailability(std::string structTyp
 	}
 	// a name is called with a backslash, so it can't be the name of a command of LiveLily (e.g. \loop merge would be called with \merge)
 	if (isReservedName(name)) {
+		if (errorCause.empty()) errorCause = name.substr(1);
 		return std::make_pair(3, name.substr(1) + " can't be a " + structType + " name, " + name + " is a command");
 	}
 	// nor the name of another kind (e.g. a list named like a bar)
@@ -5850,6 +5869,7 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 			std::string copiedBar = (tokens.size() > 1 ? "\\" + tokens[1] : std::string("the bar"));
 			std::string instName = "\\" + sharedData.instruments[lastInstrumentIndex].getName();
 			if (copiedBar == sharedData.barsOrdered[getLastLoopIndex()]) {
+				if (errorCause.empty()) errorCause = copiedBar;
 				return std::make_pair(3, "a bar can't copy itself, " + copiedBar + " is the bar that is being defined");
 			}
 			// an instrument that is not in a bar (e.g. added with \insts.add after the bar was defined) has a rest for the whole bar
@@ -5900,6 +5920,7 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 		for (const std::string& token : tokens) {
 			if (stepTokens(token).empty()) continue;
 			if (!sharedData.instruments.at(lastInstrumentIndex).isRhythm()) {
+				if (errorCause.empty()) errorCause = token;
 				return std::make_pair(3, token + ": the x - notation is only for rhythm staffs (e.g. \\" + sharedData.instruments.at(lastInstrumentIndex).getName() + " rhythm)");
 			}
 			hasSteps = true;
@@ -5951,7 +5972,10 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 			if (token == "\\tuplet" || token == "\\tup") {
 				if (t + 2 >= tokens.size() || tokens[t+2] != "{") return std::make_pair(3, "badly formatted tuplet, the notes of a tuplet must be inside curly brackets");
 				std::pair<int, int> ratio = tupletRatio(tokens[t+1]);
-				if (ratio.first == 0) return std::make_pair(3, "badly formatted tuplet ratio " + tokens[t+1] + ", it must be two numbers greater than zero, e.g. 3/2");
+				if (ratio.first == 0) {
+					if (errorCause.empty()) errorCause = tokens[t+1];
+					return std::make_pair(3, "badly formatted tuplet ratio " + tokens[t+1] + ", it must be two numbers greater than zero, e.g. 3/2");
+				}
 				openTuplets.push_back(tupletRatiosLocal.size());
 				tupletRatiosLocal.push_back(ratio);
 				tupletRanges.push_back(std::make_pair((int)noteTokens.size(), -1));
@@ -7253,7 +7277,10 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 	// a beam connects notes of an eighth or shorter (the written durations, before they are turned to ticks below)
 	for (const std::pair<int, int>& beam : beamRanges) {
 		for (int n = beam.first; n <= beam.second; n++) {
-			if (dursData.at(n) < 8) return std::make_pair(3, "a beam connects notes of an eighth or shorter, not " + tokens.at(n));
+			if (dursData.at(n) < 8) {
+				if (errorCause.empty()) errorCause = tokens.at(n);
+				return std::make_pair(3, "a beam connects notes of an eighth or shorter, not " + tokens.at(n));
+			}
 		}
 	}
 	for (i = 0; i < tokens.size(); i++) {
@@ -7564,6 +7591,7 @@ std::pair<int, std::string> Session::parseBarLoop(std::string str, int lineNum, 
 				thisBarLoopIndexIt = sharedData.loopsIndexes.find(name.substr(0, nameLength-1));
 			}
 			else {
+				if (errorCause.empty()) errorCause = name.substr(0, nameLength);
 				return std::make_pair(3, name.substr(0, nameLength) + (std::string)" doesn't exist");
 			}
 		}
@@ -7697,13 +7725,13 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					int preset = 0, bank = 0;
 					if (commands.size() > 3) {
 						if (!isNumber(commands[3]) || stoi(commands[3]) < 0 || stoi(commands[3]) > 127) {
-							return std::make_pair(instrumentExists, genError("the SoundFont preset must be a number from 0 to 127"));
+							return std::make_pair(instrumentExists, genErrorAt(commands[3], "the SoundFont preset must be a number from 0 to 127, not " + commands[3]));
 						}
 						preset = stoi(commands[3]);
 					}
 					if (commands.size() > 4) {
 						if (!isNumber(commands[4]) || stoi(commands[4]) < 0 || stoi(commands[4]) > 16383) {
-							return std::make_pair(instrumentExists, genError("the SoundFont bank must be a number from 0 to 16383"));
+							return std::make_pair(instrumentExists, genErrorAt(commands[4], "the SoundFont bank must be a number from 0 to 16383, not " + commands[4]));
 						}
 						bank = stoi(commands[4]);
 					}
@@ -7935,7 +7963,7 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					}
 					else {
 						if (!isNumber(commands[2]) || stoi(commands[2]) < 0 || stoi(commands[2]) > 127) {
-							return std::make_pair(instrumentExists, genError(commands[2] + ": the note must be a MIDI note from 0 to 127, or off"));
+							return std::make_pair(instrumentExists, genErrorAt(commands[2], commands[2] + ": the note must be a MIDI note from 0 to 127, or off"));
 						}
 						inst.rhythmNote = stoi(commands[2]);
 					}
@@ -7969,13 +7997,13 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					bool truncated = false;
 					if (!isNumber(commands[2])) {
 						if (!isFloat(commands[2])) {
-							return std::make_pair(instrumentExists, genError(commands[2] + " is not a number"));
+							return std::make_pair(instrumentExists, genErrorAt(commands[2], commands[2] + " is not a number"));
 						}
 						truncated = true;
 					}
 					double value = std::stod(commands[2]);
 					if (value < 0 || value > 100) {
-						return std::make_pair(instrumentExists, genError("the brightness of a part must be between 0 and 100"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], "the brightness of a part must be between 0 and 100, not " + commands[2]));
 					}
 					int percent = (int)value;
 					OscMessage m;
@@ -7992,7 +8020,7 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					// and answers with its note, warning, or error (see askPart()): \instname.clicktrack on|off, \instname.volume x
 					// (of the click track), \instname.listaudiodev, and \instname.setaudiodev, setoutaudiodev, samplerate, buffersize n
 					if (!hasDot) {
-						return std::make_pair(instrumentExists, genError("\"" + commands[1] + "\" is a method, must be concatenated to instrument name with a dot"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[1], "\"" + commands[1] + "\" is a method, must be concatenated to instrument name with a dot"));
 					}
 					std::string line;
 					if (commands[1] == "listaudiodev") {
@@ -8040,7 +8068,7 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genNote(noteStr));
 					}
 					else {
-						return std::make_pair(instrumentExists, genError(commands[2] + (std::string)": unknown argument to \"update\", must be \"onlast\", \"immediately\", or \"below\""));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], commands[2] + (std::string)": unknown argument to \"update\", must be \"onlast\", \"immediately\", or \"below\""));
 					}
 				}
 				else if (commands[1].compare("beatcolor") == 0) {
@@ -8057,7 +8085,7 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						sendChangeBeatColorToPart(lastInstrumentIndex, false);
 					}
 					else {
-						return std::make_pair(instrumentExists, genError(commands[2] + (std::string)"unknown argument to \"beatcolor\", must be \"change\" or \"keep\""));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], commands[2] + (std::string)": unknown argument to \"beatcolor\", must be \"change\" or \"keep\""));
 					}
 				}
 				else if (commands[1].compare("midiport") == 0) {
@@ -8068,11 +8096,11 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("\"midiport\" takes one argument, the MIDI port to open"));
 					}
 					if (!isNumber(commands[2])) {
-						return std::make_pair(instrumentExists, genError("MIDI port must be a number"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], "the MIDI port must be a number, not " + commands[2]));
 					}
 					int midiPort = stoi(commands[2]);
 					if (midiPort < 0) {
-						return std::make_pair(instrumentExists, genError("MIDI port must be positive"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], "the MIDI port must be 0 or more, not " + commands[2]));
 					}
 					if (midiPort >= (int)sequencer.midiOutPorts.size()) {
 						return std::make_pair(instrumentExists, genError("MIDI port doesn't exist"));
@@ -8098,14 +8126,14 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("\"midichan\" takes one argument only"));
 					}
 					if (!isNumber(commands[2])) {
-						return std::make_pair(instrumentExists, genError("MIDI channel must be a number"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], "the MIDI channel must be a number, not " + commands[2]));
 					}
 					if (sharedData.instruments[lastInstrumentIndex].getMidiPort() < 0) {
 						return std::make_pair(instrumentExists, genError("no MIDI port has been set for this instrument"));
 					}
 					int midiChan = stoi(commands[2]);
 					if (midiChan < 1 || midiChan > 16) {
-						return std::make_pair(instrumentExists, genError("MIDI must be between 1 and 16"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], "the MIDI channel must be between 1 and 16, not " + commands[2]));
 					}
 					sharedData.instruments[lastInstrumentIndex].setMidiChan(midiChan);
 					sharedData.instruments[lastInstrumentIndex].setMidi(true);
@@ -8121,7 +8149,7 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("\"size\" command takes one argument, the size value"));
 					}
 					if (!isNumber(commands[2])) {
-						return std::make_pair(instrumentExists, genError(commands[2] + " is not a number"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], commands[2] + " is not a number"));
 					}
 					sendSizeToPart(lastInstrumentIndex, stoi(commands[2]));
 				}
@@ -8136,7 +8164,7 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("\"numbars\" command takes one argument, the number of bars to display"));
 					}
 					if (!isNumber(commands[2])) {
-						return std::make_pair(instrumentExists, genError(commands[2] + " is not a number"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], commands[2] + " is not a number"));
 					}
 					sendNumBarsToPart(lastInstrumentIndex, stoi(commands[2]));
 				}
@@ -8151,7 +8179,7 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("\"accoffset\" command takes one argument, the offset for accidentals that are close together"));
 					}
 					if (!isFloat(commands[2])) {
-						return std::make_pair(instrumentExists, genError(commands[2] + " is not a number"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], commands[2] + " is not a number"));
 					}
 					sendAccOffsetToPart(lastInstrumentIndex, std::stof(commands[2]));
 
@@ -8165,11 +8193,11 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("\"ahead\" takes one argument, the time in milliseconds the instrument needs to sound its notes"));
 					}
 					if (!isNumber(commands[2]) && !isFloat(commands[2])) {
-						return std::make_pair(instrumentExists, genError(commands[2] + " is not a number"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], commands[2] + " is not a number"));
 					}
 					double delayMs = std::stod(commands[2]);
 					if (delayMs < 0) {
-						return std::make_pair(instrumentExists, genError("the time ahead can't be negative"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], "the time ahead must be 0 or more, not " + commands[2]));
 					}
 					// the sequencer plays this instrument ahead of the score (see Sequencer::playDelayedInstrument()), from its own position
 					// and timing, which a change while it plays would put out of place (e.g. back to 0, its notes would wait for the times it
@@ -8195,7 +8223,7 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					// (delay was the method that plays an instrument ahead of the score, which is now ahead)
 					std::string name = sharedData.instruments[lastInstrumentIndex].getName();
 					std::string hint = (commands[1] == "delay" ? ", or to play it ahead of the score, see \\" + name + ".ahead" : "");
-					return std::make_pair(instrumentExists, genError(name + " has no " + commands[1] + " in its stack, see \\" + name + ".stack" + hint));
+					return std::make_pair(instrumentExists, genErrorAt(commands[1], name + " has no " + commands[1] + " in its stack, see \\" + name + ".stack" + hint));
 				}
 				// a word after a dot is a method, and one that is none of the above is unknown (and not a melodic line)
 				else if (hasDot) {
@@ -8276,7 +8304,7 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 				// a bar is a loop of itself
 				std::vector<ExportBar> bars;
 				for (int bar : sharedData.loopData[indexLocal]) bars.push_back({bar, {}});
-				if (bars.empty()) return std::make_pair(barLoopExists, genError(barLoopName + " has no bars"));
+				if (bars.empty()) return std::make_pair(barLoopExists, genErrorAt(barLoopName, barLoopName + " has no bars"));
 				return std::make_pair(barLoopExists, exportScore(bars, commands[0].substr(1), {commands.begin() + 2, commands.end()}));
 			}
 			// \barname.insert \inst c'4 d' e' f' inserts the melodic line of an instrument in a bar (see addLineToBar())
@@ -8350,7 +8378,7 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 								}
 							}
 							else {
-								return std::make_pair(barLoopExists, genError(commands[2] + " doesn't exist in " + sharedData.loopsOrdered[indexLocal]));
+								return std::make_pair(barLoopExists, genErrorAt(commands[2], commands[2] + " doesn't exist in " + sharedData.loopsOrdered[indexLocal]));
 							}
 						}
 						if (commands[1].compare("goto") == 0) {
@@ -8398,7 +8426,7 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 								return std::make_pair(barLoopExists, genOutput(v, true)); // a bar or loop name ignores what follows it, which stays in the line
 							}
 						}
-						return std::make_pair(barLoopExists, genError("couldn't find " + commands[1] + " in " + barLoopName));
+						return std::make_pair(barLoopExists, genErrorAt(commands[1], "couldn't find " + commands[1] + " in " + barLoopName));
 					}
 				}
 			}
@@ -8767,6 +8795,7 @@ std::pair<int, std::string> Session::listItemExists(long listItemNdx, const std:
 	}
 	if ((size_t)listItemNdx > listMap[lastListIndex].size()) {
 		size_t size = listMap[lastListIndex].size();
+		if (errorCause.empty()) errorCause = std::to_string(listItemNdx);
 		return std::make_pair(3, listName + " has " + std::to_string(size) + (size == 1 ? " item, not " : " items, not ") + std::to_string(listItemNdx));
 	}
 	listItemNdx--; // LiveLily is 1-based counting
@@ -8934,11 +8963,11 @@ std::pair<bool, CmdOutput> Session::isOscServer(std::vector<std::string>& origin
 					return std::make_pair(oscServerExists, genError("\"setup\" takes one argument, the port number"));
 				}
 				if (!isNumber(commands.at(2))) {
-					return std::make_pair(oscServerExists, genError("port argument must be a number"));
+					return std::make_pair(oscServerExists, genErrorAt(commands.at(2), "the port must be a number, not " + commands.at(2)));
 				}
 				int port = std::stoi(commands.at(2));
 				if (port < 1024) {
-					return std::make_pair(oscServerExists, genError("port number can't be below 1024"));
+					return std::make_pair(oscServerExists, genErrorAt(commands.at(2), "the port must be 1024 or more, not " + commands.at(2)));
 				}
 				// the port might be used by another program, or by another OSC server
 				if (!oscServers[oscServerName]->setup(port)) {
@@ -8950,7 +8979,7 @@ std::pair<bool, CmdOutput> Session::isOscServer(std::vector<std::string>& origin
 					return std::make_pair(oscServerExists, genError("\"map\" takes two arguments, the OSC address and the function to map that address to"));
 				}
 				if (!isQuoted(commands.at(2))) {
-					return std::make_pair(oscServerExists, genError("the OSC address is a string and must be quoted"));
+					return std::make_pair(oscServerExists, genErrorAt(commands.at(2), "the OSC address is a string in double quotes, not " + commands.at(2)));
 				}
 				if (!startsWith(commands.at(2), "\"/")) {
 					return std::make_pair(oscServerExists, genError("the OSC address must start with a forward slash"));
@@ -8960,7 +8989,7 @@ std::pair<bool, CmdOutput> Session::isOscServer(std::vector<std::string>& origin
 					std::lock_guard<std::mutex> lock(sharedData.functionsMutex);
 					auto funcIndexIt = functionIndexes.find("\\"+commands.at(3));
 					if (funcIndexIt == functionIndexes.end()) {
-						return std::make_pair(oscServerExists, genError(commands.at(3) + ": function doesn't exist"));
+						return std::make_pair(oscServerExists, genErrorAt(commands.at(3), commands.at(3) + ": function doesn't exist"));
 					}
 					oscFuncName = sharedData.functions[funcIndexIt->second].getName();
 				}
@@ -9080,7 +9109,7 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 				size_t symbolNdx = (hasDot && commands.size() > 1 && commands[1] == "val" ? 2 : 1);
 				if (commands.size() > symbolNdx && std::find(symbols.begin(), symbols.end(), commands[symbolNdx]) != symbols.end()) {
 					std::string plain = varName.substr(1);
-					return std::make_pair(varExists, genError("a variable is given a new value with its methods, e.g. \\" + plain + ".set 5, or \\" +
+					return std::make_pair(varExists, genErrorAt(commands[symbolNdx], "a variable is given a new value with its methods, e.g. \\" + plain + ".set 5, or \\" +
 							plain + ".add 1"));
 				}
 			}
@@ -9247,7 +9276,7 @@ CmdOutput Session::cmdPaths(CmdInput& cmdInput, int lineNum, int numLines)
 		if (path.has_filename() == false && path.has_parent_path()) path = path.parent_path();
 		std::error_code error;
 		if (method != "remove" && !std::filesystem::is_directory(path, error)) {
-			return genError(written + " is not a folder");
+			return genErrorAt(written, written + " is not a folder");
 		}
 		paths.push_back(path);
 		writtenPaths.push_back(written);
@@ -9256,7 +9285,7 @@ CmdOutput Session::cmdPaths(CmdInput& cmdInput, int lineNum, int numLines)
 		const std::filesystem::path& path = paths[i];
 		auto found = std::find(userPaths.begin(), userPaths.end(), path);
 		if (method == "remove") {
-			if (found == userPaths.end()) return genError(writtenPaths[i] + " is not in the paths");
+			if (found == userPaths.end()) return genErrorAt(writtenPaths[i], writtenPaths[i] + " is not in the paths");
 			userPaths.erase(found);
 		}
 		else if (found == userPaths.end()) userPaths.push_back(path);
@@ -9330,7 +9359,7 @@ CmdOutput Session::importFile(const std::filesystem::path& file, const std::vect
 			}
 		}
 		for (const std::string& name : functions) {
-			if (found.find(name) == found.end()) return genError(file.filename().string() + " has no function " + name);
+			if (found.find(name) == found.end()) return genErrorAt(name, file.filename().string() + " has no function " + name);
 		}
 		lines = definitions;
 	}
@@ -9582,12 +9611,12 @@ CmdOutput Session::cmdLogic(CmdInput& cmdInput, int lineNum, int numLines)
 	if (command == "\\not" || command == "\\bitnot") {
 		if (values.size() != 1) return genError(command + " takes one value, e.g. " + command + (command == "\\not" ? " \\equal {\\x 3}" : " 5"));
 		if (command == "\\not") return genOutput(valueHolds(values[0]) ? "0" : "1");
-		if (!isNumber(values[0])) return genError(command + " takes a whole number, not " + values[0]);
+		if (!isNumber(values[0])) return genErrorAt(values[0], command + " takes a whole number, not " + values[0]);
 		try {
 			return genOutput(std::to_string(~std::stoll(values[0])));
 		}
 		catch (const std::out_of_range&) {
-			return genError(command + ": " + values[0] + " is too large");
+			return genErrorAt(values[0], command + ": " + values[0] + " is too large");
 		}
 	}
 	bool shift = (command == "\\bitleft" || command == "\\bitright");
@@ -9606,17 +9635,17 @@ CmdOutput Session::cmdLogic(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	std::vector<long long> numbers;
 	for (const std::string& value : values) {
-		if (!isNumber(value)) return genError(command + " takes whole numbers, not " + value);
+		if (!isNumber(value)) return genErrorAt(value, command + " takes whole numbers, not " + value);
 		try {
 			numbers.push_back(std::stoll(value));
 		}
 		catch (const std::out_of_range&) {
-			return genError(command + ": " + value + " is too large");
+			return genErrorAt(value, command + ": " + value + " is too large");
 		}
 	}
 	long long result = numbers[0];
 	if (shift) {
-		if (numbers[1] < 0 || numbers[1] > 63) return genError(command + " moves the bits 0 to 63 places, not " + values[1]);
+		if (numbers[1] < 0 || numbers[1] > 63) return genErrorAt(values[1], command + " moves the bits 0 to 63 places, not " + values[1]);
 		// to the left as an unsigned number, so the bits that go past the highest one are dropped
 		if (command == "\\bitleft") result = (long long)((unsigned long long)result << numbers[1]);
 		else result = result >> numbers[1];
@@ -9668,7 +9697,7 @@ CmdOutput Session::argAtIndex(const std::string& index)
 {
 	// as $1 gives the first argument: the arguments the function is called with, or those set with .setargs, and 0 past the last one
 	if (functionArgs.empty()) return genError("$[...] and \\arg give the arguments of a function, inside its lines");
-	if (!isNumber(index) || std::stoll(index) < 1) return genError("the index of an argument is a whole number from 1, not " + index);
+	if (!isNumber(index) || std::stoll(index) < 1) return genErrorAt(index, "the index of an argument is a whole number from 1, not " + index);
 	const std::vector<std::string>& args = functionArgs.back();
 	long long ndx = std::stoll(index);
 	if (ndx > (long long)args.size()) return genOutput("0");
@@ -9768,7 +9797,7 @@ CmdOutput Session::variableValue(const std::vector<std::string>& valueTokens, co
 		var.isString = true;
 	}
 	else {
-		return genError(token + " is not defined, a string is written in double quotes, e.g. \"" + token + "\"");
+		return genErrorAt(token, token + " is not defined, a string is written in double quotes, e.g. \"" + token + "\"");
 	}
 	return CmdOutput();
 }

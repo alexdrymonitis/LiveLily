@@ -42,12 +42,15 @@ What it returns, a `CmdOutput`, made with one of these:
 | `CmdOutput()` | done, nothing to say |
 | `genNote(text)` | a note, shown under the line (e.g. the result of a list) |
 | `genWarning(text)` | a warning; the line still counts as run |
-| `genError(text)` | an error; the line is marked and the rest of what runs stops |
+| `genError(text)` | an error of the command itself (its arguments, its place); the line is marked and the rest of what runs stops |
+| `genErrorAt(cause, text)` | an error caused by something written after the command (a value, a name, a method), which is highlighted |
 | `genOutput(value)` | a value (one string or a vector), which replaces the command when it is inside another line, e.g. `\print \numloops` prints its number |
 
 Write the error messages so that they tell the user what the command takes, e.g.
 `"\\clicktrack takes one argument only, \"on\" or \"off\""`, and check every argument: its count, whether it is a number
-(`isNumber()`, `isFloat()` in `src/utils.h`), and its bounds.
+(`isNumber()`, `isFloat()` in `src/utils.h`), and its bounds. An error of an argument names it as its cause, e.g.
+`genErrorAt(cmdInput.inputVec[1], "the volume must be between 0 and 1, not " + cmdInput.inputVec[1])`, which the editor
+highlights. [errors.md](errors.md) has the rules of errors, and the shapes of their messages.
 
 ### 2. Declare it
 
@@ -109,7 +112,7 @@ as `cmdClicktrack()` does:
 ```cpp
 	std::string method = cmdInput.inputVec[0].substr(cmdInput.inputVec[0].find('.') + 1);
 	if (method == "volume") { ... }
-	else return genError(method + ": unknown method of \\clicktrack");
+	else return genErrorAt(method, method + ": unknown method of \\clicktrack");
 ```
 
 Then:
@@ -229,6 +232,7 @@ For a command:
 - [ ] its line in `commandTable()`
 - [ ] with methods: `commandMethods` in `src/workspace_editors.cpp`, and their colours in `src/session_setup.cpp`
 - [ ] words it takes as arguments: their colours in `src/session_setup.cpp` (which also completes them)
+- [ ] its errors, as [errors.md](errors.md) says, with a line for each in `error_types_test.lyv`
 - [ ] a help file, if useful
 - [ ] tests
 

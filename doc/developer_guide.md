@@ -431,8 +431,8 @@ explained before a snapshot is saved again.
   function that other parts use has a comment that tells what it holds or does, and which files it relates to.
 - **Interfaces over dependencies:** the engine, the workspace and the views don't include a framework; what they need
   of the system or of each other goes through an interface (see [Architecture](#architecture)).
-- **Errors of the language** are returned as `CmdOutput` (`genError()`, `genWarning()`, `genNote()`), with a message
-  that tells what the command takes.
+- **Errors of the language** are returned as `CmdOutput` (`genError()`, `genErrorAt()`, `genWarning()`, `genNote()`), with
+  a message that tells what the command takes, and the characters of the line that cause them (see [errors.md](errors.md)).
 - **The language's rules** (see [The language](#the-language)) apply to every new command or method.
 - **Help files** (`resources/help/name-help.lyv`) are plain text with examples on their own lines, about 60 characters
   wide, and are updated with the commands they describe.

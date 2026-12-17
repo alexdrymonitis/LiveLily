@@ -337,9 +337,9 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 	// the most notes it plays at once, a number after the classes
 	int voices = (inst.pyoStack.empty() ? 1 : inst.pyoVoices);
 	if (!classes.empty() && (isNumber(classes.back()) || isFloat(classes.back()))) {
-		if (!isNumber(classes.back())) return genError(classes.back() + ": the most notes of a stack must be a whole number");
+		if (!isNumber(classes.back())) return genErrorAt(classes.back(), classes.back() + ": the most notes of a stack must be a whole number");
 		int given = std::stoi(classes.back());
-		if (given < 1 || given > 32) return genError("the most notes of a stack must be between 1 and 32");
+		if (given < 1 || given > 32) return genErrorAt(classes.back(), "the most notes of a stack must be between 1 and 32, not " + classes.back());
 		if (!inst.pyoStack.empty() && given != inst.pyoVoices) {
 			return genError(instName + "'s stack plays " + std::to_string(inst.pyoVoices) + " notes at most, which is set when it is made");
 		}
@@ -357,11 +357,11 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 		if (pyoClasses.find(name) == pyoClasses.end()) {
 			std::string known;
 			for (const auto& c : pyoClasses) known += (known.empty() ? "" : ", ") + c.first;
-			return genError(name + ": unknown class, the classes are " + known);
+			return genErrorAt(name, name + ": unknown class, the classes are " + known);
 		}
 		const std::vector<std::string>& methods = instrumentMethodNames();
 		if (std::find(methods.begin(), methods.end(), name) != methods.end()) {
-			return genError(name + " is a method of instruments, so it can't be stacked");
+			return genErrorAt(name, name + " is a method of instruments, so it can't be stacked");
 		}
 		std::string path;
 		if (std::regex_search(pyoClasses.at(name), pathParameter)) {
@@ -373,7 +373,7 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 			if (path.empty()) return genError(name + " takes the path of a sound file after it, e.g. " + name + " \"sound.wav\"");
 			if (startsWith(path, "~")) path = homeDirectory() + path.substr(1);
 			else if (!std::filesystem::path(path).is_absolute()) path = (std::filesystem::path(dataDirectory) / path).string();
-			if (!std::filesystem::is_regular_file(path)) return genError(path + ": no such file");
+			if (!std::filesystem::is_regular_file(path)) return genErrorAt(path, path + ": no such file");
 		}
 		stages.push_back({name, path});
 	}
@@ -396,7 +396,7 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 		std::smatch className, innerName;
 		static const std::regex classPattern("class (\\w+)"), returnPattern("return self\\.(\\w+)");
 		if (!std::regex_search(code, className, classPattern) || !std::regex_search(code, innerName, returnPattern)) {
-			return genError(name + ": its class doesn't return an object of its own (return self.something)");
+			return genErrorAt(name, name + ": its class doesn't return an object of its own (return self.something)");
 		}
 		// the second stage of a class is called e.g. lowpass2
 		int sameClass = 0;
@@ -416,7 +416,7 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 		}
 		std::string answer = sharedData.pyo.eval("_livelily_stack_add_('" + instName + "', '" + stageName + "', " + className[1].str() + ", '" +
 				innerName[1].str() + "', " + std::to_string(voices) + pathArgument + ")");
-		if (startsWith(answer, "error: ")) return genError(stageName + ": " + answer.substr(7));
+		if (startsWith(answer, "error: ")) return genErrorAt(stageName, stageName + ": " + answer.substr(7));
 		std::vector<std::string> attributes = tokenizeString(answer, "\n");
 		inst.pyoStack.push_back({stageName, name, attributes});
 		inst.pyoVoices = voices;
@@ -506,7 +506,7 @@ CmdOutput Session::setPyoStage(int instNdx, const std::string& stageName, std::v
 	for (const Instrument::PyoStage& s : inst.pyoStack) {
 		if (s.name == stageName) stage = &s;
 	}
-	if (stage == nullptr) return genError(stageName + ": no such stage in the stack of " + inst.getName());
+	if (stage == nullptr) return genErrorAt(stageName, stageName + ": no such stage in the stack of " + inst.getName());
 	std::string attributes;
 	for (const std::string& attribute : stage->attributes) attributes += (attributes.empty() ? "" : ", ") + attribute;
 	// the arguments can be in curly brackets, all of them, or the value after the attribute, as any arguments
@@ -521,14 +521,14 @@ CmdOutput Session::setPyoStage(int instNdx, const std::string& stageName, std::v
 	}
 	const std::string& attribute = args[0];
 	if (std::find(stage->attributes.begin(), stage->attributes.end(), attribute) == stage->attributes.end()) {
-		return genError(attribute + ": " + stageName + " has no such attribute, its attributes are " + attributes);
+		return genErrorAt(attribute, attribute + ": " + stageName + " has no such attribute, its attributes are " + attributes);
 	}
 	// a value of more than one token is an expression of the note written with spaces (e.g. note / 2), which is joined
 	// and anything else is more than one value (e.g. two numbers), which would be joined into another number
 	std::string value;
 	for (size_t i = 1; i < args.size(); i++) value += args[i];
 	if (args.size() > 2 && value.find("note") == std::string::npos) {
-		return genError(attribute + " takes one value, a number, or an expression of the note (e.g. note / 2), in curly brackets if it has spaces");
+		return genErrorAt(attribute, attribute + " takes one value, a number, or an expression of the note (e.g. note / 2), in curly brackets if it has spaces");
 	}
 	std::string call;
 	if (isNumber(value) || isFloat(value)) {
@@ -544,7 +544,7 @@ CmdOutput Session::setPyoStage(int instNdx, const std::string& stageName, std::v
 			else hasNote = true;
 		}
 		if (!valid || !hasNote) {
-			return genError(value + ": the value of " + attribute + " must be a number, or an expression of the note (e.g. note/2)");
+			return genErrorAt(value, value + ": the value of " + attribute + " must be a number, or an expression of the note (e.g. note/2)");
 		}
 		call = "_livelily_stack_follow_('" + inst.getName() + "', '" + stageName + "', '" + attribute + "', '" + value + "')";
 	}
@@ -559,7 +559,7 @@ CmdOutput Session::askPart(int instNdx, const std::string& line)
 {
 	Instrument& inst = sharedData.instruments[instNdx];
 	if (!inst.sendToPart) {
-		return genError(inst.getName() + " has no part, see \\" + inst.getName() + ".sendto");
+		return genErrorAt(inst.getName(), inst.getName() + " has no part, see \\" + inst.getName() + ".sendto");
 	}
 	if (!partReplies) {
 		partReplies = makeOscReceiver();
@@ -1629,7 +1629,7 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 				!(commands[i+1].compare("beat") == 0 || commands[i+1].compare("barstart") == 0 || \
 				  commands[i+1].compare("framerate") == 0 || commands[i+1].compare("fr") == 0 || \
 				  commands[i+1].compare("loopstart") == 0 || commands[i+1].compare("step") == 0)) {
-				return genError(commands[i+1] + (std::string)" is not a defined instrument");
+				return genErrorAt(commands[i+1], commands[i+1] + (std::string)" is not a defined instrument");
 			}
 			bool boundToInstrument = (sharedData.instrumentIndexes.find(commands[i+1]) != sharedData.instrumentIndexes.end());
 			int instNdx = -1;
@@ -1668,7 +1668,7 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 				for (unsigned j = i+2; j < commands.size(); j++) {
 					if (isNumber(commands[j])) {
 						int val = stoi(commands[j]);
-						if (val < 0) return genError("value can't be negative");
+						if (val < 0) return genErrorAt(commands[j], "the value must be 0 or more, not " + commands[j]);
 						if (val == 0) sendValWarning = true;
 						if (settingEvery) {
 							everyOtherStep = val;
@@ -1718,7 +1718,7 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 						settingTimes = true;
 					}
 					else {
-						return genError(commands[j] + ": unkonw argument");
+						return genErrorAt(commands[j], commands[j] + ": unknown argument");
 					}
 				}
 			}
@@ -1761,7 +1761,7 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 				sharedData.functions[lastFunctionIndex].onUnbindFunc(-1);
 			}
 			else if (functionIndexes.find(commands[i+1]) == functionIndexes.end()) {
-				return genError(commands[i+1] + " is not a defined function");
+				return genErrorAt(commands[i+1], commands[i+1] + " is not a defined function");
 			}
 			else {
 				sharedData.functions[lastFunctionIndex].onUnbindFunc(functionIndexes[commands[i+1]]);
@@ -2103,11 +2103,17 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 			std::vector<std::string> v = {commands.begin()+1, commands.end()};
 			cmdOutput = parseCommand(genCmdInput(v), lineNum, numLines);
 			if (cmdOutput.errorCode > 0) return cmdOutput;
-			if (!isNumber(cmdOutput.outputVec[0])) return genError("\"" + method + "\" takes a number as an argument");
+			if (!isNumber(cmdOutput.outputVec[0])) return genErrorAt(commands[1], "\"" + method + "\" takes a number as an argument");
 			commands = {commands[0], cmdOutput.outputVec[0]};
 		}
 		std::string error = frontend->scoreViewCommand(commands);
-		if (!error.empty()) return genError(error);
+		if (!error.empty()) {
+			// the view writes its errors as the argument that causes them and what is wrong (e.g. bogus: unknown argument to method "show")
+			size_t colon = error.find(':');
+			std::string cause = (colon == std::string::npos ? std::string() : error.substr(0, colon));
+			if (std::find(commands.begin() + 1, commands.end(), cause) != commands.end()) return genErrorAt(cause, error);
+			return genError(error);
+		}
 		return cmdOutput;
 	}
 
@@ -2210,11 +2216,11 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 			return genError("\"volume\" takes one argument, the volume of the instruments from 0 to 1");
 		}
 		if (!isNumber(commands[1]) && !isFloat(commands[1])) {
-			return genError(commands[1] + " is not a number");
+			return genErrorAt(commands[1], commands[1] + " is not a number");
 		}
 		double volume = std::stod(commands[1]);
 		if (volume < 0 || volume > 1) {
-			return genError("the volume must be between 0 and 1");
+			return genErrorAt(commands[1], "the volume must be between 0 and 1, not " + commands[1]);
 		}
 		this->volume = (float)volume;
 	}
@@ -2229,10 +2235,10 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 		}
 		auto instIt = sharedData.instrumentIndexes.find(commands[1]);
 		if (instIt == sharedData.instrumentIndexes.end()) {
-			return genError(commands[1] + " is not an instrument");
+			return genErrorAt(commands[1], commands[1] + " is not an instrument");
 		}
 		if (commands.size() > 2 && commands[2] != "midi" && commands[2] != "chan") {
-			return genError(commands[2] + ": unknown argument to \"follow\", which takes chan and the audio input channel, or midi and the MIDI channel");
+			return genErrorAt(commands[2], commands[2] + ": unknown argument to \"follow\", which takes chan and the audio input channel, or midi and the MIDI channel");
 		}
 		if (commands.size() > 4) {
 			return genError("\"follow\" takes the instrument, and chan or midi with a channel, not more");
@@ -2245,7 +2251,7 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 			int channel = 0;
 			if (commands.size() == 4) {
 				if (!isNumber(commands[3]) || stoi(commands[3]) < 1 || stoi(commands[3]) > 16) {
-					return genError("the MIDI channel must be a number from 1 to 16");
+					return genErrorAt(commands[3], "the MIDI channel must be a number from 1 to 16, not " + commands[3]);
 				}
 				channel = stoi(commands[3]);
 			}
@@ -2265,12 +2271,12 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 		int channel = 1;
 		if (commands.size() == 4) {
 			if (!isNumber(commands[3]) || stoi(commands[3]) < 1) {
-				return genError("the audio input channel must be a number from 1");
+				return genErrorAt(commands[3], "the audio input channel must be a number from 1, not " + commands[3]);
 			}
 			channel = stoi(commands[3]);
 		}
 		if (channel > inChannels) {
-			return genError("the audio input has " + std::to_string(inChannels) + " channels (see \\inchannels), not " + std::to_string(channel));
+			return genErrorAt(std::to_string(channel), "the audio input has " + std::to_string(inChannels) + " channels (see \\inchannels), not " + std::to_string(channel));
 		}
 		// the range of the notes of the instrument, in which the pitches played are looked for
 		int lowest = 128, highest = -1;
@@ -2312,11 +2318,11 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 			return genError("\"speed\" takes one argument, the speed as a rate of the tempo, e.g. 0.8 or 1.5");
 		}
 		if (!isNumber(commands[1]) && !isFloat(commands[1])) {
-			return genError(commands[1] + " is not a number");
+			return genErrorAt(commands[1], commands[1] + " is not a number");
 		}
 		double newSpeed = std::stod(commands[1]);
 		if (newSpeed < 0.01 || newSpeed > 100) {
-			return genError("the speed must be from 0.01 to 100");
+			return genErrorAt(commands[1], "the speed must be from 0.01 to 100, not " + commands[1]);
 		}
 		sequencer.setSpeed(newSpeed);
 		int followed = sequencer.followedInstrument();
@@ -2345,7 +2351,7 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 		}
 		int countdown = stoi(commands[1]);
 		if (countdown < 0) {
-			return genError("can't set a negative countdown");
+			return genErrorAt(commands[1], "the countdown must be 0 or more, not " + commands[1]);
 		}
 		sequencer.setCountdown(countdown);
 	}
@@ -2384,12 +2390,12 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 		}
 		int res = std::stoi(commands[1]);
 		if (res <= 0) {
-			return genError("sequencer resolution must be greater than zero");
+			return genErrorAt(commands[1], "the sequencer resolution must be greater than 0, not " + commands[1]);
 		}
 		// an array to test against durations
 		std::vector<int> dursArr{1, 2, 4, 8, 16, 32, 64};
 		if (find(dursArr.begin(), dursArr.end(), res) == dursArr.end()) {
-			return genError(std::to_string(res) + " is not a valid resolutions");
+			return genErrorAt(std::to_string(res), std::to_string(res) + " is not a valid resolution, which is 1, 2, 4, 8, 16, 32, or 64");
 		}
 		seqResolution = res;
 		sharedData.seqResolution = res;
@@ -2414,7 +2420,7 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 			correctOnSameOctaveOnly = false;
 		}
 		else {
-			return genError( commands[1] + (std::string)": unknown argument to \"correct\"");
+			return genErrorAt(commands[1],  commands[1] + (std::string)": unknown argument to \"correct\"");
 		}
 	}
 
@@ -2491,7 +2497,7 @@ CmdOutput Session::maestroCommands(std::vector<std::string>& originalCommands, i
 			}
 			int val = stoi(commands[i+1]);
 			if (val < 0) {
-				return genError("OSC data packet index must be positive");
+				return genErrorAt(commands[i+1], "the index of the OSC data must be 0 or more, not " + commands[i+1]);
 			}
 			maestroValNdx = val;
 			if (!oscReceiverIsSet) {
@@ -2510,7 +2516,7 @@ CmdOutput Session::maestroCommands(std::vector<std::string>& originalCommands, i
 			}
 			float val = stof(commands[i+1]);
 			if (val < 0) {
-				return genError("maestro beat threshold must be positive");
+				return genErrorAt(commands[i+1], "the beat threshold of the maestro must be 0 or more, not " + commands[i+1]);
 			}
 			maestroValThresh = val;
 			if (!oscReceiverIsSet) {

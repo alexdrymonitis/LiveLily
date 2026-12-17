@@ -5042,6 +5042,10 @@ std::vector<GridPaint> Editor::takePaints()
 //--------------------------------------------------------------
 std::pair<int, std::string> Editor::findErrorSpan(const std::string& text, const std::string& message, const std::string& hint)
 {
+	// what the parser gives as the cause of an error is found in the line (the message is not read, see doc/errors.md): the cause a
+	// command names (\x01 cause \x01 command, see Session::genErrorAt()), or else the command that gave the error (or, in a melodic
+	// line, the token that was parsed), with the cases that have no word to name in setErrorSpan() and bracketErrorSpan()
+	(void)message;
 	// the words of the line, with their columns
 	std::vector<std::pair<int, std::string>> words;
 	for (size_t i = 0; i < text.size();) {
@@ -5074,48 +5078,19 @@ std::pair<int, std::string> Editor::findErrorSpan(const std::string& text, const
 	};
 	// the cause a command names (after \x01, see Session::genErrorAt()), which can have spaces (e.g. a string), found in the line
 	// as it is written, and \x02, an error of the whole line, which has nothing to highlight
+	std::string command = hint;
 	if (!hint.empty() && hint[0] == '\x01') {
-		std::string cause = hint.substr(1);
+		size_t second = hint.find('\x01', 1);
+		std::string cause = hint.substr(1, second == std::string::npos ? std::string::npos : second - 1);
+		command = (second == std::string::npos ? std::string() : hint.substr(second + 1));
 		if (cause == "\x02") return std::make_pair(-1, std::string());
 		for (size_t at = text.find(cause); !cause.empty() && at != std::string::npos; at = text.find(cause, at + 1)) {
 			if (standsAlone(text, at, cause.size())) return std::make_pair((int)at, cause);
 		}
 	}
-	// the words of the message that are written as in code (with a backslash, a digit, a quote, or other characters than letters)
-	// e.g. \nothere, 2.5, c''4, or "a", or longer words that are words of the line, and the last of them that the line has is the
-	// cause, as messages name it after what it is (e.g. \bitand takes whole numbers, not 2.5)
-	// (an example the message gives, after e.g., is not the cause, and the word after "not" is, whatever it is, e.g. not x)
-	std::pair<int, std::string> found(-1, "");
-	const std::string causes = message.substr(0, message.find(" e.g."));
-	bool afterNot = false;
-	size_t i = 0;
-	while (i < causes.size()) {
-		if (isspace((unsigned char)causes[i])) {
-			i++;
-			continue;
-		}
-		size_t end = i;
-		while (end < causes.size() && !isspace((unsigned char)causes[end])) end++;
-		std::string word = causes.substr(i, end - i);
-		i = end;
-		bool named = afterNot;
-		afterNot = (word == "not");
-		while (!word.empty() && std::string(",:;)").find(word.back()) != std::string::npos) word.pop_back();
-		while (!word.empty() && word.front() == '(') word.erase(0, 1);
-		if (word.empty()) continue;
-		bool asCode = std::any_of(word.begin(), word.end(), [](char c) { return !isalpha((unsigned char)c); });
-		// a plain word is a cause if it is a word of the line (e.g. foo in "foo is not defined"), unless it is a word of every message
-		static const std::set<std::string> plainWords = {"the", "and", "not", "for", "are", "can", "has", "its", "with", "from",
-			"one", "two", "all", "any", "only", "must", "takes", "than", "this", "that"};
-		if (!asCode && !named && (word.size() < 3 || plainWords.count(word) > 0)) continue;
-		// a word of code is also found inside a word of the line, if it is long enough not to be found by chance
-		bool inside = asCode && (word.size() >= 3 || word[0] == '\\' || word[0] == '"' || named);
-		int col = find(word, inside);
-		if (col > -1) found = std::make_pair(col, word);
-	}
-	if (found.first > -1) return found;
-	// otherwise the hint, e.g. the command that gave the error
-	if (!hint.empty() && hint[0] != '\x01') {
+	// otherwise the command that gave the error (or the token of a melodic line)
+	if (!command.empty()) {
+		const std::string& hint = command;
 		// $[...] is written as \arg when it runs (see Session::rewriteArgIndexes()), and it is highlighted up to its closing bracket
 		if (hint == "\\arg") {
 			size_t at = text.find("$[");
@@ -5151,8 +5126,9 @@ void Editor::setErrorSpan(int lineNum, const std::string& message, const std::st
 		if (!isspace((unsigned char)text[i]) && (i == 0 || isspace((unsigned char)text[i-1]))) numWords++;
 	}
 	// unless the parser names a part of it as the cause (e.g. the method of \score.nomethod)
-	bool partOfWord = (!hint.empty() && hint[0] == '\x01' && hint.size() > 1 && hint[1] != '\x02' &&
-			text.find_first_not_of(' ') != std::string::npos && text.substr(text.find_first_not_of(' ')).rfind(hint.substr(1), 0) != 0);
+	std::string cause = (!hint.empty() && hint[0] == '\x01' ? hint.substr(1, hint.find('\x01', 1) == std::string::npos ? std::string::npos : hint.find('\x01', 1) - 1) : std::string());
+	bool partOfWord = (!cause.empty() && cause != "\x02" && text.find_first_not_of(' ') != std::string::npos &&
+			text.substr(text.find_first_not_of(' ')).rfind(cause, 0) != 0);
 	if (numWords < 2 && !partOfWord) return;
 	std::pair<int, std::string> span = bracketErrorSpan(text, code, message);
 	if (span.first < 0) span = findErrorSpan(text, message, hint);
@@ -5183,10 +5159,15 @@ std::pair<int, std::string> Editor::bracketErrorSpan(const std::string& text, co
 			char c = text[i];
 			bool chordOpen = (c == '<' && !(i > 0 && text[i-1] == '\\'));
 			bool chordClose = (c == '>' && !(i > 0 && (text[i-1] == '\\' || text[i-1] == '-')));
-			if (c == '[' || chordOpen) open.push_back(i);
-			else if (c == ']' || chordClose) {
-				char opening = (c == ']' ? '[' : '<');
-				if (open.empty() || text[open.back()] != opening) return std::make_pair((int)i, std::string(1, c));
+			if (c == '[' || c == '{' || chordOpen) open.push_back(i);
+			else if (c == ']' || c == '}' || chordClose) {
+				char opening = (c == ']' ? '[' : (c == '}' ? '{' : '<'));
+				// a bracket that closes one opened before others closes past them, so the last of those is not closed (e.g. the < of
+				// { <c e g4 }), and one that closes none is the bracket at fault itself
+				size_t match = open.size();
+				while (match > 0 && text[open[match-1]] != opening) match--;
+				if (match == 0) return std::make_pair((int)i, std::string(1, c));
+				if (match < open.size()) return std::make_pair((int)open.back(), std::string(1, text[open.back()]));
 				open.pop_back();
 			}
 		}

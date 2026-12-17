@@ -318,8 +318,8 @@ class Editor
 		// traceback functions
 		void setTraceback(int errorCode, std::string errorStr, int lineNum, size_t strBreakPnt=0);
 		void releaseTraceback(int lineNum);
-		// the characters of the line of an error that caused it, found from the words of its message and a hint (e.g. the command
-		// that gave it), which are highlighted in the color of the selection
+		// the characters of the line of an error that caused it, from the cause the parser names, or the command that gave it
+		// (see doc/errors.md), which are highlighted in the color of the selection
 		void setErrorSpan(int lineNum, const std::string& message, const std::string& hint);
 		// the unmatched curly bracket of a line, the one left open (opening is true) or the one that closes nothing
 		void setBracketErrorSpan(int lineNum, bool opening);
