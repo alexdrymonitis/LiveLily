@@ -92,7 +92,7 @@ void App::setup(int width, int height, bool testModeOn, const std::string& resou
 	gPressed = false;
 	dPressed = false;
 
-	fontSize = 16;
+	fontSize = 18;
 	workspace.setupFirstPane();
 	fontLoaded = false;
 	// the function below calls setFontSize() which in turn sets various values

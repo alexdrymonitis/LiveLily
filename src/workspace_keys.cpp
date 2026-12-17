@@ -275,10 +275,10 @@ void Workspace::executeKeyPressed(int key)
 			editorBindingArg = editorBindingKey = -1;
 			editorBindingIsDollar = false;
 			if (key == 61 && editors[session.whichPane].isCtrlPressed() && !editors[session.whichPane].isAltPressed()) { // +
-				host.changeFontSize(2);
+				host.changeFontSize(1);
 			}
 			else if (key == 45 && editors[session.whichPane].isCtrlPressed() && !editors[session.whichPane].isAltPressed()) { // -
-				host.changeFontSize(-2);
+				host.changeFontSize(-1);
 			}
 			else if (key == 43 && editors[session.whichPane].isCtrlPressed()) { // + with shift pressed
 				host.changeScoreSize(2);
