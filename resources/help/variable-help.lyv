@@ -13,14 +13,18 @@ gives, e.g. \random, or the arithmetic of \add, \subtract
 (\mod, see \help \add):
 
 \var r \random {1 4}
-\var x \add \x 1
 
-The same line gives a variable that exists a new value,
-as the second line above does, which its methods \x.add,
-\x.sub, \x.mul, \x.div, and \x.mod do too, with its value
-and the values after them, so \x.add 1 is the same as the
-second line above, and \s.add " bar" joins a string to \s
-(see \help \add).
+A variable is defined once, and \var with the name of a
+variable that exists is an error. Its set method gives it
+a new value, which is written as the value of \var is:
+
+\x.set 0
+\x.set \add \x 1
+
+Its methods \x.add, \x.sub, \x.mul, \x.div, and \x.mod give
+it the result of its value and the values after them, so
+\x.add 1 is the same as the second line above, and
+\s.add " bar" joins a string to \s (see \help \add).
 
 Without a value, the variable is 0. A word that is not in
 double quotes, not a number, and not the name of something
@@ -56,8 +60,9 @@ variable of the same name outside it is not changed. A
 function that should keep a variable between its calls, or
 change one outside it, declares it with \global, before it
 uses it. \global creates the variable, if it doesn't exist
-(0, or the value after its name), and then \var, or a
-method of it, gives it a new value:
+(0, or the value after its name, which a variable that
+exists doesn't get, so it keeps its value), and then its
+methods give it a new value (e.g. \x.set 0):
 
 \function count {
 	\global counter
@@ -67,4 +72,11 @@ method of it, gives it a new value:
 
 \global takes one name. Inside a function, \global after a
 \var of the same name is an error, as the name is local
-already. Outside a function, \global is \var.
+already. Outside a function, \global defines a variable
+that doesn't exist, as \var does.
+
+As lines in \repeat run every round, a variable they give
+a value to is defined before \repeat, and set in it:
+
+\var i 0
+\repeat 3 { \i.set \mult $n 2 }

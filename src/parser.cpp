@@ -3181,9 +3181,18 @@ CmdOutput Session::runRepeat(int numLines)
 	for (int round = 1; round <= count; round++) {
 		// the variable of as gets the number of the round, as \var does (so inside a function, it is local to it)
 		if (!roundVariable.empty()) {
-			CmdInput varInput = {{"\\var", roundVariable, std::to_string(round)}, std::vector<std::string>(), false, true};
-			CmdOutput varOutput = cmdVariable(varInput, lines.front().first, numLines);
-			if (varOutput.errorCode == 3) return varOutput;
+			std::map<std::string, variable>& scope = variableScopeFor("\\" + roundVariable);
+			auto existing = scope.find("\\" + roundVariable);
+			if (existing != scope.end()) {
+				existing->second = variable();
+				existing->second.varType = 0;
+				existing->second.varStr = std::to_string(round);
+			}
+			else {
+				CmdInput varInput = {{"\\var", roundVariable, std::to_string(round)}, std::vector<std::string>(), false, true};
+				CmdOutput varOutput = cmdVariable(varInput, lines.front().first, numLines);
+				if (varOutput.errorCode == 3) return varOutput;
+			}
 		}
 		std::string roundError;
 		std::vector<std::pair<int, std::string>> roundLines = linesOfRound(lines, round, roundError);
@@ -5328,7 +5337,8 @@ CmdOutput Session::cmdVariable(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	// \variable name [value], or \var name [value]: the name is written without a backslash, and the value is a number
 	// a string in double quotes (stored without them, see variable), the name of something defined (e.g. a bar), or what a command
-	// gives (e.g. \var x \add \x 1, or \var x \random {1 4}), 0 without a value, and the same line gives an existing variable a new value
+	// gives (e.g. \var x \random {1 4}), 0 without a value (see variableValue()); a variable is defined once, and it is given a new
+	// value with its set method, \x.set 0 (see isVariable())
 	if (cmdInput.inputVec.size() < 2) {
 		return genError(cmdInput.inputVec[0] + " takes the name of the variable, and its value, e.g. \\var x 5, or \\var s \"foo\"");
 	}
@@ -5346,36 +5356,16 @@ CmdOutput Session::cmdVariable(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	std::string taken = nameTakenError(varName, NameKind::variable);
 	if (!taken.empty()) return genError(taken);
-	// the value, evaluated as an argument is (e.g. a command and its arguments, or another variable, which gives its value)
-	std::string token = "0";
-	if (cmdInput.inputVec.size() > 2) {
-		CmdOutput evaluated = evalArgs({cmdInput.inputVec.begin() + 2, cmdInput.inputVec.end()}, lineNum, numLines);
-		if (evaluated.errorCode == 3) return evaluated;
-		if (evaluated.outputVec.size() != 1) {
-			return genError(cmdInput.inputVec[0] + " takes one value, a number, a string in double quotes, or what a command gives");
-		}
-		token = evaluated.outputVec[0];
+	// inside a function, a variable is local to its call, unless the function declares it global (see \global)
+	// and a variable that exists there already is given a new value with set, not defined again
+	std::map<std::string, variable>& scope = variableScopeFor(varName);
+	if (scope.find(varName) != scope.end()) {
+		return genError(plainVarName + " exists already, it is given a new value with " + varName + ".set, e.g. " + varName + ".set 0");
 	}
 	variable var;
-	var.varType = 0;
-	if (isQuoted(token)) {
-		var.varStr = token.substr(1, token.size() - 2);
-		var.isString = true;
-	}
-	else if (isFloat(token) || nameKind("\\" + token) != NameKind::none || nameKind(token) != NameKind::none) {
-		var.varStr = token;
-	}
-	// what a command gives (e.g. a note of \mtol, c') is a string, and only a word written as the value is an error if it isn't defined
-	else if (cmdInput.inputVec.size() > 2 && isCommandToken(cmdInput.inputVec[2])) {
-		var.varStr = token;
-		var.isString = true;
-	}
-	else {
-		return genError(token + " is not defined, a string is written in double quotes, e.g. \"" + token + "\"");
-	}
-	// inside a function, a variable is local to its call, unless the function declares it global (see \global)
-	// a local one is colored too, so it shows in the body of its function, unless its name has a color already
-	std::map<std::string, variable>& scope = variableScopeFor(varName);
+	CmdOutput value = variableValue({cmdInput.inputVec.begin() + 2, cmdInput.inputVec.end()}, cmdInput.inputVec[0], var, lineNum, numLines);
+	if (value.errorCode == 3) return value;
+	// a local variable is colored too, so it shows in the body of its function, unless its name has a color already
 	scope[varName] = var;
 	auto& namesColors = commandsMap[livelily][plainVarName[0]];
 	if (&scope == &variables || namesColors.find(varName) == namesColors.end()) namesColors[varName] = Colors::darkTurquoise;
@@ -5405,9 +5395,9 @@ std::map<std::string, variable>& Session::variableScopeFor(const std::string& na
 //--------------------------------------------------------------
 CmdOutput Session::cmdGlobal(CmdInput& cmdInput, int lineNum, int numLines)
 {
-	// \global name [value], inside a function: the variable of that name, in this call, is the global one, so \var changes it
-	// and it is defined if it isn't (0, or the value given), so the variable needs no \var outside the function, and with a value
-	// it is given that value; outside a function, it is the same as \var
+	// \global name [value], inside a function: the variable of that name, in this call, is the global one, so its set method
+	// changes it, and it is defined if it isn't (0, or the value given), so the variable needs no \var outside the function
+	// and if it exists, it keeps its value; outside a function, it defines a variable that doesn't exist, as \var does
 	if (cmdInput.inputVec.size() < 2) {
 		return genError("\\global takes the name of a variable, and a value, e.g. \\global x, or \\global x 5");
 	}
@@ -5422,7 +5412,9 @@ CmdOutput Session::cmdGlobal(CmdInput& cmdInput, int lineNum, int numLines)
 		}
 		variableFrames.back().globals.insert(varName);
 	}
-	if (cmdInput.inputVec.size() == 2 && variables.find(varName) != variables.end()) return CmdOutput();
+	// the value is the value of a variable that doesn't exist yet, and a global variable that exists keeps its value
+	// (so \global counter 0 can start every call of a function, and the variable counts up across them)
+	if (variables.find(varName) != variables.end()) return CmdOutput();
 	CmdInput define = cmdInput;
 	define.inputVec[0] = "\\var";
 	return cmdVariable(define, lineNum, numLines);
@@ -9057,6 +9049,18 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 							" \\add \\" + plain + " 1"));
 				}
 			}
+			// \x.set value gives the variable a new value, as \var gives it its first one (see variableValue())
+			if (hasDot && commands.size() > 1 && commands[1] == "set" && !(*varPtr).varType) {
+				if (!isMainCmd) return std::make_pair(varExists, genError(originalCommands[0] + " must be at the start of a line"));
+				if (commands.size() < 3) {
+					return std::make_pair(varExists, genError(originalCommands[0] + " takes the new value, e.g. " + originalCommands[0] + " 0"));
+				}
+				variable var;
+				CmdOutput value = variableValue({commands.begin() + 2, commands.end()}, originalCommands[0], var, lineNum, numLines);
+				if (value.errorCode == 3) return std::make_pair(varExists, value);
+				*varPtr = var;
+				return std::make_pair(varExists, CmdOutput());
+			}
 			// \x.add, \x.sub, \x.mul, \x.div, and \x.mod give the variable the result of its value and the values after the method
 			// as \var x \add \x 1 does (see cmdArithmetic()), e.g. \x.add 1 increments it, and \s.add " bar" joins a string to it
 			static const std::map<std::string, std::string> operations = {
@@ -9668,4 +9672,40 @@ std::string Session::strayRoundError(const std::vector<std::string>& tokens)
 		}
 	}
 	return "";
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::variableValue(const std::vector<std::string>& valueTokens, const std::string& command, variable& var,
+		int lineNum, int numLines)
+{
+	// the value of a variable, evaluated as an argument is (e.g. a command and its arguments, or another variable, which gives
+	// its value): a number, a string in double quotes, stored without them, the name of something defined (e.g. a bar), what a
+	// command gives, as a string (e.g. a note of \mtol, c'), and 0 without a value; a word written as the value that isn't
+	// defined is an error, as a string is written in quotes
+	std::string token = "0";
+	if (!valueTokens.empty()) {
+		CmdOutput evaluated = evalArgs(valueTokens, lineNum, numLines);
+		if (evaluated.errorCode == 3) return evaluated;
+		if (evaluated.outputVec.size() != 1) {
+			return genError(command + " takes one value, a number, a string in double quotes, or what a command gives");
+		}
+		token = evaluated.outputVec[0];
+	}
+	var = variable();
+	var.varType = 0;
+	if (isQuoted(token)) {
+		var.varStr = token.substr(1, token.size() - 2);
+		var.isString = true;
+	}
+	else if (isFloat(token) || nameKind("\\" + token) != NameKind::none || nameKind(token) != NameKind::none) {
+		var.varStr = token;
+	}
+	else if (!valueTokens.empty() && isCommandToken(valueTokens[0])) {
+		var.varStr = token;
+		var.isString = true;
+	}
+	else {
+		return genError(token + " is not defined, a string is written in double quotes, e.g. \"" + token + "\"");
+	}
+	return CmdOutput();
 }

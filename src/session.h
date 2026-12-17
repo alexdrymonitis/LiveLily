@@ -154,6 +154,8 @@ class Session
 			{{NameKind::loop, "goto"}, {ArgsMode::raw}}, {{NameKind::loop, "locate"}, {ArgsMode::raw}}, {{NameKind::loop, "check"}, {ArgsMode::values}},
 			// add takes a melodic line as it is written (see addLineToBar())
 			{{NameKind::loop, "add"}, {ArgsMode::raw}},
+			// the set method of a variable takes its value as it is written, as \var does (see Session::variableValue())
+			{{NameKind::variable, "set"}, {ArgsMode::raw}},
 			// an item of a list takes no arguments, and traverse runs its lines later
 			{{NameKind::list, ""}, {ArgsMode::values, true}}, {{NameKind::list, "*"}, {ArgsMode::values, true}},
 			{{NameKind::list, "traverse"}, {ArgsMode::raw}},
@@ -428,6 +430,8 @@ class Session
 		CmdOutput cmdVariable(CmdInput& cmdInput, int lineNum, int numLines);
 		// \global name [value]: inside a function, the variable is the global one (otherwise a variable defined in a function is local)
 		CmdOutput cmdGlobal(CmdInput& cmdInput, int lineNum, int numLines);
+		// the value of a variable, of \var or of its set method, from the tokens written for it (see cmdVariable())
+		CmdOutput variableValue(const std::vector<std::string>& valueTokens, const std::string& command, variable& var, int lineNum, int numLines);
 		// the variable of a name (with its backslash): the local one of the function that runs, unless it declares the name global
 		// and otherwise the global one, or nullptr
 		variable* findVariable(const std::string& name);

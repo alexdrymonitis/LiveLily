@@ -52,12 +52,14 @@ prints every argument of \each, and $[\add $n 1] is the
 argument after it. Arithmetic is done with commands (see
 \help \add), so $n*2 is an error, and $[\mult $n 2] is the
 argument at twice the round. The index is evaluated when
-its line runs, so it can be a variable of a line before it:
+its line runs, so it can be a variable a line before it sets
+(defined before \repeat, see \help \var):
 
 \function notes {
     \var pairs \divide $# 2
+    \var i 0
     \repeat \pairs {
-        \var i \mult $n 2
+        \i.set \mult $n 2
         \print $[\subtract \i 1] plays $[\i]
     }
 }
