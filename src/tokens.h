@@ -97,9 +97,11 @@ inline std::vector<Step> stepTokens(const std::string& token)
 				i += 2;
 			}
 			else if (token[i] == '\\') {
-				// a dynamic (e.g. \f or \<), up to the next step
+				// a dynamic: a backslash with its letters (e.g. \f or \mf), or with <, >, or ! (\<, \>, \!), so a hold, a tie
+				// or a slur right after it is read on its own (e.g. x\f===)
 				size_t end = i + 1;
-				while (end < token.size() && token[end] != 'x' && token[end] != 'X' && token[end] != '-') end++;
+				while (end < token.size() && isalpha((unsigned char)token[end])) end++;
+				if (end == i + 1 && end < token.size() && std::string("<>!").find(token[end]) != std::string::npos) end++;
 				step.suffix += token.substr(i, end - i);
 				i = end;
 			}
