@@ -76,9 +76,27 @@ void MainComponent::testFrameCallback()
 		}
 		testDoneFrame = testFrame;
 	}
+	// with --listen, the app updates as in every frame of the app, for that many seconds after the file and its keys, e.g. handling
+	// the OSC messages of its servers, which it writes to the error stream (see App::logOscMessages)
+	bool listening = false;
+	if (test.listenSeconds > 0 && testDone && testKeyNdx >= testKeys.size()) {
+		double now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+		if (testListenStart < 0) {
+			testListenStart = now;
+			app.logOscMessages = true;
+			std::cerr << "livelily test: listening for " << test.listenSeconds << " seconds" << std::endl;
+		}
+		if (now - testListenStart < test.listenSeconds) {
+			app.update();
+			listening = true;
+			testDoneFrame = testFrame;
+		}
+	}
 	// the terminal panes get what their shells wrote, and the text of \editor.type is typed, as in every frame of the app (see App::update())
-	app.workspace.updateTerminals();
-	app.workspace.updateTyping();
+	if (!listening) {
+		app.workspace.updateTerminals();
+		app.workspace.updateTyping();
+	}
 	// the frame, drawn offscreen (LiveLily lays the views out as it draws them)
 	juce::Image frame = createComponentSnapshot(getLocalBounds(), true, 1.0f);
 	if (app.exiting) {

@@ -19,6 +19,8 @@ class MainComponent : public juce::Component, public AppWindow, private juce::Ti
 			std::string file;
 			std::string out;
 			std::string screenshot;
+			// seconds the app goes on after the file and its keys, updating as it does (e.g. handling OSC messages) before the dump
+			double listenSeconds;
 		};
 		// LiveLily, or with a test file, its test mode, in which the component is drawn offscreen, with no window, as in the openFrameworks app:
 		// the file runs after the first frames, its keys are typed one a frame, and a few frames after the last one
@@ -113,6 +115,8 @@ class MainComponent : public juce::Component, public AppWindow, private juce::Ti
 		int testDoneFrame = 0;
 		bool testDone = false;
 		bool testEnded = false;
+		// when the file and its keys were done, for --listen
+		double testListenStart = -1;
 		std::vector<KeyEvent> testKeys;
 		size_t testKeyNdx = 0;
 		// a frame of test mode, instead of a frame of LiveLily (which test mode doesn't update)

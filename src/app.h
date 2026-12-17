@@ -401,6 +401,8 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 
 
 		bool exiting = false;
+		// the OSC messages of the servers that call mapped functions are written to the error stream (the test mode with --listen)
+		bool logOscMessages = false;
 };
 
 #endif

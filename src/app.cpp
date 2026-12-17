@@ -348,6 +348,7 @@ void App::update()
 						}
 						// the second item of the pair inside the vector is the mapped function
 						// it is called like a bound function, so that its errors go to the line where it is defined
+						if (logOscMessages) std::cerr << "osc " << it->first << " " << address << " " << args << std::endl;
 						session.callBoundFunction(it2->second, args);
 					}
 				}

@@ -43,14 +43,17 @@ class LiveLilyApplication : public juce::JUCEApplication
 			// LiveLily's resources (fonts, help files), found from the program's path (see paths.h)
 			std::filesystem::path executable = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getFullPathName().toStdString();
 			std::string resources = Paths::resources(executable).string();
-			// test mode: livelily --test file.lyv [--out dump.txt] [--screenshot image.png], with paths relative to the current directory
+			// test mode: livelily --test file.lyv [--out dump.txt] [--screenshot image.png] [--listen seconds], with paths relative to the
+			// current directory
 			// LiveLily is drawn offscreen, with no window (see MainComponent::Test)
-			MainComponent::Test test;
+			MainComponent::Test test{};
 			juce::StringArray args = getCommandLineParameterArray();
 			for (int i = 0; i + 1 < args.size(); i++) {
 				if (args[i] == "--test") test.file = args[++i].toStdString();
 				else if (args[i] == "--out") test.out = args[++i].toStdString();
 				else if (args[i] == "--screenshot") test.screenshot = args[++i].toStdString();
+				// livelily --test file.lyv --listen 60: the app goes on for 60 seconds after the file, e.g. handling OSC messages
+				else if (args[i] == "--listen") test.listenSeconds = args[++i].getDoubleValue();
 			}
 			if (!test.file.empty()) {
 				test.file = std::filesystem::absolute(test.file).string();
