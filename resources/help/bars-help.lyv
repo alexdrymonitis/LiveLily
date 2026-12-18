@@ -43,3 +43,14 @@ places, so the loops that include them play their new
 notes. It can't while any of its bars plays, and a
 definition with an error, or with another number of bars,
 leaves it as it was.
+
+\bars alone gives the names of all the bars that are
+defined, in the order they are defined, the bars of a
+\bars included (e.g. \name-1, \name-2):
+
+\bars
+\print \bars
+
+Inside a line, \bars takes the word after it as the name
+of bars to define, so it goes last, or alone in curly
+brackets.

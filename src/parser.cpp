@@ -3896,8 +3896,15 @@ CmdOutput Session::cmdBars(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	CmdOutput cmdOutput = CmdOutput();
 	if (cmdInput.inputVec.size() < 2) {
-		barError = true;
-		return genError("\\bars command takes a name for a set of bars as an argument");
+		// \bars alone gives the names of all the bars, in the order they are defined (not the next versions of bars that play
+		// which wait to be copied to them, see SharedData::BarSwap), and at the start of a line prints them, as \paths does
+		std::vector<std::string> v;
+		for (auto it = sharedData.barsOrdered.begin(); it != sharedData.barsOrdered.end(); ++it) {
+			if (endsWith(it->second, "~next")) continue;
+			v.push_back(it->second);
+		}
+		if (cmdInput.isMainCmd) return genNote(genStrFromVec(v));
+		return genOutput(v);
 	}
 	// the bars have a melodic line for every instrument, so the instruments must exist before any bars
 	if (sharedData.instruments.empty()) {
