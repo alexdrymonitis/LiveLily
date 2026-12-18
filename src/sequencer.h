@@ -162,6 +162,8 @@ class Sequencer
 		void playDelayedInstrument(std::map<int, Instrument>::iterator instMapIt, int64_t now);
 		int setBarIndex(bool increment);
 		void checkMute();
+		// copies the next versions of bars that are ready to their bars (see SharedData::BarSwap), which the app finishes
+		void swapBars();
 		void sendAllNotesOff();
 		// the MIDI messages of an instrument, which go to its SoundFont if it has loaded one, or else to its MIDI port
 		void midiNoteOn(Instrument& inst, int note, int velocity, int voice = 0);

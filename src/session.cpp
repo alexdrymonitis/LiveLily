@@ -1329,9 +1329,19 @@ bool Session::inPlayingLoop(int index)
 void Session::deleteLastBar()
 {
 	//if (barError) return; // if a bar error has been raised, nothing has been stored
-	int bar = getLastBarIndex();
+	deleteBar(getLastBarIndex(), true);
+	sharedData.tempLoopIndex = getLastLoopIndex();
+	if (!sequencer.isThreadRunning()) {
+		sharedData.loopIndex = sharedData.tempLoopIndex;
+	}
+}
+
+//--------------------------------------------------------------
+void Session::deleteBar(int bar, bool onlyPassed)
+{
+	if (bar < 0) return;
 	for (std::map<int, Instrument>::iterator it = sharedData.instruments.begin(); it != sharedData.instruments.end(); ++it) {
-		if (it->second.hasPassed() && it->second.notes.find(bar) != it->second.notes.end()) {
+		if ((!onlyPassed || it->second.hasPassed()) && it->second.notes.find(bar) != it->second.notes.end()) {
 			it->second.notes.erase(bar);
 			it->second.midiNotes.erase(bar);
 			it->second.durs.erase(bar);
@@ -1411,10 +1421,7 @@ void Session::deleteLastBar()
 	// from the sharedData.barsOrdered map using the bar index as the key
 	sharedData.barLines.erase(sharedData.barsOrdered[bar]);
 	sharedData.barsOrdered.erase(bar);
-	sharedData.tempLoopIndex = getLastLoopIndex();
-	if (!sequencer.isThreadRunning()) {
-		sharedData.loopIndex = sharedData.tempLoopIndex;
-	}
+	sharedData.loopData.erase(bar);
 }
 
 //--------------------------------------------------------------
@@ -2762,4 +2769,61 @@ AudioSettings Session::audioSettings()
 	settings.bufferSize = bufferSize;
 	settings.numBuffers = 4;
 	return settings;
+}
+
+//--------------------------------------------------------------
+void Session::finishBarSwaps()
+{
+	// the swaps the sequencer has done (and, when it doesn't play, all the swaps that are ready, which are done here), whose bar
+	// now has the data of its next version: its text, its score, its parts, the lines of the panes its notes highlight, and the
+	// bars of the performance that played it before, which play it as it was, and then the next version, which is deleted
+	std::vector<SharedData::BarSwap> finished;
+	{
+		std::lock_guard<std::mutex> lock(sharedData.barSwapsMutex);
+		bool playing = sequencer.isThreadRunning();
+		for (auto it = sharedData.barSwaps.begin(); it != sharedData.barSwaps.end();) {
+			if (!it->done && it->ready && !playing) {
+				sharedData.copyBar(it->from, it->to);
+				std::lock_guard<std::mutex> performanceLock(sharedData.performanceMutex);
+				it->playedBefore = sharedData.performance.size();
+				it->done = true;
+			}
+			if (it->done) {
+				finished.push_back(*it);
+				it = sharedData.barSwaps.erase(it);
+			}
+			else ++it;
+		}
+	}
+	for (const SharedData::BarSwap& swap : finished) {
+		auto targetName = sharedData.barsOrdered.find(swap.to);
+		auto nextName = sharedData.barsOrdered.find(swap.from);
+		if (targetName == sharedData.barsOrdered.end() || nextName == sharedData.barsOrdered.end()) continue;
+		// the text of the next version, with the name of the bar
+		std::string text = sharedData.barLines[nextName->second];
+		std::string nextHead = "\\bar " + nextName->second.substr(1);
+		if (text.compare(0, nextHead.size(), nextHead) == 0) text = "\\bar " + targetName->second.substr(1) + text.substr(nextHead.size());
+		sharedData.barLines[targetName->second] = text;
+		{
+			std::lock_guard<std::mutex> performanceLock(sharedData.performanceMutex);
+			for (size_t i = 0; i < swap.playedBefore && i < sharedData.performance.size(); i++) {
+				if (sharedData.performance[i].bar == swap.to && swap.copyIndex >= 0) sharedData.performance[i].bar = swap.copyIndex;
+			}
+		}
+		// the score of the bar: its meter and its clef, which the staff of every instrument keeps for every bar (copyBar() copies
+		// them to the instrument, not to its staff), and its notes
+		for (auto& inst : sharedData.instruments) {
+			inst.second.deleteNotesBar(swap.to);
+			if (sharedData.numerator.find(swap.to) != sharedData.numerator.end()) {
+				inst.second.setMeter(swap.to, sharedData.numerator[swap.to], sharedData.denominator[swap.to], sharedData.numBeats[swap.to]);
+			}
+			inst.second.setClef(swap.to, inst.second.getClef(swap.to));
+		}
+		frontend->setScoreNotes(swap.to);
+		frontend->setNotePositions(swap.to);
+		frontend->calculateStaffPositions(swap.to, false);
+		frontend->moveBarOfEditors(swap.from, swap.to);
+		sendBarToParts(swap.to);
+		deleteBar(swap.from, false);
+	}
 }

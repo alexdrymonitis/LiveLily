@@ -149,6 +149,8 @@ void App::update()
 {
 	// apply any tracebacks set from the sequencer thread
 	workspace.applyPendingTracebacks();
+	// the bars defined again while they played, which the sequencer has copied from their next versions (see SharedData::BarSwap)
+	session.finishBarSwaps();
 	// the welcome text disappears after its time (see Workspace::showTimedMessage())
 	workspace.updateTimedMessage();
 	workspace.updateTerminals();

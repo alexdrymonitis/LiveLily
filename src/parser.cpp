@@ -540,12 +540,21 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 		restoringBar = false;
 	}
 	if (noErrors && !errors.empty()) result = errors.back();
+	// the next version of a bar that plays, with an error, is as it was: a swap it had is ready again, and one it hadn't is not made
+	// (the hidden bar that was defined is deleted with the error, see above), and the loop that plays next is as it was
+	if (!noErrors && deferredTarget >= 0) {
+		std::lock_guard<std::mutex> lock(sharedData.barSwapsMutex);
+		for (SharedData::BarSwap& swap : sharedData.barSwaps) if (swap.to == deferredTarget) swap.ready = true;
+		sharedData.tempLoopIndex = deferredSavedTempLoop;
+		deferredTarget = -1;
+	}
 	// if we have parsed at least one melodic line
 	if (noErrors && (parsingBar || parsingLoop)) {
 		// the bar index has already been stored with the \bar command
 		int barIndex = getLastLoopIndex();
-		// first send the parsed lines to any connected instruments
-		if (parsingBar && !parsingBars) {
+		// first send the parsed lines to any connected instruments (the next version of a bar that plays is sent when it is copied
+		// to the bar, see finishBarSwaps())
+		if (parsingBar && !parsingBars && deferredTarget < 0) {
 			sendBarToParts(barIndex);
 		}
 		if (!parsingLoop) {
@@ -572,6 +581,27 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 			for (auto it = sharedData.instruments.begin(); it != sharedData.instruments.end(); ++it) {
 				it->second.setPassed(false);
 			}
+		}
+		// the next version of a bar that plays is ready to be copied to it (see SharedData::BarSwap), and it doesn't change the loop
+		// that plays next, as a bar that is defined does
+		if (deferredTarget >= 0 && parsingBar && !parsingLoop) {
+			std::lock_guard<std::mutex> lock(sharedData.barSwapsMutex);
+			auto swap = std::find_if(sharedData.barSwaps.begin(), sharedData.barSwaps.end(),
+					[this](const SharedData::BarSwap& s) { return s.to == deferredTarget; });
+			if (swap == sharedData.barSwaps.end()) {
+				SharedData::BarSwap newSwap;
+				newSwap.from = barIndex;
+				newSwap.to = deferredTarget;
+				// the bar as it is, which the bars of the performance that play it before the swap play (see \score.export)
+				newSwap.copyIndex = sharedData.nextCopyIndex++;
+				sharedData.copyBar(deferredTarget, newSwap.copyIndex);
+				sharedData.barSwaps.push_back(newSwap);
+				swap = sharedData.barSwaps.end() - 1;
+			}
+			swap->from = barIndex;
+			swap->ready = true;
+			sharedData.tempLoopIndex = deferredSavedTempLoop;
+			deferredTarget = -1;
 		}
 		if (!sequencer.isThreadRunning()) {
 			sharedData.loopIndex = sharedData.tempLoopIndex;
@@ -3744,17 +3774,31 @@ CmdOutput Session::cmdBar(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	std::string barName = p.second;
 	auto barExists = sharedData.barsIndexes.find(barName);
+	// a bar in the loop the sequencer plays is defined as its next version, a hidden bar, which the sequencer copies to it between
+	// two bars, so that the bar plays it from the next time it starts (see SharedData::BarSwap), and a next version that is waiting
+	// to be copied is defined again (the swaps that are done are finished first, so that the bar has none that is done)
+	if (barExists != sharedData.barsIndexes.end() && !parsingBars && !restoringBar && inPlayingLoop(barExists->second)) {
+		finishBarSwaps();
+		int target = barExists->second;
+		{
+			std::lock_guard<std::mutex> lock(sharedData.barSwapsMutex);
+			for (SharedData::BarSwap& swap : sharedData.barSwaps) if (swap.to == target) swap.ready = false;
+		}
+		deferredTarget = target;
+		deferredSavedTempLoop = sharedData.tempLoopIndex;
+		barName = nextVersionName(barName);
+		barExists = sharedData.barsIndexes.find(barName);
+	}
 	if (barExists != sharedData.barsIndexes.end()) {
-		// a bar can be defined again, unless it is in the loop the sequencer plays, or it is one of the bars of \bars
-		// (which are defined together, one after the other), and it keeps its index, so the loops that include it get its new notes
-		// (the bars of a \bars that is defined again are, see cmdBars())
+		// a bar can be defined again, unless it is one of the bars of \bars (which are defined together, one after the other)
+		// and it keeps its index, so the loops that include it get its new notes (the bars of a \bars that is defined again are, see cmdBars())
 		if (parsingBars && redefiningBarsCount == 0) {
 			barError = true;
 			return genErrorAt(barName.substr(1), (std::string)"bar " + barName.substr(1) + (std::string)" already exists");
 		}
-		if (inPlayingLoop(barExists->second)) {
+		if (parsingBars && inPlayingLoop(barExists->second)) {
 			barError = true;
-			return genError("can't update bar while it's playing");
+			return genError("the bars of \\bars can't be defined again while they play");
 		}
 		redefiningIndex = barExists->second;
 		// what the bar was, unless it is being restored to it (see parseLines()), or it is a bar of \bars, which is restored as a whole
@@ -3781,7 +3825,8 @@ CmdOutput Session::cmdBar(CmdInput& cmdInput, int lineNum, int numLines)
 		// if this is not the first bar, set a default clef similar to the last one
 		if (barIndex > 0) it->second.setClef(barIndex, it->second.getClef(getPrevBarIndex()));
 	}
-	commandsMap[livelily][barName.substr(1)[0]][barName] = Colors::orchid;
+	// (the next version of a bar that plays is hidden, so it is not colored)
+	if (deferredTarget < 0) commandsMap[livelily][barName.substr(1)[0]][barName] = Colors::orchid;
 	// since bars include simple melodic lines in their definition
 	// we need to know this when we parse these lines
 	if (cmdInput.inputVec.size() > 2) {
@@ -9534,7 +9579,8 @@ CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<st
 {
 	// the melodic line is written as in a bar, with its instrument, e.g. \b1.insert \vla c4 d e f, or is the string of a variable
 	// (e.g. \b1.insert \line), and the bar is defined again from its text with the line added, as if it were written in it
-	// so as a bar is defined again, not while the sequencer plays it, and an error in the line leaves the bar as it was
+	// so as a bar is defined again, also while the sequencer plays it (from the next time it starts), and an error in the line leaves
+	// the bar as it was
 	const std::string usage = barName + ".insert takes the melodic line of an instrument, e.g. " + barName + ".insert \\" +
 		(sharedData.instruments.empty() ? std::string("inst") : sharedData.instruments.begin()->second.getName()) + " c'4 d' e' f'";
 	if (args.empty()) return genError(usage);
@@ -9552,11 +9598,17 @@ CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<st
 	// the instrument of the line, which the bar must not have a line of already
 	std::string instName = line.substr(0, line.find_first_of(" \t."));
 	if (sharedData.instrumentIndexes.find(instName) == sharedData.instrumentIndexes.end()) return genError(usage);
-	auto barIt = sharedData.barsIndexes.find(barName);
-	if (inPlayingLoop(barIt->second)) return genError("can't insert in bar " + barName.substr(1) + " while it's playing");
-	auto textIt = sharedData.barLines.find(barName);
+	// a bar that plays gets the line from the next time it starts, as \bar defines it (see cmdBar())
+	// (a bar that plays, with a next version that waits to be copied to it, gets the line in that version, see cmdBar())
+	auto textIt = sharedData.barLines.find(nextVersionName(barName));
+	bool fromNextVersion = (textIt != sharedData.barLines.end());
+	if (!fromNextVersion) textIt = sharedData.barLines.find(barName);
 	if (textIt == sharedData.barLines.end()) return genError("bar " + barName.substr(1) + " has no text to add to");
 	std::string text = textIt->second;
+	if (fromNextVersion) {
+		std::string head = "\\bar " + nextVersionName(barName).substr(1);
+		if (text.compare(0, head.size(), head) == 0) text = "\\bar " + barName.substr(1) + text.substr(head.size());
+	}
 	size_t closing = text.rfind('}');
 	if (closing == std::string::npos) return genError("bar " + barName.substr(1) + " has no text to add to");
 	for (const std::string& barLine : tokenizeString(text, "\n")) {

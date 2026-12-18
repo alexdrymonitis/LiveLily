@@ -517,6 +517,20 @@ class Editor
 		int nextLineId = 0;
 		int replacedLines = 0;
 		std::map<int, std::map<int, int>> instsConnectedToLine;
+		// the lines connected to a bar are connected to another (see Workspace::moveBarOfEditors())
+		void moveBarConnections(int fromBar, int toBar)
+		{
+			// the lines connected to the bar's old version are not connected to it any more
+			for (auto& inst : instsConnectedToLine) inst.second.erase(toBar);
+			for (auto& l : allLines) if (l.second.linesConnectedToBar == toBar) l.second.linesConnectedToBar = -1;
+			for (auto& inst : instsConnectedToLine) {
+				auto it = inst.second.find(fromBar);
+				if (it == inst.second.end()) continue;
+				inst.second[toBar] = it->second;
+				inst.second.erase(fromBar);
+			}
+			for (auto& l : allLines) if (l.second.linesConnectedToBar == fromBar) l.second.linesConnectedToBar = toBar;
+		}
 
 		// variables for highlighting pairs of curly brackets
 		bool highlightBracket;

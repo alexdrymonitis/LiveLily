@@ -252,6 +252,7 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 			views.barStarted(timeStamp);
 			if (onPlayback) onPlayback("bar");
 		}
+		void moveBarOfEditors(int fromBar, int toBar) override { workspace.moveBarOfEditors(fromBar, toBar); }
 		void loopChanged() override
 		{
 			views.loopChanged();

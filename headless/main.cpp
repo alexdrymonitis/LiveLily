@@ -123,7 +123,12 @@ int main(int argc, char* argv[])
 		uint64_t start = Clock::millis();
 		app.onPlayback("play");
 		session.sequencer.start();
-		std::this_thread::sleep_for(std::chrono::duration<double>(playSeconds));
+		// the app updates as it does every frame of the app while the sequencer plays (e.g. handling OSC messages, and finishing the
+		// bars defined again while they play, see App::update())
+		while ((double)(Clock::millis() - start) < playSeconds * 1000.0) {
+			app.update();
+			std::this_thread::sleep_for(std::chrono::milliseconds(16));
+		}
 		session.sequencer.stopNow();
 		session.sequencer.waitForThread();
 		// the audio thread calls LiveLily, so it stops before LiveLily goes (see App::exit())

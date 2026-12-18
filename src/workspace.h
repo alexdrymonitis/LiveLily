@@ -347,6 +347,8 @@ class Workspace
 		std::vector<EditorNoteSpan> getActiveEditorNoteSpans(int paneNdx);
 		// the tokens of every note, by instrument and bar
 		std::map<std::pair<int, int>, std::vector<std::vector<EditorNoteSpan>>> editorNoteSpans;
+		// the lines and tokens the notes of a bar highlight are of another bar (see FrontendHost::moveBarOfEditors())
+		void moveBarOfEditors(int fromBar, int toBar);
 		// the note that plays for every instrument, as its bar and its index, set by the sequencer thread, so guarded by a mutex
 		std::map<int, std::pair<int, int>> activeEditorNotes;
 		// the instruments whose active element is a rest, which is highlighted only if it is written as a rest in the line (see getActiveEditorNoteSpans())

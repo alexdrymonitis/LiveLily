@@ -158,6 +158,32 @@ struct SharedData
 	std::mutex performanceMutex;
 	static constexpr int firstCopyIndex = 1000000;
 	int nextCopyIndex = firstCopyIndex;
+	// a bar defined again while the sequencer plays it is defined as a hidden bar first (see Session::cmdBar()), which the sequencer
+	// copies to the bar between two bars, so that it plays from the next time the bar starts (see Sequencer::swapBars()), and the
+	// app finishes the swap then (see Session::finishBarSwaps()): from is the hidden bar, to the bar it is the new version of
+	// ready is false while the hidden bar is being defined, done is set by the sequencer when it has copied it, and the bars of the
+	// performance that played the bar before it was copied (playedBefore of them) play the copy of the bar as it was (copyIndex)
+	struct BarSwap {
+		int from;
+		int to;
+		bool ready = false;
+		bool done = false;
+		size_t playedBefore = 0;
+		int copyIndex = -1;
+	};
+	std::vector<BarSwap> barSwaps;
+	std::mutex barSwapsMutex;
+	// copies a bar to another index: the data of every instrument, and its meter and tempo (see Instrument::copyBar())
+	void copyBar(int from, int to)
+	{
+		for (auto& inst : instruments) inst.second.copyBar(from, to);
+		auto copy = [from, to](auto& map) {
+			auto it = map.find(from);
+			if (it != map.end()) map[to] = it->second;
+		};
+		copy(numerator); copy(denominator); copy(numBeats); copy(tempoMs); copy(BPMTempi); copy(BPMMultiplier);
+		copy(beatAtDifferentThanDivisor); copy(beatAtValues); copy(tempoBaseForScore); copy(BPMDisplayHasDot); copy(tempo); copy(PPQNPerUs);
+	}
 	// the map below stores the strings of each defined bar, since these can be edited or deleted in the editor.
 	// These can be used elsewhere, like sent to an AI model that is trained on LiveLily files
 	// the key is the bar name and the value is another string assembled by the strings of the bar lines

@@ -114,6 +114,20 @@ void Sequencer::waitNextTick()
 }
 
 //--------------------------------------------------------------
+void Sequencer::swapBars()
+{
+	std::lock_guard<std::recursive_mutex> instrumentsLock(sharedData->instrumentsMutex);
+	std::lock_guard<std::mutex> lock(sharedData->barSwapsMutex);
+	for (SharedData::BarSwap& swap : sharedData->barSwaps) {
+		if (!swap.ready || swap.done) continue;
+		sharedData->copyBar(swap.from, swap.to);
+		std::lock_guard<std::mutex> performanceLock(sharedData->performanceMutex);
+		swap.playedBefore = sharedData->performance.size();
+		swap.done = true;
+	}
+}
+
+//--------------------------------------------------------------
 void Sequencer::checkMute()
 {
 	// check if an instrument needs to be muted at the beginning
@@ -1914,6 +1928,9 @@ bool Sequencer::step()
 						// reset the counter for the beat durations
 						sharedData->beatAtValCounter = 0;
 					}
+					// the bars defined again while they play are copied from their next versions now, between two bars, so that they
+					// play them from the next time they start, the bar that starts now included (see SharedData::BarSwap)
+					swapBars();
 					// the bar is part of the performance, with the instruments that are silent in it (see \score.export)
 					// (not the bars of the countdown, before the first bar)
 					if (!countdown) {

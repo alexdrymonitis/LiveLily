@@ -101,6 +101,9 @@ class FrontendHost
 		virtual void barStarted(uint64_t timeStamp) = 0;
 		// the loop that plays changes
 		virtual void loopChanged() = 0;
+		// the lines of the panes that a bar's notes highlight are now of another bar (the next version of a bar that plays, which has
+		// been copied to it, see Session::finishBarSwaps())
+		virtual void moveBarOfEditors(int fromBar, int toBar) { (void)fromBar; (void)toBar; }
 		// text typed from Python into a pane is typed one character at a time, or one line at a time (\pystr)
 		virtual void setPythonTyping(bool charByChar) = 0;
 		// binds keys of normal mode in a pane to a line of code (\shellbind, as :bind does), and returns an error or an empty string

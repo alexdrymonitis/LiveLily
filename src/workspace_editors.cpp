@@ -817,3 +817,23 @@ void Workspace::instrumentsCleared()
 	activeEditorNotes.clear();
 	activeEditorRests.clear();
 }
+
+//--------------------------------------------------------------
+void Workspace::moveBarOfEditors(int fromBar, int toBar)
+{
+	// what the bar had is of its old version, and goes (e.g. the line of a bar whose new version was defined by a function)
+	for (auto& editor : editors) editor.second.moveBarConnections(fromBar, toBar);
+	std::map<std::pair<int, int>, std::vector<std::vector<EditorNoteSpan>>> moved;
+	for (auto it = editorNoteSpans.begin(); it != editorNoteSpans.end();) {
+		if (it->first.second == toBar) {
+			it = editorNoteSpans.erase(it);
+			continue;
+		}
+		if (it->first.second == fromBar) {
+			moved[std::make_pair(it->first.first, toBar)] = it->second;
+			it = editorNoteSpans.erase(it);
+		}
+		else ++it;
+	}
+	for (auto& entry : moved) editorNoteSpans[entry.first] = entry.second;
+}

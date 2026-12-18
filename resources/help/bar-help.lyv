@@ -56,18 +56,20 @@ line of another instrument of that bar:
 }
 
 A bar can be defined again with the same name, and the
-loops that include it play its new notes. It can't while
-it plays (in the loop that plays), and a definition with
-an error leaves it as it was.
+loops that include it play its new notes, and a definition
+with an error leaves it as it was. A bar in the loop that
+plays can be defined again too, and it plays its new notes
+from the next time it starts, so the notes it is playing
+are not cut (the bars of \bars can't, while they play).
 
-The insert method inserts the melodic line of an instrument that
-a bar has no line of (e.g. one that got a whole bar rest),
-as if it were written in the bar, which is defined again:
+The insert method inserts the melodic line of an instrument
+that a bar has no line of (e.g. one that got a whole bar
+rest), as if it were written in the bar, which is defined
+again, also while it plays:
 
 \name.insert \inst3 c'4 d' e' f'
 
-It can't while the bar plays (in the loop that plays),
-and a line with an error leaves the bar as it was. The line
+A line with an error leaves the bar as it was. The line
 can be the string of a variable (see \help \var), e.g.
 \name.insert \s, where \s holds "\inst3 c'4 d' e' f'".
 A bar name can't start with a backslash, and it can't be

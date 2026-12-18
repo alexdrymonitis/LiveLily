@@ -290,6 +290,15 @@ class Session
 		int storeNewBar(std::string barName);
 		void storeNewLoop(std::string loopName);
 		void deleteLastBar();
+		// deletes a bar of any index, of all the instruments, or of those that have passed it (as an error of its definition does)
+		void deleteBar(int bar, bool onlyPassed);
+		// a bar defined again while it plays: the hidden bar it is defined as (its name, with ~next), the bar it is the new version
+		// of (-1 when none is being defined), and the loop that played next before (which defining the hidden bar would change)
+		static std::string nextVersionName(const std::string& barName) { return barName + "~next"; }
+		int deferredTarget = -1;
+		int deferredSavedTempLoop = -1;
+		// the swaps of bars that the sequencer has done, or all of them if it doesn't play (see SharedData::BarSwap)
+		void finishBarSwaps();
 		void deleteLastLoop();
 		int getBaseDurValue(std::string str, int denominator);
 		std::pair<int, std::string> getBaseDurError(std::string str);
