@@ -9288,16 +9288,24 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 				else {
 				checkVarType:
 					size_t ndxOffset = 1;
-					// a variable whose value is the name of a bar, a loop, a function, or a list (e.g. \x.set \random {\bars}), followed
-					// by a method, stands for that name with the method (e.g. \x.\inst1, the line of an instrument of the bar in \x)
-					std::string named = (*varPtr).varStr;
-					if (!named.empty() && !startsWith(named, "\\")) named = "\\" + named;
-					NameKind namedKind = ((*varPtr).isString || named.empty() ? NameKind::none : nameKind(named));
-					bool standsForName = (!(*varPtr).varType && hasDot && commands.size() > 1 && commands[1] != "val" &&
+					// a variable that holds the name of a bar, a loop, a function, or a list, given with its backslash (e.g. \var x \1
+					// \x.set \names.2, or \random {\bars}), stands for it: alone (e.g. \x plays the bar, and \inst1 \x copies its line)
+					// and with a method (e.g. \x.\inst1, the line of an instrument of the bar), and \x.val gives the name; any other value
+					// (e.g. of \var x 1, a number, also when a bar is named 1) is a value, which has no methods but those of variables
+					const std::string& named = (*varPtr).varStr;
+					NameKind namedKind = (startsWith(named, "\\") && named.find(' ') == std::string::npos ? nameKind(named) : NameKind::none);
+					bool withMethod = (hasDot && commands.size() > 1 && commands[1] != "val");
+					bool standsForName = (!(*varPtr).varType && (withMethod || !hasDot) && !(*varPtr).isString &&
 							(namedKind == NameKind::loop || namedKind == NameKind::function || namedKind == NameKind::list));
+					if (!standsForName && !(*varPtr).varType && withMethod) {
+						std::string plain = varName.substr(1);
+						return std::make_pair(varExists, genErrorAt(commands[1], commands[1] + ": unknown method of " + varName + ", which holds " +
+								quotedValue(*varPtr) + ", not the name of a bar, a loop, a function, or a list, which is given with its backslash, e.g. \\var " +
+								plain + " \\1"));
+					}
 					if (standsForName) {
-						std::vector<std::string> v = {named + "." + commands[1]};
-						for (size_t i = 2; i < commands.size(); i++) v.push_back(commands[i]);
+						std::vector<std::string> v = {withMethod ? named + "." + commands[1] : named};
+						for (size_t i = (withMethod ? 2 : 1); i < commands.size(); i++) v.push_back(commands[i]);
 						std::pair<bool, CmdOutput> p;
 						if (namedKind == NameKind::loop) p = isBarLoop(v, isMainCmd, lineNum, numLines);
 						else if (namedKind == NameKind::function) p = isFunction(v, lineNum, numLines);
@@ -9912,6 +9920,44 @@ CmdOutput Session::variableValue(const std::vector<std::string>& valueTokens, co
 	// its value): a number, a string in double quotes, stored without them, the name of something defined (e.g. a bar), what a
 	// command gives, as a string (e.g. a note of \mtol, c'), and 0 without a value; a word written as the value that isn't
 	// defined is an error, as a string is written in quotes
+	// a name (of a bar, a loop, a function, or a list) alone is stored as the name, not run (a bar would give its notes), also when it
+	// is an item of a list (e.g. \var x \names.2, of \list names {\b1 \b2}), so the variable stands for it (see isVariable())
+	auto isName = [this](const std::string& name) {
+		if (!startsWith(name, "\\") || name.find('.') != std::string::npos) return false;
+		NameKind kind = nameKind(name);
+		return kind == NameKind::loop || kind == NameKind::function || kind == NameKind::list;
+	};
+	if (valueTokens.size() == 1 && isName(valueTokens[0])) {
+		var = variable();
+		var.varType = 0;
+		var.varStr = valueTokens[0];
+		return CmdOutput();
+	}
+	if (valueTokens.size() == 1 && valueTokens[0].find('.') != std::string::npos) {
+		const std::string& token0 = valueTokens[0];
+		std::string listName = token0.substr(0, token0.find('.'));
+		auto listIt = listIndexes.find(listName);
+		if (listIt != listIndexes.end()) {
+			std::string index = token0.substr(token0.find('.') + 1);
+			if (!isNumber(index)) {
+				CmdOutput evaluatedIndex = evalArgs({index}, lineNum, numLines);
+				if (evaluatedIndex.errorCode < 3 && evaluatedIndex.outputVec.size() == 1) index = evaluatedIndex.outputVec[0];
+			}
+			auto items = listMap.find(listIt->second);
+			if (isNumber(index) && items != listMap.end()) {
+				long ndx = std::stol(index);
+				if (ndx >= 1 && (size_t)ndx <= items->second.size()) {
+					const std::string& item = *std::next(items->second.begin(), ndx - 1);
+					if (isName(item)) {
+						var = variable();
+						var.varType = 0;
+						var.varStr = item;
+						return CmdOutput();
+					}
+				}
+			}
+		}
+	}
 	std::string token = "0";
 	if (!valueTokens.empty()) {
 		CmdOutput evaluated = evalArgs(valueTokens, lineNum, numLines);
