@@ -296,6 +296,10 @@ class Session
 		// of (-1 when none is being defined), and the loop that played next before (which defining the hidden bar would change)
 		static std::string nextVersionName(const std::string& barName) { return barName + "~next"; }
 		int deferredTarget = -1;
+		// whether a bar (or \bars) that is being defined has opened a scope of variables, which its \var defines and \global
+		// declares in, as those of a function call (see variableFrames in parser.cpp), and which ends with the bar
+		bool barScopeOpen = false;
+		void openBarScope();
 		int deferredSavedTempLoop = -1;
 		// the swaps of bars that the sequencer has done, or all of them if it doesn't play (see SharedData::BarSwap)
 		void finishBarSwaps();

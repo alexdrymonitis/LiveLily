@@ -80,3 +80,19 @@ a value to is defined before \repeat, and set in it:
 
 \var i 0
 \repeat 3 { \i.set \mult $n 2 }
+
+A bar is defined as a function runs: a variable defined
+inside a bar (or \bars) is local to its definition, and
+\global declares a global one. A variable that holds a
+string of notes puts them in a melodic line, as if they
+were written there:
+
+\bar name {
+    \var motif "c''8 d'' e'' f''"
+    \inst1 \motif \motif
+}
+
+The bar keeps the notes, not the variable, so it is the
+same when it is defined again or copied. In \bars, every
+bar starts with none of the local variables of the bar
+before it.

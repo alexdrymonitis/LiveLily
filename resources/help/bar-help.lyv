@@ -47,6 +47,15 @@ beats, as they are when a bar has none. A beam connects two
 or more notes of an eighth or shorter, and can't be inside
 another beam.
 
+Variables can be defined in a bar, which are local to it,
+and a variable that holds notes puts them in a line (see
+\help \var):
+
+\bar name {
+    \var motif "c''8 d'' e'' f''"
+    \inst1 \motif \motif
+}
+
 An instrument can copy its line from another bar, or the
 line of another instrument of that bar:
 

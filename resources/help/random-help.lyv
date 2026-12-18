@@ -12,7 +12,8 @@ the second minus one:
 \random {60 72}
 
 With other values (or with three or more values), it
-returns one of them:
+returns one of them, and with one value that is not a
+number, that value (e.g. \random {\bars} with one bar):
 
 \random {c'4 e'4 g'4}
 

@@ -402,6 +402,18 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 	std::vector<std::pair<int, std::string>> lines = normalizeDefinitionLines(inputLines);
 	if (lines.empty()) return std::make_pair(0, "");
 	int index = lines.front().first;
+	// the variables of a bar (see openBarScope()) end when the bar does, with these lines (however they end), and the lines of \bars
+	// are read again for every bar of it, so each bar starts with none (a global one keeps its value)
+	if (nextBarsPass && barScopeOpen && !variableFrames.empty()) variableFrames.back() = VariableFrame();
+	struct BarScopeGuard {
+		Session& session;
+		~BarScopeGuard() {
+			if (session.barScopeOpen && !session.parsingBar && !session.parsingBars) {
+				if (!variableFrames.empty()) variableFrames.pop_back();
+				session.barScopeOpen = false;
+			}
+		}
+	} barScopeGuard{*this};
 	// if we are called while a bar, loop or list is being parsed (e.g. a function called inside a bar definition)
 	// the lines are part of that, so we only parse them, and leave the rest to the call that started it
 	// except when \bars parses its lines again for its next bar, which must be finished like the first one
@@ -1792,7 +1804,14 @@ CmdOutput Session::prepareArgs(CmdInput& cmdInput, int lineNum, int numLines)
 	// evaluates the arguments of a command, according to its mode (see CommandSpec), before parseCommand() runs its code
 	// the arguments of a command inside a line have been evaluated already (see evaluateTokens())
 	// and a line of a bar definition that starts with a command is not evaluated (melodic lines are evaluated in parseMelodicLine())
-	if (cmdInput.argsEvaluated || cmdInput.inputVec.size() < 2 || (cmdInput.isMainCmd && parsingBar)) return CmdOutput();
+	// (in a bar, a melodic line, of an instrument, is read by the parser of melodic lines, and other commands, e.g. \print, as anywhere)
+	if (cmdInput.argsEvaluated || cmdInput.inputVec.size() < 2) return CmdOutput();
+	if (cmdInput.isMainCmd && parsingBar) {
+		const std::string& first = cmdInput.inputVec[0];
+		if (commandHandler(first) == nullptr || nameKind(first.substr(0, first.find('.'))) == NameKind::instrument) return CmdOutput();
+		static const std::vector<std::string> barCommands = {"\\time", "\\tempo", "\\beatat", "\\clef", "\\ottava", "\\ott", "\\tuplet", "\\tup"};
+		if (std::find(barCommands.begin(), barCommands.end(), first) != barCommands.end()) return CmdOutput();
+	}
 	ArgsMode argsMode = commandSpec(cmdInput.inputVec[0]).args;
 	if (argsMode == ArgsMode::raw) return CmdOutput();
 	// with values, all the arguments are evaluated (a name that has no value of its own stands for itself, see methodSpecs)
@@ -3816,6 +3835,7 @@ CmdOutput Session::cmdBar(CmdInput& cmdInput, int lineNum, int numLines)
 		return genError("instruments have not been created yet, create them with \\insts.init before defining bars");
 	}
 	parsingBar = true;
+	openBarScope();
 	numInstsParsed = 0;
 	int barIndex = storeNewBar(barName);
 	// first set all instruments to not passed and not copied
@@ -3901,6 +3921,9 @@ CmdOutput Session::cmdBars(CmdInput& cmdInput, int lineNum, int numLines)
 		std::vector<std::string> v;
 		for (auto it = sharedData.barsOrdered.begin(); it != sharedData.barsOrdered.end(); ++it) {
 			if (endsWith(it->second, "~next")) continue;
+			// nor a bar that is being defined (e.g. \bars in the lines of \bar 3 doesn't give \3), nor the bars of \bars being defined
+			if (parsingBar && it->first == (deferredTarget >= 0 ? deferredTarget : getLastLoopIndex())) continue;
+			if (parsingBars && !multiBarsName.empty() && startsWith(it->second, "\\" + multiBarsName + "-")) continue;
 			v.push_back(it->second);
 		}
 		if (cmdInput.isMainCmd) return genNote(genStrFromVec(v));
@@ -3917,6 +3940,7 @@ CmdOutput Session::cmdBars(CmdInput& cmdInput, int lineNum, int numLines)
 			it->second.setMultiBarsStrBegin(0);
 		}
 		parsingBars = true;
+		openBarScope();
 	}
 	std::pair<int, std::string> p = checkNameAvailability("loop", cmdInput.inputVec[1]);
 	if (p.first == 3) {
@@ -4143,6 +4167,10 @@ CmdOutput Session::cmdRandom(CmdInput& cmdInput, int lineNum, int numLines)
 	if (cmdInput.inputVec.size() == 2) {
 		if (isNumber(cmdInput.inputVec[1])) {
 			end = stoi(cmdInput.inputVec[1]);
+		}
+		// one name (e.g. of \random {\bars} with one bar) is the only one to choose
+		else if (!isFloat(cmdInput.inputVec[1])) {
+			return genOutput(cmdInput.inputVec[1]);
 		}
 		else {
 			return genErrorAt(cmdInput.inputVec[1], "if only one argument is provided to " + cmdInput.inputVec[0] + ", it must be a number");
@@ -5864,6 +5892,21 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 	if (cmdOutput.errorCode == 3) return std::make_pair(3, cmdOutput.errorStr);
 	tokens.clear();
 	if (cmdOutput.outputVec.size() > 1) tokens = {cmdOutput.outputVec.begin()+1, cmdOutput.outputVec.end()};
+	// a string in a melodic line (e.g. the value of a variable, \var motif "c'4 d' e'") is the notes in it, as if they were written
+	// there, so the text of the bar has the notes, not the variable (which can be a local one of the bar, see openBarScope())
+	{
+		std::vector<std::string> spliced;
+		for (const std::string& token : tokens) {
+			if (isQuoted(token)) {
+				for (const std::string& note : tokenizeString(token.substr(1, token.size() - 2), " ")) {
+					if (!note.empty()) spliced.push_back(note);
+				}
+			}
+			else spliced.push_back(token);
+		}
+		if (spliced != tokens) barLineChanged = true;
+		tokens = spliced;
+	}
 	// a line with an instrument and maybe a clef, but no notes (e.g. "\\inst \\clef bass")
 	if (tokens.empty()) {
 		return std::make_pair(3, "no notes in the melodic line");
@@ -8332,6 +8375,26 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 					commands.push_back(originalCommands[i]);
 				}
 			}
+			// a bar that is being defined, written in its own definition (also the bar a next version is defined for, which is the
+			// bar the lines name, see cmdBar()), gives only the lines of its instruments that come before, e.g. \3.\inst1 in \bar 3 { }
+			int definingIndex = (parsingBar ? (deferredTarget >= 0 ? deferredTarget : getLastLoopIndex()) : -1);
+			if (definingIndex >= 0 && indexLocal == definingIndex && sharedData.barsIndexes.find(barLoopName) != sharedData.barsIndexes.end()) {
+				bool instrumentMethod = (hasDot && commands.size() > 1 && sharedData.instrumentIndexes.find(commands[1]) != sharedData.instrumentIndexes.end());
+				if (!instrumentMethod) {
+					return std::make_pair(barLoopExists, genErrorAt(originalCommands[0], barLoopName + " is being defined, so in its lines it takes an instrument whose line "
+							"comes before, e.g. " + barLoopName + ".\\" + sharedData.instruments.begin()->second.getName()));
+				}
+				if (!sharedData.instruments[sharedData.instrumentIndexes[commands[1]]].hasPassed()) {
+					return std::make_pair(barLoopExists, genErrorAt(originalCommands[0], commands[1] + " has no line in " + barLoopName + " yet, its line must come before " +
+							barLoopName + "." + commands[1]));
+				}
+				// the lines of the next version of a bar that plays are in that version
+				if (deferredTarget >= 0) {
+					std::vector<std::string> v = originalCommands;
+					v[0] = nextVersionName(barLoopName) + "." + commands[1];
+					return isBarLoop(v, isMainCmd, lineNum, numLines);
+				}
+			}
 			if (commands.size() > 1) {
 				if (!hasDot) {
 					// in certain cases we might use a bar name as an argument with more arguments following
@@ -9225,8 +9288,24 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 				else {
 				checkVarType:
 					size_t ndxOffset = 1;
+					// a variable whose value is the name of a bar, a loop, a function, or a list (e.g. \x.set \random {\bars}), followed
+					// by a method, stands for that name with the method (e.g. \x.\inst1, the line of an instrument of the bar in \x)
+					std::string named = (*varPtr).varStr;
+					if (!named.empty() && !startsWith(named, "\\")) named = "\\" + named;
+					NameKind namedKind = ((*varPtr).isString || named.empty() ? NameKind::none : nameKind(named));
+					bool standsForName = (!(*varPtr).varType && hasDot && commands.size() > 1 && commands[1] != "val" &&
+							(namedKind == NameKind::loop || namedKind == NameKind::function || namedKind == NameKind::list));
+					if (standsForName) {
+						std::vector<std::string> v = {named + "." + commands[1]};
+						for (size_t i = 2; i < commands.size(); i++) v.push_back(commands[i]);
+						std::pair<bool, CmdOutput> p;
+						if (namedKind == NameKind::loop) p = isBarLoop(v, isMainCmd, lineNum, numLines);
+						else if (namedKind == NameKind::function) p = isFunction(v, lineNum, numLines);
+						else p = isList(v, lineNum, numLines);
+						cmdOutput = p.second;
+					}
 					// variable type 0 is simple variable
-					if (!(*varPtr).varType) {
+					else if (!(*varPtr).varType) {
 						cmdOutput.outputVec.push_back(quotedValue((*varPtr)));
 						// \x.val gives the value, and what follows it in a line, which is not an assignment or an operation (see above)
 						// stays in the line after the value (e.g. \print \x.val \y.val prints both values)
@@ -9868,4 +9947,15 @@ CmdOutput Session::genErrorAt(const std::string& cause, const std::string& messa
 	// of the innermost command that gives an error, as the errors of the commands around it come from it
 	if (errorCause.empty()) errorCause = cause;
 	return genError(message);
+}
+
+//--------------------------------------------------------------
+void Session::openBarScope()
+{
+	// a bar (or \bars) is defined with a scope of variables of its own, as a function call is, so \var defines a variable that is
+	// local to the definition, and \global declares a global one (see findVariable() and variableScopeFor()), and the scope ends
+	// when the bar does (see parseLines()), once for a bar that is being defined (a bar of \bars, or a bar restored, is in it)
+	if (barScopeOpen) return;
+	variableFrames.push_back(VariableFrame());
+	barScopeOpen = true;
 }
