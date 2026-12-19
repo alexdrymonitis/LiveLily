@@ -1,0 +1,13 @@
+\foo.pan sets where a ugen plays from, as \instname.pan
+does: left, right, center (the default), or a channel of the
+output, by its number from 1:
+
+\foo.pan left
+\foo.pan 2
+
+With one channel of output, left, right, and center are the
+same, the only channel. A channel the output doesn't have
+is an error (see \outchannels). Made again with the same
+name (see \help \ugen), a ugen keeps its pan.
+
+See also \help \ugen.

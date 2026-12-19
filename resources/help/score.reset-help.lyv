@@ -1,0 +1,7 @@
+\score.reset resets the position of the instruments in
+their bars and sets the sequencer to not running. It
+takes no arguments:
+
+\score.reset
+
+See also \help \score.

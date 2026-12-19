@@ -1,0 +1,8 @@
+\listname.len gives the number of items of a list:
+
+\print \listname.len
+
+len takes no arguments, and gives 0 for a list with no
+items (e.g. after \listname.clear).
+
+See also \help \list.

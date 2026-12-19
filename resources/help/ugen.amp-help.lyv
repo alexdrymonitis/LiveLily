@@ -1,0 +1,16 @@
+\foo.amp sets the amplitude of the tone generators of a
+ugen, from 0 to 1 (0.5 by default), at once, also while it
+plays:
+
+\foo.amp 0.2
+
+An amplitude of 0 releases its tone generators while it
+plays, and an amplitude after 0 starts them again. Made
+again with the same name (see \help \ugen), a ugen keeps its
+amp. A table records a ugen at its amp (see \help
+\ugen.rec).
+
+It takes one number, and a number out of 0 to 1 is an
+error.
+
+See also \help \ugen.

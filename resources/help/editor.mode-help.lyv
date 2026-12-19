@@ -1,0 +1,23 @@
+\editor.mode gives the mode of the pane it is executed in,
+as one word:
+
+\print \editor.mode
+
+which is normal, insert, visual, visualline, visualblock,
+command (while typing after :), or terminal (in a terminal
+pane that takes the keys).
+
+With a mode after it, it sets the pane to that mode, with
+the keys that set it (Esc to normal mode, and then i, v,
+V, or Ctrl+v):
+
+\editor.mode insert
+
+The modes it sets are normal, insert, visual, visualline,
+and visualblock. As with \editor.type, the mode is set once
+no modifier key is held, so in the same run \editor.mode
+still gives the mode the pane had before. Any other mode,
+more than one argument, or a terminal pane that takes the
+keys, gives an error.
+
+See also \help \editor.

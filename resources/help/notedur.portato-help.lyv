@@ -1,0 +1,11 @@
+\notedur.portato sets how long notes with a portato (-_)
+sound, as a percentage of their written duration, an
+integer from 1 to 100 (default 85):
+
+\notedur.portato 80
+
+It applies to all instruments, also to those created after
+it. A percentage that is not an integer from 1 to 100, or a
+missing one, gives an error.
+
+See also \help \notedur.

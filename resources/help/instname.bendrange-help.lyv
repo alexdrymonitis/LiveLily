@@ -1,0 +1,20 @@
+\instname.bendrange sets the pitch bend range of an
+instrument that plays to a MIDI port or a SoundFont, which
+plays its glissandi and quarter tones with pitch bends.
+It takes the lowest and the highest bend in semitones,
+as many down as up, as MIDI bends, from 1 to 127, and 12
+by default:
+
+\inst1.bendrange {-24 24}
+
+Its bends are made for the range, its SoundFont is set to
+it, and a MIDI port gets it (as RPN 0) before the next bend
+of a channel. A glissando wider than the range stops at
+its end. A range that is not the same down as up, e.g.
+{-12 24}, is an error.
+
+Run alone, it gives the range, e.g. -24 24:
+
+\inst1.bendrange
+
+See also \help \insts.

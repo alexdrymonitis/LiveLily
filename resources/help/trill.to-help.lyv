@@ -1,0 +1,17 @@
+\trill.to sets the trill note of all the trills (-+) from
+then on: natural (the default, the next note name up,
+without accidental), semitone, or wholetone, for a trill
+note a semitone or a whole tone up, or a note, which all
+trills go to:
+
+\trill.to wholetone
+\trill.to gis''
+\trill.to natural
+
+Run alone, it gives what it is set to:
+
+\print \trill.to
+
+Any other argument, or more than one, gives an error.
+
+See also \help \trill.

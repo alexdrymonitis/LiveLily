@@ -1,0 +1,17 @@
+\instname rhythm turns an instrument into a rhythmic one.
+rhythm is an argument, not a method, so it is written
+after the name of the instrument with a space, not a dot:
+
+\inst1 rhythm
+
+This changes its staff to a one-liner where you can write
+rhythmic patterns in its bars, also in the x - notation,
+where every x is a hit and every - a rest:
+
+\inst1 x - x x - - x - x-x-x-x-
+
+A rhythmic instrument plays the MIDI note 59, or the one
+set with \instname.note. rhythm takes no further
+arguments, and \inst1.rhythm, with a dot, is an error.
+
+See also \help \insts.

@@ -1,0 +1,10 @@
+\score.stopnow stops the sequencer immediately, while
+\score.stop waits for the start of the next bar. It takes
+no arguments:
+
+\score.stopnow
+
+It also stops the animation of the notes until the next
+\score.play, and stops the parts.
+
+See also \help \score.

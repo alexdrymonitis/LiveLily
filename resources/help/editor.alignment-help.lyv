@@ -1,0 +1,30 @@
+\editor.alignment aligns the melodic lines of the bar
+definitions of the pane it is executed in, so that the
+notes that sound together are written under each other:
+
+\editor.alignment on
+
+It takes on, off, short, or long. A unit of the grid is
+the shortest duration of a bar, and it is as wide as the
+longest note token of the bar (long, the default), or as
+the shortest one (short):
+
+\editor.alignment short
+
+short and long apply at once if alignment is on, otherwise
+the next time it is turned on. on can be given with one
+of them, to set both at once:
+
+\editor.alignment on short
+
+While it is on, every edit of a melodic line aligns its
+bar again. Lines that can't be aligned from their text
+(e.g. copied bars, \euclide, or lines with comments) are
+left as they are. off goes back to single spaces between
+the tokens:
+
+\editor.alignment off
+
+Any other argument gives an error.
+
+See also \help \editor.

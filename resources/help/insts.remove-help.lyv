@@ -1,0 +1,11 @@
+\insts.remove removes instruments, by their names, from
+the sequencer and the score:
+
+\insts.remove inst3
+
+More names can be given at once. It can't remove all the
+instruments (\insts.clear removes all of them), or be
+called from a function that the sequencer calls. An
+unknown name, or no name, gives an error.
+
+See also \help \insts.

@@ -1,0 +1,12 @@
+\score.beattype sets how the beat pulse is drawn (see
+\score.show beat), 1 for a pulse around the whole score
+(default), 2 for a pulse on the playing beat of the
+current bar:
+
+\score.beattype 2
+
+In the polygon view, 1 pulses inside the circle of the
+bar that plays, and 2 in the sector of the beat that
+plays. Any number other than 1 or 2 gives an error.
+
+See also \help \score.

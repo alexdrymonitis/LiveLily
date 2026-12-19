@@ -1,0 +1,10 @@
+\funcname.unbind stops calling a function that is bound
+with \funcname.bind:
+
+\funcname.unbind
+
+If the function is bound, the function set with
+\funcname.onrelease is called, as it is when the bind ends
+after its times. unbind takes no arguments.
+
+See also \help \function.

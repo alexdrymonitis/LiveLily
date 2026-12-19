@@ -1,0 +1,12 @@
+\varname.mul gives a variable the product of its value and
+the values after the method, as \varname.set \mult
+\varname 2 does:
+
+\varname.mul 2
+\varname.mul 3 2
+
+It is written at the start of a line, and it takes one or
+more values, otherwise it is an error. A string can't be
+multiplied (see \help \add).
+
+See also \help \var.

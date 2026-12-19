@@ -1,0 +1,15 @@
+\instname.samplerate sets the sample rate of the audio of
+the LiveLily-part program of an instrument, which plays its
+click track (see \help \instname.clicktrack). The part runs
+\samplerate in its own session (see \help \samplerate) and
+answers, and its note, warning, or error is printed in
+LiveLily:
+
+\inst1.samplerate 44100
+
+It takes one argument, and must be called before the click
+track of the part starts. The instrument must send its part
+to a LiveLily-part program that runs (see \help
+\instname.sendto), otherwise you get an error.
+
+See also \help \insts.

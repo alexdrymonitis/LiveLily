@@ -1,0 +1,8 @@
+\paths.clear removes all the search paths added with
+\paths.append, and takes no arguments:
+
+\paths.clear
+
+The search paths of LiveLily itself stay.
+
+See also \help \paths.

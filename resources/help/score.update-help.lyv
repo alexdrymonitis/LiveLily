@@ -1,0 +1,10 @@
+\score.update sets when the displayed bars change when a
+new loop is called, onlast (on the last bar of the
+current loop) or immediately (default):
+
+\score.update onlast
+\score.update immediately
+
+It takes one argument, and anything else gives an error.
+
+See also \help \score.

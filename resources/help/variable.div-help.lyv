@@ -1,0 +1,13 @@
+\varname.div gives a variable the quotient of its value
+and the values after the method, from left to right, as
+\varname.set \div \varname 2 does:
+
+\varname.div 2
+\varname.div 2 5
+
+It is written at the start of a line, and it takes one or
+more values, otherwise it is an error. A division by zero
+is an error, and a string can't be divided (see \help
+\add).
+
+See also \help \var.

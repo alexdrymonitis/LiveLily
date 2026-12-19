@@ -1,0 +1,17 @@
+\instname.midiport sets the MIDI output port an instrument
+plays its notes to, by its number, as printed by
+\listmidiports (see \help \listmidiports). The port is
+opened if it isn't open yet, with a note:
+
+\listmidiports
+\inst1.midiport 1
+
+The instrument plays to the port once its channel is set
+with \instname.midichan (see its help), e.g.:
+
+\inst1.midichan 1
+
+The port must be a number from 0, and a port that doesn't
+exist is an error.
+
+See also \help \insts.

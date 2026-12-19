@@ -1,0 +1,26 @@
+\instname.ugen makes an instrument play its own sound with
+Pyo, the audio library of Python, instead of sending its
+notes elsewhere. This needs a LiveLily built with Python
+and pyo. It takes a stack of classes, a tone generator
+followed by the filters and effects its sound goes through,
+in order:
+
+\inst1.ugen {sineloop lowpass}
+
+Each note sets the frequency of its tone generators, and
+its dynamic their amplitude. A number after the classes is
+the most notes it plays at once, from 1 to 32, 1 by
+default, and it can't change later:
+
+\inst1.ugen {sineloop lowpass 3}
+
+A ugen made with \ugen can be given in place of classes,
+and its classes are copied with the values of their
+attributes (see \help \ugen). Called again, it makes a new
+stack that replaces the old one, and \instname.stack adds
+to it. LiveLily prints the attributes of each stage, which
+are set with the name of the stage:
+
+\inst1.lowpass freq {800}
+
+See also \help \insts.

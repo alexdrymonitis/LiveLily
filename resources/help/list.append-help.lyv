@@ -1,0 +1,18 @@
+\listname.append adds one or more items at the end of a
+list:
+
+\listname.append 5
+\listname.append foo bar
+
+Its values are evaluated, so \listname.append \add \x 1
+appends a number, and \listname.append \bars the names of
+all the bars, each one an item. The names of bars, loops,
+and functions are kept as they are written (e.g.
+\listname.append \b8 appends the name of the bar, not its
+notes), and the name of another list appends its items:
+
+\listname.append \otherlist
+
+Without items, append is an error.
+
+See also \help \list.

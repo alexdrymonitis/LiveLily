@@ -1,0 +1,29 @@
+\score.show shows the score or one of its views, with one
+of the arguments notes, pianoroll, scope, seq (or
+sequencer), or polygon. Without an argument it shows the
+notes:
+
+\score.show
+\score.show pianoroll
+
+A view can be shown in an orientation right away, with
+vert (beside the panes) or horz (below or above them), as
+\score.view sets it. The piano roll can take its lowest
+and highest keys (c4 is the middle C, the default range
+is A0 to C8):
+
+\score.show seq horz
+\score.show pianoroll c1 a5 vert
+
+It can also take barcount, tempo, or beat, to display the
+bar counter, the tempo, or a pulse on each beat, more of
+them at once, in any order, with one view at most:
+
+\score.show barcount tempo
+\score.show notes barcount tempo horz
+
+An unknown argument, two views, or an orientation without
+a view gives an error, and then nothing changes.
+\score.hide hides them again.
+
+See also \help \score.

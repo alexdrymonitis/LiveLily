@@ -1,0 +1,10 @@
+\insts.clear removes all the instruments, together with
+all the bars and loops. It stops the sequencer first, and
+takes no arguments:
+
+\insts.clear
+
+After it, \insts.init can create instruments again. It
+can't be called from a function that the sequencer calls.
+
+See also \help \insts.

@@ -1,0 +1,15 @@
+\loopname.goto jumps to a bar of a loop, by its index in
+the loop (1-based), or by its name:
+
+\loopname.goto 3
+\loopname.goto \bar2
+
+The index can also be what a command gives, e.g.
+\loopname.goto \random {1 4}.
+
+goto is a method of loops, so it is an error on a bar. An
+index of 0 or less, an index greater than the number of
+bars of the loop, and a name that is not in the loop are
+errors too.
+
+See also \help \loop.

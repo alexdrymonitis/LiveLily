@@ -1,0 +1,17 @@
+\score.hide hides what \score.show shows. Without an
+argument it hides the score and the bar counter, the
+tempo, and the beat pulse, so each has to be shown again
+with \score.show:
+
+\score.hide
+
+It takes barcount, tempo, or beat, more of them at once
+in any order, to hide only these:
+
+\score.hide barcount tempo
+\score.hide beat
+
+Any other argument gives an error, and then nothing is
+hidden.
+
+See also \help \score.

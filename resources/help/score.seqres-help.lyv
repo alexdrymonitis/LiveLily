@@ -1,0 +1,11 @@
+\score.seqres sets the resolution of the sequencer view,
+the length of a step of the x - notation of rhythm
+staffs, and of the steps that functions bound to step are
+called at (see \help \function). It takes one of 1, 2, 4,
+8, 16 (default), 32, or 64:
+
+\score.seqres 8
+
+Any other number gives an error.
+
+See also \help \score.

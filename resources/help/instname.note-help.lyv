@@ -1,0 +1,20 @@
+\instname.note sets the MIDI note a rhythmic instrument
+plays (see \help \instname.rhythm), which is 59 by default
+(the b of its staff), e.g. a sound of a drum kit. It takes
+a MIDI note from 0 to 127, or off for 59 again:
+
+\inst1 rhythm
+\inst1.note 42
+
+\inst1.note off
+
+42 is a closed hi-hat in General MIDI, 36 a kick drum, 38
+a snare drum, and 46 an open hi-hat. This way several
+rhythmic instruments can play one drum kit, each its own
+sound of it, with the same SoundFont, or the same MIDI
+port and channel.
+
+An instrument that is not rhythmic, or a note outside 0 to
+127, is an error.
+
+See also \help \insts.

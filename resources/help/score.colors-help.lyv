@@ -1,0 +1,20 @@
+\score.colors sets the colors of the score: the
+background, the staffs and notes, the playing notes, and
+the beat pulse, in this order. Each color is a name or
+three RGB values (0 to 255), and fewer colors set the
+first ones only:
+
+\score.colors black white red green
+\score.colors 30 30 30 200 200 200
+
+The keywords invert and reset invert all colors, or reset
+them to the defaults (a white background, black staffs
+and notes, red playing notes, and a pale green beat):
+
+\score.colors invert
+\score.colors reset
+
+An unknown color name, or an RGB value outside 0 to 255,
+gives an error.
+
+See also \help \score.

@@ -1,0 +1,23 @@
+\instname.clicktrack turns the click track of the
+LiveLily-part program of an instrument on and off, so that
+the performer who reads the part hears the beats from the
+computer that shows it. It is off by default:
+
+\inst1.clicktrack on
+
+\inst1.clicktrack off
+
+The part runs \clicktrack in its own session (see \help
+\clicktrack) and answers, and its note, warning, or error
+is printed in LiveLily. While the click track is on, the
+part keeps its own clock, in phase with LiveLily, which
+clicks and shows the beats.
+
+It takes one argument, on or off. The volume of the clicks
+is set with \instname.volume, and the audio of the part
+with \instname.setaudiodev and the other audio methods.
+The instrument must send its part to a LiveLily-part
+program that runs (see \help \instname.sendto), otherwise
+you get an error.
+
+See also \help \insts.

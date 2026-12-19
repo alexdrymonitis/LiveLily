@@ -1,0 +1,19 @@
+\instname.pan sets where an instrument plays its stack of
+Pyo (see \help \instname.ugen) and its SoundFont (see
+\help \instname.sndfont). They play from both speakers by
+default (center). It takes left, right, or center:
+
+\inst1.pan left
+
+With an audio interface of more channels, an instrument
+can play from any of them, by its number, from 1 for the
+main left speaker (so left is 1, and right is 2):
+
+\inst1.pan 3
+
+The number of channels of the output is set with
+\outchannels, before the audio starts, and a channel
+beyond it is an error. A pan set before the instrument has
+a stack or a SoundFont applies to them when they are made.
+
+See also \help \insts.

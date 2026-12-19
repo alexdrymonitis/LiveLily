@@ -1,0 +1,13 @@
+\score.beatsin sets a countdown of beats before the score
+starts playing, with \score.play. It takes one number, 0
+or more, where 0 means no countdown:
+
+\score.beatsin 4
+
+A negative number, or a missing or extra argument, gives
+an error. While the score follows a performer (see
+\help \score.follow), \score.play counts in at the tempo
+of the score with a countdown, and without one it waits
+for the performer to play the first note.
+
+See also \help \score.

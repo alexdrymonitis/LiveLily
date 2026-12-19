@@ -3871,8 +3871,8 @@ std::pair<bool, CmdOutput> Session::isTable(std::vector<std::string>& commands)
 #endif
 	}
 	else if (method == "rec") {
-		// the output of a ugen, from now until the table is full, the same as \myugen.rec (see isUgen()): a ugen that doesn't play is
-		// played only into the table, not heard, from when its envelopes reach their sustain
+		// the waveform of a ugen, from now until the table is full, the same as \myugen.rec (see isUgen()): a copy of the ugen, never heard,
+		// from phase 0 and without envelopes (see _livelily_ugen_record_() in pyo_classes.cpp)
 		if (args.size() != 1) return std::make_pair(true, genError("rec takes one argument, the ugen to record, e.g. " + tableName + ".rec \\myugen"));
 		auto ugen = ugens.find(args[0]);
 		if (ugen == ugens.end() && ugens.count("\\" + args[0])) {
@@ -4017,8 +4017,9 @@ std::pair<bool, CmdOutput> Session::isUgen(std::vector<std::string>& commands)
 		return std::make_pair(true, CmdOutput());
 	}
 	if (method == "rec") {
-		// its output recorded into a new table (see \table), silently if it doesn't play: it plays only into the table, out of the
-		// speakers, from when its envelopes reach their sustain until the table is full, and then stops
+		// its waveform recorded into a new table (see \table): a copy of the ugen, made at once, so that its tone generators start at phase 0,
+		// without their envelopes, which plays only into the table, never to the speakers, and is removed when the table is full
+		// (see _livelily_ugen_record_() in pyo_classes.cpp), whether the ugen plays or not
 		if (args.size() != 1) return std::make_pair(true, genError("rec takes one argument, a new table, e.g. " + ugenName + ".rec \\mytable"));
 		// the table with its backslash, as any name (e.g. \oscil.rec \wave)
 		if (!startsWith(args[0], "\\")) {
@@ -6283,10 +6284,49 @@ CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 		{"divide", "arithmetic"}, {"div", "arithmetic"}, {"modulo", "arithmetic"}, {"mod", "arithmetic"}, {"and", "logic"}, {"or", "logic"}, {"xor", "logic"}, {"not", "logic"},
 		{"bitand", "bitwise"}, {"bitor", "bitwise"}, {"bitxor", "bitwise"}, {"bitleft", "bitwise"}, {"bitright", "bitwise"}, {"bitnot", "bitwise"}, {"arg", "repeat"}
 	};
-	auto shared = sharedHelp.find(helpName);
-	if (shared != sharedHelp.end()) helpName = shared->second;
+	// a method (e.g. \help \score.play), whose help is prefix.method-help.lyv: the prefix of a command is its name (e.g. score.play, or
+	// list.append for the methods of lists), and of a name defined in a session the kind of the name (e.g. \help \violin.ugen is
+	// instname.ugen, of the methods of instruments, and \help \mylist.append is list.append); a bar or a loop has the methods of both
+	std::vector<std::string> candidates;
+	size_t dot = helpName.find('.');
+	if (dot != std::string::npos) {
+		std::string prefix = helpName.substr(0, dot), method = helpName.substr(dot + 1);
+		auto sharedPrefix = sharedHelp.find(prefix);
+		if (commandTable().count("\\" + prefix) || prefix == "instname") {
+			if (sharedPrefix != sharedHelp.end()) prefix = sharedPrefix->second;
+			if (prefix == "osc") prefix = "oscclient";
+			candidates.push_back(prefix + "." + method);
+			if (prefix == "bar") candidates.push_back("loop." + method);
+			if (prefix == "loop") candidates.push_back("bar." + method);
+		}
+		else {
+			static const std::map<NameKind, std::string> kindPrefixes = {
+				{NameKind::instrument, "instname"}, {NameKind::group, "instname"}, {NameKind::list, "list"}, {NameKind::function, "function"},
+				{NameKind::variable, "variable"}, {NameKind::oscClient, "oscclient"}, {NameKind::oscServer, "oscserver"}, {NameKind::ugen, "ugen"},
+				{NameKind::envelope, "env"}, {NameKind::table, "table"}, {NameKind::mapping, "map"}
+			};
+			NameKind kind = nameKind("\\" + prefix);
+			if (kind == NameKind::loop) {
+				bool isBar = sharedData.barsIndexes.count("\\" + prefix) > 0;
+				candidates.push_back((isBar ? "bar." : "loop.") + method);
+				candidates.push_back((isBar ? "loop." : "bar.") + method);
+			}
+			else if (kindPrefixes.count(kind)) {
+				candidates.push_back(kindPrefixes.at(kind) + "." + method);
+			}
+		}
+	}
+	else {
+		auto shared = sharedHelp.find(helpName);
+		if (shared != sharedHelp.end()) helpName = shared->second;
+		candidates.push_back(helpName);
+	}
 	// the help file is in the help folder of a search path: the user's, the one for all users, or the resources of LiveLily (see paths.h)
-	std::filesystem::path helpFile = Paths::find(allSearchPaths(), std::filesystem::path("help") / (helpName + "-help.lyv"));
+	std::filesystem::path helpFile;
+	for (const std::string& candidate : candidates) {
+		helpFile = Paths::find(allSearchPaths(), std::filesystem::path("help") / (candidate + "-help.lyv"));
+		if (!helpFile.empty()) break;
+	}
 	if (helpFile.empty() || !frontend->openHelp(whichPane, helpFile.string(), newPane)) {
 		return genErrorAt(cmdInput.inputVec[1], "couldn't find help file for " + cmdInput.inputVec[1]);
 	}

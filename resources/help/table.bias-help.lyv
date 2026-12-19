@@ -1,0 +1,11 @@
+\foo.bias sets the bias of the curves between the pairs of a
+table of kind curve (0 by default):
+
+\table baz {curve 0 0 25 1 75 -1 100 0}
+\baz.bias 0.2
+
+It takes one number, and it is the bias of the CurveTable
+of Pyo. Only tables of kind curve have it, and their
+tension is set with tension (see \help \table.tension).
+
+See also \help \table.

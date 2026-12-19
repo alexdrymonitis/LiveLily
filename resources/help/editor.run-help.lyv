@@ -1,0 +1,17 @@
+\editor.run runs the code at the cursor of the pane it is
+executed in, as Ctrl+Return runs it:
+
+\editor.run
+
+With move, it runs it as Shift+Return does, which also
+moves the cursor after the code it runs:
+
+\editor.run move
+
+It runs after the text of an \editor.type before it, so a
+text typed and then run is run as it is typed. Code that
+\editor.run runs can't call \editor.run, as it would run
+again and again. Any argument other than move gives an
+error.
+
+See also \help \editor.

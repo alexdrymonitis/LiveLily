@@ -1,0 +1,9 @@
+\score.stop stops the sequencer at the start of the next
+bar. It takes no arguments:
+
+\score.stop
+
+\score.stopnow stops it immediately, and \score.finish at
+the end of the current loop.
+
+See also \help \score.

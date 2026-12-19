@@ -1,0 +1,12 @@
+\listname.remove removes the first item of a list that is
+equal to a value:
+
+\listname.remove foo
+
+The value is evaluated (e.g. \listname.remove \x removes
+the value of the variable x), but the name of a bar, a
+loop, a function, or a list is looked for as it is written.
+remove takes one value, and a value that the list doesn't
+have is an error (\listname.index gives 0 for it).
+
+See also \help \list.

@@ -1,0 +1,13 @@
+\score.movex moves the score horizontally by a number of
+pixels, negative to the left and positive to the right:
+
+\score.movex -50
+
+\score.recenter brings it back to its place. The argument
+can be a command that gives a number:
+
+\score.movex \rand 1 10
+
+Without a number it gives an error.
+
+See also \help \score.

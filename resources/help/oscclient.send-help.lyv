@@ -1,0 +1,19 @@
+\clientname.send sends an OSC message, to the IP and port
+set with \clientname.setup. The first argument is the OSC
+address, which must start with a / and be inside double
+quotes, otherwise it is an error. It is followed by one or
+more arguments:
+
+\clientname.send "/addr" 57 3.14 "hello world"
+
+Integers are sent as integers, decimal numbers as floats,
+and quoted text as strings. Any unquoted words are joined
+together and sent as one string, after the other
+arguments. Commands that return values can be arguments:
+
+\clientname.send "/barnum" \barnum
+
+An address without arguments is not sent, with a warning.
+send can't be combined with setup in the same line.
+
+See also \help \oscclient.

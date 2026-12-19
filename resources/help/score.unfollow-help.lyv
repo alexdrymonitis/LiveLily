@@ -1,0 +1,8 @@
+\score.unfollow stops following a performer (see
+\help \score.follow), and the score plays at its own
+speed again, as \score.speed sets it. It takes no
+arguments:
+
+\score.unfollow
+
+See also \help \score.

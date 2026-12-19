@@ -1,0 +1,23 @@
+\instname.sndfont makes an instrument play a SoundFont. It
+takes the path to the SoundFont, in double quotes, and
+optionally a preset (0 to 127) and a bank (0 to 16383),
+both 0 by default:
+
+\inst1.sndfont "/usr/share/sounds/sf2/FluidR3_GM.sf2" 0 0
+
+The path can start with ~ for the home directory, and if
+it is not a full path, it is found in the data directory
+of LiveLily. A SoundFont is loaded once, also when several
+instruments play it, e.g. the sounds of a drum kit, which
+General MIDI SoundFonts keep in bank 128:
+
+\inst1.sndfont "/usr/share/sounds/sf2/FluidR3_GM.sf2" 0 128
+
+The SoundFont plays through the audio output of LiveLily,
+which starts if it hasn't. The level, pan, and bend range
+of the instrument apply to it. A missing path, a path
+without quotes, or a preset or bank out of range is an
+error. \sndfont.gain sets the gain of all SoundFonts (see
+\help \sndfont).
+
+See also \help \insts.

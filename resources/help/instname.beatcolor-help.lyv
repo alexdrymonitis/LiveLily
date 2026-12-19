@@ -1,0 +1,17 @@
+\instname.beatcolor sets whether the pulse of the beat in
+the LiveLily-part program of an instrument turns cyan
+while the row that ends the loop plays, once another loop
+has been called to play after it, so that the performer
+sees the change coming. It takes change or keep (the
+default, where it stays as it is):
+
+\inst1.beatcolor change
+
+\inst1.beatcolor keep
+
+Any other argument is an error. The pulse turns red while
+the row that ends the score plays, after \score.finish,
+either way. The instrument must send its part to a
+LiveLily-part program (see \help \instname.sendto).
+
+See also \help \insts.

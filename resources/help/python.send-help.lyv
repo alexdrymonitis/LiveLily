@@ -1,0 +1,11 @@
+\python.send sends a line of code to the Python interpreter
+from a LiveLily pane, without switching the pane to Python:
+
+\python.send a.stop()
+
+Everything after the method is the code. It works only
+after \python has been called once, otherwise it gives the
+error "python has not been initialized". It needs a
+LiveLily built with Python.
+
+See also \help \python.

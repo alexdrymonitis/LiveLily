@@ -1,0 +1,19 @@
+\foo.rec records the output of a ugen into a table of kind
+new (see \help \table), from then until the table is full:
+
+\table wave new
+\wave.cycles 4 \foo
+\foo.rec \wave
+
+which is the same as \wave.rec \foo. The table takes its
+backslash. The table records a copy of the ugen, with the
+values of its attributes, whose tone generators start at
+phase 0 and play without their envelopes, at the amplitude
+of the ugen (see \help \ugen.amp), so that the table has the
+waveform intact. The copy is never heard, and is removed
+when the table is full, whether the ugen plays or not.
+
+Recording again into the same table stops the recording it
+was making. A table that is not of kind new is an error.
+
+See also \help \ugen.

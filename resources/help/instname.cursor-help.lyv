@@ -1,0 +1,15 @@
+\instname.cursor hides or shows the mouse cursor in the
+LiveLily-part program of an instrument. It takes one
+argument, hide or show:
+
+\inst1.cursor hide
+
+\inst1.cursor show
+
+No argument, more than one, or another one is an error.
+The instrument must send its part to a LiveLily-part
+program first (see \help \instname.sendto), otherwise you
+get an error. To hide the cursor of LiveLily itself, use
+\cursor (see \help \cursor).
+
+See also \help \insts.

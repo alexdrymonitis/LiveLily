@@ -1,0 +1,12 @@
+\editor.autobrackets turns on or off the automatic closing
+of brackets and quotes in the pane it is executed in, where
+typing an opening bracket also inserts the closing one. It
+is on by default, and takes on or off:
+
+\editor.autobrackets off
+\editor.autobrackets on
+
+Any other argument, or none, gives an error. Each pane is
+set separately.
+
+See also \help \editor.

@@ -1,0 +1,18 @@
+\instname.setaudiodev sets the audio device, for both
+input and output, of the LiveLily-part program of an
+instrument, which plays its click track (see \help
+\instname.clicktrack). It takes the ID of the device, as
+printed by \instname.listaudiodev:
+
+\inst1.listaudiodev
+\inst1.setaudiodev 2
+
+The part runs \setaudiodev in its own session (see \help
+\setaudiodev) and answers, and its note, warning, or error
+(e.g. an ID that is not in the list) is printed in
+LiveLily. It must be called before the click track of the
+part starts. The instrument must send its part to a
+LiveLily-part program that runs (see \help
+\instname.sendto), otherwise you get an error.
+
+See also \help \insts.

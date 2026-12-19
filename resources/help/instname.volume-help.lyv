@@ -1,0 +1,14 @@
+\instname.volume sets the volume of the click track of the
+LiveLily-part program of an instrument (see \help
+\instname.clicktrack), from 0 to 1, 0.5 by default:
+
+\inst1.volume 0.3
+
+The part runs \clicktrack.volume in its own session (see
+\help \clicktrack) and answers, and its note, warning, or
+error is printed in LiveLily. It takes one argument. The
+instrument must send its part to a LiveLily-part program
+that runs (see \help \instname.sendto), otherwise you get
+an error.
+
+See also \help \insts.

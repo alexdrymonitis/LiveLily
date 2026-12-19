@@ -1,0 +1,15 @@
+\score.speed plays the score slower or faster than its
+tempo, as a rate of it, from 0.01 to 100, while the tempo
+written stays as it is:
+
+\score.speed 0.8
+\score.speed 2
+
+It applies at once, or from \score.play, and everything
+that plays follows it (the notes, the beats, the click,
+and the parts). While the score follows a performer (see
+\help \score.follow), they set its speed, so it gives a
+warning, and applies after \score.unfollow. A number out
+of range gives an error.
+
+See also \help \score.

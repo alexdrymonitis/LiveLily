@@ -1,0 +1,11 @@
+\foo.tension sets the tension of the curves between the
+pairs of a table of kind curve (0 by default):
+
+\table baz {curve 0 0 25 1 75 -1 100 0}
+\baz.tension 0.5
+
+It takes one number, and it is the tension of the
+CurveTable of Pyo. Only tables of kind curve have it, and
+their bias is set with bias (see \help \table.bias).
+
+See also \help \table.

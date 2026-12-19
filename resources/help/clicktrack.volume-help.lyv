@@ -1,0 +1,10 @@
+\clicktrack.volume sets the volume of the clicks of the
+click track, from 0 to 1. The default is 0.5:
+
+\clicktrack.volume 0.3
+
+\score.volume, the overall volume of LiveLily, applies to
+the clicks too, after their own volume. A value outside 0
+to 1, or not a number, gives an error.
+
+See also \help \clicktrack.

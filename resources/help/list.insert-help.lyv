@@ -1,0 +1,16 @@
+\listname.insert adds one or more items at an index of a
+list, from 1 to the index after the last item (the end of
+the list). It takes the index first, and then the items:
+
+\listname.insert 2 foo
+\listname.insert 1 a b
+
+Its values are evaluated, as those of append, so the names
+of bars, loops, and functions are kept as they are written,
+and the name of another list inserts its items.
+
+The index is a whole number, and an index less than 1, or
+greater than the number of items plus 1, is an error, and
+so is insert without an index and an item.
+
+See also \help \list.

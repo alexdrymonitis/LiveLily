@@ -1,0 +1,21 @@
+\instname.level sets the level of one instrument, from 0
+to 127, 100 by default, to balance it against the others:
+
+\inst1.level 70
+
+It sets the level of its SoundFont and of its stack of Pyo,
+and an instrument that plays to a MIDI port gets it as
+MIDI controller 7, the volume of the channel. At 100
+nothing changes, 50 is 12 dB quieter, and 127 is 4 dB
+louder.
+
+Run alone, it gives the level:
+
+\inst1.level
+
+A level set before the instrument loads a SoundFont or gets
+a stack applies to them, with a warning that it has none
+yet, and it stays if it loads another SoundFont. A value
+outside 0 to 127, or not a number, is an error.
+
+See also \help \insts.

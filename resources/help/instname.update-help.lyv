@@ -1,0 +1,23 @@
+\instname.update sets when the LiveLily-part program of an
+instrument shows what comes after the bars that play (the
+next bars of the loop, or a loop that is called). With
+immediately (the default), it shows them at the places of
+the bars that have played, as soon as a bar has played:
+
+\inst1.update immediately
+
+With onlast, it shows them there once the last bar of the
+row plays:
+
+\inst1.update onlast
+
+With below, it shows them in a row of their own, below the
+bars that play, which are at the top of the window:
+
+\inst1.update below
+
+Any other argument is an error. The instrument must send
+its part to a LiveLily-part program (see \help
+\instname.sendto).
+
+See also \help \insts.

@@ -1,0 +1,26 @@
+\instname.sendto sends the part of an instrument to a
+LiveLily-part program, a separate program that shows the
+part of this instrument, e.g. on the computer of its
+performer. It takes the IP address and the port the part
+listens to:
+
+\inst1.sendto 192.168.1.20 9000
+
+Without the IP, the part is on the same computer
+(localhost), and without the port, it is 9000, the port
+LiveLily-part listens to by default, with a note:
+
+\inst1.sendto 9001
+
+\inst1.sendto
+
+Two arguments must be the IP and then the port, and more
+than two is an error. The methods that set the part (e.g.
+fullscreen, numbars, size, update, clicktrack) need it.
+
+With python, the instrument sends its notes straight to
+Python instead:
+
+\inst1.sendto python
+
+See also \help \insts.

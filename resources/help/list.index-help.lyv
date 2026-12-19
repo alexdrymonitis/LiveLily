@@ -1,0 +1,12 @@
+\listname.index gives the index (1-based) of the first item
+of a list that is equal to a value, or 0 if the list has
+none:
+
+\print \listname.index foo
+
+The value is evaluated (e.g. \listname.index \x looks for
+the value of the variable x), but the name of a bar, a
+loop, a function, or a list is looked for as it is written.
+index takes one value.
+
+See also \help \list.

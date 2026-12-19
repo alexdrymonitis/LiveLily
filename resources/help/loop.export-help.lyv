@@ -1,0 +1,24 @@
+\loopname.export writes the bars of a loop to a file, in
+the order the loop plays them, as MusicXML or as MIDI. It
+takes the format, xml, mxl, or midi:
+
+\loopname.export xml
+\loopname.export mxl
+\loopname.export midi
+
+xml writes uncompressed MusicXML (loopname.musicxml), mxl
+compressed MusicXML (loopname.mxl), and midi a Standard
+MIDI File (loopname.mid).
+
+The file is named after the loop, in the folder of the
+file of the pane (or in the home folder, if the pane has
+no file). A path after the format writes it there instead,
+relative to the same folder, and the extension is added if
+it has none:
+
+\loopname.export midi ~/scores/song
+
+The name of the loop is the title of the MusicXML file, and
+the name set with \score.composer its composer.
+
+See also \help export and \help \loop.

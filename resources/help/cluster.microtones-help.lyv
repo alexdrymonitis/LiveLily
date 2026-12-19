@@ -1,0 +1,19 @@
+\cluster.microtones on fills the clusters of the bars
+defined from then on with the quarter tones between their
+two notes too, and not only with the semitones (off, the
+default):
+
+\cluster.microtones on
+\cluster.microtones off
+
+1 and 0 can be given in place of on and off. Run alone, it
+gives the setting, on or off:
+
+\print \cluster.microtones
+
+The stacks of Pyo play the quarter tones as they are, and
+MIDI and SoundFont instruments play them on the channel
+after the one of the instrument, bent a quarter tone up.
+Any other argument gives an error.
+
+See also \help \cluster.

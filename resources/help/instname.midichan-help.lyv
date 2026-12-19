@@ -1,0 +1,15 @@
+\instname.midichan sets the MIDI channel an instrument
+plays its notes on, from 1 to 16, and makes it play to the
+MIDI port set with \instname.midiport, which must be set
+first:
+
+\inst1.midiport 1
+\inst1.midichan 2
+
+Without a port, a channel is an error, and so is a missing
+argument, more than one, or a channel outside 1 to 16.
+Several rhythmic instruments can play one drum kit, each
+its own sound of it (see \help \instname.note), with the
+same port and channel, usually 10 for drums.
+
+See also \help \insts.

@@ -1,0 +1,17 @@
+\score.play starts the sequencer, which plays the score
+from the current loop. It takes no arguments:
+
+\score.play
+
+With a countdown set with \score.beatsin, it counts in
+first. It gives an error if no bar is defined yet, and a
+warning for ties at the end of a bar that are followed
+by other notes, which are ignored. It also starts the
+animation (see \help \score.animation) and a recording
+armed with \score.record. While the score follows a
+performer without a countdown, it waits for their first
+note (see \help \score.follow).
+
+\score.stop and \score.stopnow stop the sequencer.
+
+See also \help \score.

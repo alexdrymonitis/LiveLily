@@ -1,0 +1,11 @@
+\foo.len gives the number of values of a table, and takes
+no arguments:
+
+\print \wave.len
+
+cos, curve, and hann have 8192 values, and new the samples
+of its length, at the sample rate of the audio, e.g. 24000
+for 500 milliseconds at 48000 Hz. All the kinds of tables
+have it.
+
+See also \help \table.

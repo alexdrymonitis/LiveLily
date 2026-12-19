@@ -1,0 +1,14 @@
+\foo.play starts a ugen, which is made stopped, and takes no
+arguments:
+
+\ugen foo {sineloop lowpass}
+\foo.play
+
+Its filters and effects start, and then its tone
+generators, at the amplitude of the ugen (see \help
+\ugen.amp). Its envelopes (see \help \env) are not started
+by it, but on their own, e.g. \myenv.play. It plays until
+\foo.stop. Made again with the same name, a ugen that plays
+plays again at once.
+
+See also \help \ugen.

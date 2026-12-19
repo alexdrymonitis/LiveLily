@@ -1,0 +1,16 @@
+\instname.listaudiodev prints the audio devices of the
+computer that runs the LiveLily-part program of an
+instrument, each with its ID number, for its click track
+(see \help \instname.clicktrack). The part runs
+\listaudiodev in its own session (see \help
+\listaudiodev) and answers with the list, which is printed
+in LiveLily. It takes no arguments:
+
+\inst1.listaudiodev
+
+The ID numbers are the ones \instname.setaudiodev and
+\instname.setoutaudiodev take. The instrument must send its
+part to a LiveLily-part program that runs (see \help
+\instname.sendto), otherwise you get an error.
+
+See also \help \insts.

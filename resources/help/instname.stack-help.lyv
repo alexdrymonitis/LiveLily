@@ -1,0 +1,20 @@
+\instname.stack adds classes of Pyo, or ugens, to the stack
+an instrument has, after the ones already in it. The stack
+is made with \instname.ugen (see its help), and stack
+before it is an error. This needs a LiveLily built with
+Python and pyo:
+
+\inst1.ugen {sineloop lowpass}
+\inst1.stack freeverb
+
+The classes can be given in curly brackets or without
+them, and a ugen made with \ugen is copied with the values
+of its attributes, e.g. \inst1.stack \foo. LiveLily prints
+the attributes of the stages it adds.
+
+The most notes a stack plays at once are set when it is
+made, so a different number after the classes is an error.
+A class stacked again is called with a 2 at the end (e.g.
+lowpass2), then a 3, and so on.
+
+See also \help \insts.

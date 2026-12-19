@@ -1,0 +1,16 @@
+\varname.add gives a variable the sum of its value and the
+values after the method, as \varname.set \add \varname 1
+does:
+
+\varname.add 1
+\varname.add 2 3
+
+A variable that holds a string gets the values joined to
+it:
+
+\varname.add " bar"
+
+It is written at the start of a line, and it takes one or
+more values, otherwise it is an error (see \help \add).
+
+See also \help \var.

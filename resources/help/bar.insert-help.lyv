@@ -1,0 +1,19 @@
+\barname.insert inserts the melodic line of an instrument
+that a bar has no line of (e.g. one that got a whole bar
+rest), as if it were written in the bar, which is defined
+again, also while it plays (from the next time it starts):
+
+\barname.insert \inst3 c'4 d' e' f'
+
+It takes the instrument and its notes, as they are written
+in a bar. The line can also be the string of a variable,
+e.g. \barname.insert \s, where \s holds
+"\inst3 c'4 d' e' f'".
+
+It is written at the start of a line. A line with an error
+leaves the bar as it was. insert of an instrument that the
+bar has a line of already is an error (\barname.change
+replaces it), and so is insert on a loop, or an instrument
+without notes.
+
+See also \help \bar.

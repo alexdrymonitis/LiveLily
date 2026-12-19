@@ -1,0 +1,17 @@
+\barname.change replaces the melodic line of an instrument
+that a bar has, as if it were written in the bar instead,
+which is defined again, also while it plays (from the next
+time it starts):
+
+\barname.change \inst1 g'1
+
+It takes the instrument and its notes, as they are written
+in a bar. The line can also be the string of a variable,
+e.g. \barname.change \s, where \s holds "\inst1 g'1".
+
+It is written at the start of a line. A line with an error
+leaves the bar as it was. change of an instrument that the
+bar has no line of is an error (\barname.insert adds it),
+and so is change on a loop, or an instrument without notes.
+
+See also \help \bar.

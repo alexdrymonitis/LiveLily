@@ -1,0 +1,10 @@
+\score.finish makes the sequencer stop at the end of the
+current loop and marks the end of the score. It takes no
+arguments:
+
+\score.finish
+
+To stop at the start of the next bar, or at once, see
+\help \score.stop and \help \score.stopnow.
+
+See also \help \score.

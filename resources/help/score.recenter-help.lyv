@@ -1,0 +1,8 @@
+\score.recenter brings the score back to its place, after
+\score.movex or \score.movey moved it. It takes no
+arguments:
+
+\score.movex -50
+\score.recenter
+
+See also \help \score.

@@ -1,0 +1,12 @@
+\foo.dur sets the length of a table of kind new in
+milliseconds (one second by default):
+
+\table wave new 500
+\wave.dur 1000
+
+It takes one number greater than 0. The length can also be
+a number of bars (see \help \table.bars), or of cycles of a
+ugen (see \help \table.cycles). Only tables of kind new
+have it.
+
+See also \help \table.

@@ -1,0 +1,17 @@
+\instname.transpose transposes the notes that appear on the
+score of an instrument (for example for a clarinet or a
+saxophone), by a number of semitones from -11 to 11:
+
+\inst1.transpose -3
+
+With -3, a c'' is shown as an a'. The notes still sound as
+written. It applies to the bars defined after it, also in
+the LiveLily-part program of the instrument, if it has one,
+and 0 takes it back:
+
+\inst1.transpose 0
+
+A number outside -11 to 11, or not a number, is an error,
+and 0 without an earlier transposition gives a warning.
+
+See also \help \insts.

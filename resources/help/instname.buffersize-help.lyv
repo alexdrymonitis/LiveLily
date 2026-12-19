@@ -1,0 +1,16 @@
+\instname.buffersize sets the size of the audio buffer, in
+samples, of the LiveLily-part program of an instrument,
+which plays its click track (see \help
+\instname.clicktrack). The part runs \buffersize in its own
+session (see \help \buffersize) and answers, and its note,
+warning, or error is printed in LiveLily:
+
+\inst1.buffersize 512
+
+It takes one argument, and must be called before the click
+track of the part starts. The instrument must send its part
+to a LiveLily-part program that runs (see \help
+\instname.sendto), otherwise you get an error, also when
+the part doesn't answer within two seconds.
+
+See also \help \insts.

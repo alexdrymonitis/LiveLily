@@ -1,0 +1,9 @@
+\servername.setup sets the port an OSC server listens to:
+
+\servername.setup 5010
+
+It takes one argument, a number, which must be 1024 or
+higher. If the port is used by another program, it is an
+error.
+
+See also \help \oscserver.

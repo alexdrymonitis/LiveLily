@@ -1,0 +1,13 @@
+\foo.shape sets the pairs of a table of kind cos or curve
+again, pairs of a percentage of the table and a value, from
+0% to 100%, in curly brackets or without them:
+
+\table foo {cos 0 0 50 1 100 0}
+\foo.shape 0 1 100 0
+
+The kind can be written first, e.g. \foo.shape {cos 0 0 50
+1 100 0}. It takes at least two pairs, whose percentages
+are in order, the first 0 and the last 100. Tables of kind
+hann and new have no shape.
+
+See also \help \table.

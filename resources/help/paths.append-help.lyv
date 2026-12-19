@@ -1,0 +1,19 @@
+\paths.append adds folders to the search paths of LiveLily,
+after the ones added before, where \import looks for files,
+and \help for help files (in a help folder in them). A path
+is a string in double quotes, and more paths can be given
+at once:
+
+\paths.append "~/livelily/lib"
+\paths.append "~/livelily/decoders" "lib"
+
+A path that starts with ~ is in the home folder, and a
+relative path starts from the folder of the file of the
+pane (or the folder of LiveLily in Documents, if the pane
+has no file). The paths added are searched before the
+search paths of LiveLily.
+
+A path must be a folder that exists, otherwise it gives an
+error, and a path that is added already is not added again.
+
+See also \help \paths.

@@ -1,0 +1,12 @@
+\paths.remove removes folders from the search paths added
+with \paths.append. A path is a string in double quotes,
+read as \paths.append reads it (~ for the home folder, and
+a relative path from the folder of the file of the pane),
+and more paths can be given at once:
+
+\paths.remove "lib"
+
+A path that is not in the paths gives an error. The search
+paths of LiveLily itself can't be removed.
+
+See also \help \paths.

@@ -1,0 +1,13 @@
+\notedur.normal sets how long notes without articulation
+sound, as a percentage of their written duration, an
+integer from 1 to 100 (default 75):
+
+\notedur.normal 100
+
+It applies to all instruments, also to those created after
+it. It also sets the notes with an accent, a marcato, a
+trill, or a portato, so call \notedur.portato after it to
+set the portato apart. A percentage that is not an integer
+from 1 to 100, or a missing one, gives an error.
+
+See also \help \notedur.

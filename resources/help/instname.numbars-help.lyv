@@ -1,0 +1,13 @@
+\instname.numbars sets how many bars the LiveLily-part
+program of an instrument shows in a row, 4 by default, as
+\score.numbars does in LiveLily. It takes one whole number,
+1 or more:
+
+\inst1.numbars 2
+
+The instrument must send its part to a LiveLily-part
+program first (see \help \instname.sendto), otherwise you
+get an error, and an argument that is not a whole number
+is an error too. The part leaves out a number below 1.
+
+See also \help \insts.

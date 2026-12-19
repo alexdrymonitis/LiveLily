@@ -1,0 +1,12 @@
+\score.correct sets whether a natural sign is added to a
+note that appears earlier in the bar with an accidental
+only in the same octave (onoctave, default) or in any
+octave (all):
+
+\score.correct all
+\score.correct onoctave
+
+It takes one argument, and anything else than onoctave or
+all gives an error.
+
+See also \help \score.

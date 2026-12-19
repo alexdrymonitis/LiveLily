@@ -1,0 +1,10 @@
+\loopname.locate gives the index (1-based) of a bar in a
+loop, by its name:
+
+\print \loopname.locate \bar2
+
+locate takes the name of a bar, not an index, and a name
+that is not in the loop is an error. It is a method of
+loops, so it is an error on a bar.
+
+See also \help \loop.

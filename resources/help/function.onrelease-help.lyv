@@ -1,0 +1,13 @@
+\funcname.onrelease sets a function to be called when a
+function is unbound, either with \funcname.unbind, or after
+the number of times set with times in \funcname.bind:
+
+\funcname.onrelease \other
+
+The function must be defined already, otherwise it is an
+error. release instead of a name stops calling a function
+on release:
+
+\funcname.onrelease release
+
+See also \help \function.

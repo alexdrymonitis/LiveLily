@@ -1,0 +1,18 @@
+\foo.stack adds classes of Pyo after the ones a ugen has, in
+curly brackets, or one class without them:
+
+\foo.stack {lowpass freeverb}
+\foo.stack freeverb
+
+They play at once if the ugen plays, and otherwise wait for
+\foo.play. LiveLily prints the attributes of the stages it
+adds. A class that the ugen has already gets a number,
+e.g. lowpass2, which its attributes are set with:
+
+\foo.lowpass2 freq 1200
+
+It can also add other ugens, or the ugen itself, e.g.
+\baz.stack \foo, whose stages are copied. It takes no
+number of notes, as a ugen plays no notes.
+
+See also \help \ugen.

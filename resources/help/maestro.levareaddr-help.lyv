@@ -1,0 +1,10 @@
+\maestro.levareaddr sets an OSC address, on port 9050,
+that receives an integer, the number of beats to count in
+when receiving beats is turned on with the address of
+\maestro.toggleaddr (default /levare, see \score.beatsin):
+
+\maestro.levareaddr /count
+
+Without an address it gives an error.
+
+See also \help \maestro.

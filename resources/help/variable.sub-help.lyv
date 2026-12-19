@@ -1,0 +1,12 @@
+\varname.sub gives a variable the difference of its value
+and the values after the method, from left to right, as
+\varname.set \sub \varname 1 does:
+
+\varname.sub 1
+\varname.sub 2 3
+
+It is written at the start of a line, and it takes one or
+more values, otherwise it is an error. A string can't be
+subtracted (see \help \add).
+
+See also \help \var.

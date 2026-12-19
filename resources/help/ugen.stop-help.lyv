@@ -1,0 +1,11 @@
+\foo.stop releases the tone generators of a ugen, and takes
+no arguments:
+
+\foo.stop
+
+Its filters and effects go on, so that the tails of reverbs
+and delays sound. \foo.play starts it again. stop doesn't
+stop a recording into a table (see \help \ugen.rec), which
+goes on until the table is full.
+
+See also \help \ugen.

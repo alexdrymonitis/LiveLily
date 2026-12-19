@@ -1,0 +1,13 @@
+\insts.add adds instruments to the ones created with
+\insts.init, with the names given to it, without the
+backslash:
+
+\insts.add inst3
+
+The new instruments get empty bars (a whole rest) for all
+the bars defined before them. It needs \insts.init first,
+otherwise it gives an error. A name can't start with a
+backslash, can't be the name of a command, and can't be a
+name that is already taken.
+
+See also \help \insts.

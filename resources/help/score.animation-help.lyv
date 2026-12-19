@@ -1,0 +1,11 @@
+\score.animation highlights the notes that play in the
+score, with on, and stops highlighting them with off:
+
+\score.animation on
+\score.animation off
+
+It takes one argument, on or off, and anything else gives
+an error. If the sequencer is not running, the animation
+starts with \score.play.
+
+See also \help \score.

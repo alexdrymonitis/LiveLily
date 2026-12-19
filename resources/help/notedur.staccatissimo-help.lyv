@@ -1,0 +1,11 @@
+\notedur.staccatissimo sets how long notes with a
+staccatissimo (-!) sound, as a percentage of their written
+duration, an integer from 1 to 100 (default 25):
+
+\notedur.staccatissimo 20
+
+It applies to all instruments, also to those created after
+it. A percentage that is not an integer from 1 to 100, or a
+missing one, gives an error.
+
+See also \help \notedur.

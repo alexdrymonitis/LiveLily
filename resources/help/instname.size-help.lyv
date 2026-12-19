@@ -1,0 +1,13 @@
+\instname.size sets the size of the score in the
+LiveLily-part program of an instrument, as the distance
+between the lines of its staves, in pixels, 10 by default
+and 4 at least. It takes one whole number:
+
+\inst1.size 12
+
+The instrument must send its part to a LiveLily-part
+program first (see \help \instname.sendto), otherwise you
+get an error, and an argument that is not a whole number
+is an error too.
+
+See also \help \insts.

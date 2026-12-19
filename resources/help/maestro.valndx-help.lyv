@@ -1,0 +1,10 @@
+\maestro.valndx sets which value of the OSC message of the
+sensor (received on the address of \maestro.mainaddr) is
+read, by its index from 0 (default 0):
+
+\maestro.valndx 2
+
+The index must be an integer, 0 or more, otherwise it
+gives an error.
+
+See also \help \maestro.

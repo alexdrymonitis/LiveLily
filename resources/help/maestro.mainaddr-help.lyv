@@ -1,0 +1,19 @@
+\maestro.mainaddr sets the OSC address where the data of a
+conducting sensor is received, on port 9050 (default
+/maestro):
+
+\maestro.mainaddr /acc
+
+A value of the data above the threshold of
+\maestro.valthresh triggers a beat, which moves the score
+on by one beat, and the tempo of the bar is set from the
+time between two beats. Unless \maestro.toggleaddr is set,
+receiving beats starts with this method.
+
+Several methods can be written in one line:
+
+\maestro.mainaddr /acc valndx 2 valthresh 9.5
+
+Without an address it gives an error.
+
+See also \help \maestro.

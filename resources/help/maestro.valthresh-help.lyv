@@ -1,0 +1,9 @@
+\maestro.valthresh sets the threshold above which a value
+of the sensor data triggers a beat (default 7.5):
+
+\maestro.valthresh 9.5
+
+The threshold must be a number, 0 or more, otherwise it
+gives an error.
+
+See also \help \maestro.

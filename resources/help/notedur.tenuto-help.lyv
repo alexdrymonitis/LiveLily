@@ -1,0 +1,11 @@
+\notedur.tenuto sets how long notes with a tenuto (--)
+sound, as a percentage of their written duration, an
+integer from 1 to 100 (default 90):
+
+\notedur.tenuto 95
+
+It applies to all instruments, also to those created after
+it. A percentage that is not an integer from 1 to 100, or a
+missing one, gives an error.
+
+See also \help \notedur.

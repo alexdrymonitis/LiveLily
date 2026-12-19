@@ -1,0 +1,22 @@
+\score.export writes what the score has played since the
+last \score.play, with the repetitions of its bars and
+loops and the instruments muted in them, to a MusicXML or
+MIDI file. It takes the format, xml (uncompressed
+MusicXML), mxl (compressed MusicXML), or midi:
+
+\score.export xml
+\score.export midi ~/scores/take1
+
+The file is named performance, in the folder of the file
+of the pane (or in the home folder, if the pane has no
+file), unless a path is given after the format, relative
+to the same folder, and the extension of the format is
+added if the path has none.
+
+The last performance can be written until the next
+\score.play, also once the sequencer has stopped. Before
+anything has played it gives an error, as does an
+unknown format. See \help \export for what the files
+contain.
+
+See also \help \score.

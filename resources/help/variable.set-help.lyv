@@ -1,0 +1,15 @@
+\varname.set gives a variable a new value, which is written
+as the value of \var is: a number, a string in double
+quotes, the name of something defined, or what a command
+gives:
+
+\varname.set 0
+\varname.set "foo"
+\varname.set \add \varname 1
+
+It is written at the start of a line, and it takes the new
+value, otherwise it is an error. =, +=, -=, *= and /= after
+a variable are errors, as the methods of a variable give it
+its values.
+
+See also \help \var.

@@ -1,0 +1,11 @@
+\score.numbars sets how many bars the score displays, 1 or
+more:
+
+\score.numbars 4
+
+The horizontal sequencer and polygon views show as many
+bars too. The argument can be a command that gives a
+number. A number less than 1, or no number, gives an
+error.
+
+See also \help \score.

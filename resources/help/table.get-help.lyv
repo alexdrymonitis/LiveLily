@@ -1,0 +1,13 @@
+\foo.get gives the value at a percentage of a table, from 0
+(its first value) to 100 (its last), e.g. to turn a
+waveform into notes:
+
+\table wave new 500
+\print \wave.get 50
+\var x \wave.get 50
+
+It takes one number from 0 to 100, and all the kinds of
+tables have it (cos, curve, hann, and new). A table of kind
+new reads 0 until it records (see \help \table.rec).
+
+See also \help \table.

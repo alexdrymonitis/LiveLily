@@ -1,0 +1,11 @@
+\varname.mod gives a variable the remainder of its value
+divided by the value after the method, as \varname.set
+\mod \varname 5 does:
+
+\varname.mod 5
+
+It is written at the start of a line, and it takes one
+value, otherwise it is an error. A modulo by zero is an
+error (see \help \add).
+
+See also \help \var.

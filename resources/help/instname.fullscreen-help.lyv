@@ -1,0 +1,17 @@
+\instname.fullscreen turns the LiveLily-part program of an
+instrument fullscreen, not in the computer that runs this
+LiveLily instance, but in the one that displays the part
+of the score. It takes one argument, on or off:
+
+\inst1.fullscreen on
+
+With off, the part goes back to a smaller window:
+
+\inst1.fullscreen off
+
+No argument, more than one, or another one is an error.
+The instrument must send its part to a LiveLily-part
+program first (see \help \instname.sendto), otherwise you
+get an error.
+
+See also \help \insts.

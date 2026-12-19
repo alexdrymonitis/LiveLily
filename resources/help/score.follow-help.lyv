@@ -1,0 +1,32 @@
+\score.follow makes the score follow a performer, instead
+of playing at its own tempo. It takes the instrument they
+play, and listens to the first channel of the audio
+input, or to the channel given with chan (from 1, up to
+the channels set with \inchannels):
+
+\score.follow \violin
+\score.follow \violin chan 2
+
+With midi, it follows the notes played into the MIDI in
+ports instead (see \openmidiport and \openinmidiport), on
+any channel, or on the channel given (from 1 to 16):
+
+\score.follow \violin midi
+\score.follow \violin midi 2
+
+LiveLily doesn't play that instrument then. It finds the
+notes played (one at a time), and a note an octave off
+counts as the note. With a countdown (see
+\help \score.beatsin), \score.play counts in at the tempo
+of the score, and without one it waits for the first note
+of the performer, so their instrument must start with a
+note. Once it plays, the score plays at their tempo,
+every note they play moves the score to it, wrong notes
+are ignored, and between their notes it goes on at their
+last tempo. \score.unfollow stops following.
+
+A name that is not an instrument, an unknown argument, or
+a channel out of range gives an error, and with midi but
+no MIDI in port open, a warning.
+
+See also \help \score.

@@ -1,0 +1,11 @@
+\score.view sets where the score is shown: vert beside the
+panes (vertical view), and horz below or above them
+(horizontal view), as Ctrl+P and Ctrl+Shift+P do:
+
+\score.view horz
+\score.view vert
+
+It takes one argument, vert or horz, and anything else
+gives an error.
+
+See also \help \score.

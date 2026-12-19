@@ -1,0 +1,17 @@
+\servername.map maps an OSC address to a function, which
+is called with every message received at that address,
+with the arguments of the message as the function's
+arguments ($1, $2, etc.):
+
+\function setvar {
+    \print $1
+}
+
+\servername.map "/foo" setvar
+
+The address must be inside double quotes and start with a
+/, and the function, named without its backslash, must be
+defined already, otherwise it is an error. Mapping the
+same address again replaces its function.
+
+See also \help \oscserver.

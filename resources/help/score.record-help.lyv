@@ -1,0 +1,23 @@
+\score.record records everything that reaches the
+speakers (the instruments that play with Pyo, the
+SoundFonts, the click track, and the objects of the
+Python panes) to a WAV file, from the next \score.play
+until the sequencer stops, with \score.stop or
+\score.stopnow:
+
+\score.record "take1.wav"
+\score.play
+
+It takes the path of the file as a string, in double
+quotes, ending with .wav, which can start with ~ for the
+home folder, and a path that isn't full is relative to
+the folder of the file of the pane (or to the home
+folder, if the pane has no file). A recording is made
+once, so to record again, \score.record is called again
+before the next \score.play. The file has 32-bit floats,
+at the sample rate and with the channels of the audio
+output. A path without double quotes or without .wav
+gives an error, and so does \score.play if the audio
+output can't run.
+
+See also \help \score.

@@ -1,0 +1,8 @@
+\listname.clear removes all the items of a list, which
+stays defined, with no items:
+
+\listname.clear
+
+clear takes no arguments.
+
+See also \help \list.

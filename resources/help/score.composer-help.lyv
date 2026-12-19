@@ -1,0 +1,13 @@
+\score.composer sets the name of the composer of the
+score, which the MusicXML export writes (see
+\help \export). It takes a string, in double quotes, and
+"" removes it:
+
+\score.composer "Name Surname"
+\score.composer ""
+
+A name without double quotes, or more than one argument,
+gives an error. MIDI has no place for a composer, so a
+MIDI export doesn't write it.
+
+See also \help \score.

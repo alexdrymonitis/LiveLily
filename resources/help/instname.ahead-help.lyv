@@ -1,0 +1,22 @@
+\instname.ahead plays an instrument ahead of the score, for
+instruments that sound late, like robotic acoustic
+instruments. For example, a Yamaha Disklavier needs about
+500ms to sound its notes. It takes the time in
+milliseconds:
+
+\inst1.ahead 500
+
+The sequencer sends the notes of the instrument this much
+time earlier, so that they sound in time with the score.
+When the sequencer starts, the instrument that plays
+furthest ahead starts first, and the score and the
+instruments that don't play ahead start last. Its notes
+are highlighted in the score and in the editor when they
+sound.
+
+The time can be a decimal number, and 0 (the default)
+plays the instrument with the score again. A negative
+time is an error, and so is a change while the sequencer
+plays: stop it first with \score.stop.
+
+See also \help \insts.

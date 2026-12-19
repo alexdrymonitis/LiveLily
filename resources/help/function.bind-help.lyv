@@ -1,0 +1,31 @@
+\funcname.bind calls a function at events of the sequencer,
+while it plays. Bound to an instrument, it is called at
+every note of it, when the note starts:
+
+\funcname.bind \inst1
+
+Instead of an instrument, it can be bound to beat,
+barstart, loopstart, step (every step of \score.seqres,
+e.g. every 16th), or framerate (or fr).
+
+With an instrument, a number sets the note of the bar it is
+called at, every sets the notes between calls, and times
+sets after how many calls it is unbound. Only the notes
+count, not the rests, nor a note tied from the note before:
+
+\funcname.bind \inst1 1 every 2 times 8
+
+Bound to beat, barstart, loopstart, step, or framerate,
+startat sets at which of them the function is called first,
+counting from the first one after the bind, and every sets
+how many of them are between calls:
+
+\funcname.bind barstart startat 3 every 3
+
+The values are whole numbers, 0 or more. startat with an
+instrument, a word that is not one of these, and every,
+times, or startat without a number after them are errors.
+A function is bound to one thing at a time, so binding it
+again replaces its bind.
+
+See also \help \function.

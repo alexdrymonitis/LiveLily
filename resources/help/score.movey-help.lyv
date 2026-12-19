@@ -1,0 +1,10 @@
+\score.movey moves the score vertically by a number of
+pixels, negative up and positive down:
+
+\score.movey -30
+
+\score.recenter brings it back to its place. The argument
+can be a command that gives a number, e.g. \rand 1 10.
+Without a number it gives an error.
+
+See also \help \score.

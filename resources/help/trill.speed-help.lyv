@@ -1,0 +1,14 @@
+\trill.speed sets how many notes a trill (-+) plays in a
+second, from 1 to 50, 12 by default. The number can be a
+decimal one:
+
+\trill.speed 16
+
+It applies to all the trills from then on. Run alone, it
+gives the speed:
+
+\print \trill.speed
+
+A speed outside 1 to 50, or not a number, gives an error.
+
+See also \help \trill.

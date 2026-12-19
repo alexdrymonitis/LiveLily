@@ -1,0 +1,26 @@
+\editor.type types text in the pane it is executed in, at
+the cursor, at once, as if it were typed on the keyboard:
+
+\editor.type "hello world!"
+
+which types hello world! without the quotes. Every
+character is a key pressed in the pane, which does what it
+does in the mode of the pane, so in normal mode
+\editor.type "ihello" goes to insert mode with i and types
+hello. \n is Return and \t is Tab, unless they start a
+command or a name of the session (e.g. \time), which is
+typed as it is. Brackets are not closed automatically.
+
+as and a name at the end type a text of the form
+\command arg1 { ... } (e.g. a bar, a loop, or a function)
+with the name in place of its first argument:
+
+\editor.type \1 as 2
+
+types the text of bar 1 as \bar 2 { ... }.
+
+The text is typed once no modifier key (Ctrl, Shift, or
+Alt) is held. Without a text, or with as without a name or
+on a text that is not of that form, it gives an error.
+
+See also \help \editor.

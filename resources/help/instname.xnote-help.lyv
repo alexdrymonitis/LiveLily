@@ -1,0 +1,15 @@
+\instname.xnote draws all the notes of an instrument with x
+noteheads (e.g. for a drum staff). It takes on or off,
+which draws them as before:
+
+\inst1.xnote on
+
+\inst1.xnote off
+
+If the instrument sends its part to a LiveLily-part
+program (see \help \instname.sendto), the part draws them
+too, and an error is printed if the part doesn't answer.
+Any argument other than on or off is an error. Harmonics
+keep their diamond noteheads.
+
+See also \help \insts.

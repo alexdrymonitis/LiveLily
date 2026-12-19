@@ -1,0 +1,16 @@
+\foo.cycles sets the length of a table of kind new to a
+number of cycles of a ugen (see \help \ugen), at the
+frequency of its first tone generator:
+
+\ugen oscil {sineloop lowpass}
+\oscil.sineloop freq 220
+\wave.cycles 4 \oscil
+
+It takes a number greater than 0 and a ugen, with its
+backslash. The frequency must be a number (the default of
+the class if it is not set), and a tone generator without a
+frequency (e.g. noise) is an error. The length is set once,
+and doesn't follow later changes of the frequency. Only
+tables of kind new have it.
+
+See also \help \table.

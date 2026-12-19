@@ -1,0 +1,16 @@
+\foo.bars sets the length of a table of kind new to a number
+of bars, of the bar that plays (or of the first bar of the
+loop that plays next, when the sequencer is stopped):
+
+\wave.bars 2
+
+or to the length of bars and loops given by their names,
+added together:
+
+\wave.bars {\1 \2}
+
+A number must be greater than 0, and a name that is not of a
+bar or a loop is an error, as is a number before any bar is
+defined. Only tables of kind new have it.
+
+See also \help \table.

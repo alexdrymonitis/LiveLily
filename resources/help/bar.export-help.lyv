@@ -1,0 +1,23 @@
+\barname.export writes a bar to a file, as MusicXML or as
+MIDI. It takes the format, xml, mxl, or midi:
+
+\barname.export xml
+\barname.export mxl
+\barname.export midi
+
+xml writes uncompressed MusicXML (barname.musicxml), mxl
+compressed MusicXML (barname.mxl), and midi a Standard
+MIDI File (barname.mid).
+
+The file is named after the bar, in the folder of the file
+of the pane (or in the home folder, if the pane has no
+file). A path after the format writes it there instead,
+relative to the same folder, and the extension is added if
+it has none:
+
+\barname.export midi ~/scores/song
+
+The name of the bar is the title of the MusicXML file, and
+the name set with \score.composer its composer.
+
+See also \help export and \help \bar.

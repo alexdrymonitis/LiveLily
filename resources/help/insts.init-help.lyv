@@ -1,0 +1,16 @@
+\insts.init creates the instruments of a session, with the
+names given to it, without the backslash:
+
+\insts.init inst1 inst2
+
+Each name then works as a command itself, with the
+backslash prepended (e.g. \inst1). Calling it is necessary
+before any bar is defined.
+
+It can be called only once per session (or again after
+\insts.clear), otherwise it gives an error. Use \insts.add
+to add more instruments. A name can't start with a
+backslash, can't be the name of a command, and can't be a
+name that is already taken.
+
+See also \help \insts.

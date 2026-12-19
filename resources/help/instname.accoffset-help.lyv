@@ -1,0 +1,15 @@
+\instname.accoffset sets how far apart the accidentals of
+a chord are drawn in the LiveLily-part program of an
+instrument, as \accoffset does in LiveLily (see \help
+\accoffset). It takes one number, 1.2 by default, at which
+the accidentals touch each other. A larger value puts space
+between them, and a smaller one makes them overlap:
+
+\inst1.accoffset 1.5
+
+The instrument must send its part to a LiveLily-part
+program first (see \help \instname.sendto), otherwise you
+get an error, and a missing or non-numeric argument is an
+error too.
+
+See also \help \insts.

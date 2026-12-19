@@ -1,0 +1,17 @@
+\funcname.setargs stores arguments for a function, which
+are used instead of the ones the function is called with,
+without executing the function:
+
+\funcname.setargs 60 100
+
+$1, $2, etc. in the body of the function are then replaced
+by the stored arguments, and a $n past them by the argument
+the function is called with at that place (e.g. $3 by the
+third argument of the call, if two are stored). setargs
+again replaces the stored arguments.
+
+The arguments are stored as they are written, and are
+evaluated when the function runs. setargs takes at least
+one argument, up to 50, each up to 20 characters long.
+
+See also \help \function.

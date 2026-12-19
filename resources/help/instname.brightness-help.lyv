@@ -1,0 +1,14 @@
+\instname.brightness sets the brightness of the
+LiveLily-part program of an instrument, as a percentage
+from 0 to 100 (85 by default), as Ctrl+Alt+= and - set the
+brightness of LiveLily:
+
+\inst1.brightness 70
+
+The brightness is a whole number, and a decimal one is
+truncated, with a warning. A value outside 0 to 100, or
+not a number, is an error, and so is an instrument that
+doesn't send its part to a LiveLily-part program (see
+\help \instname.sendto).
+
+See also \help \insts.

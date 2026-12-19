@@ -1,0 +1,11 @@
+\score.seqstep gives the step of the bar the sequencer is
+at, in steps of \score.seqres, from 1, starting again at
+every bar (1 to 16 in 4/4 with 16ths, 1 to 6 in 3/8). It
+takes no arguments, e.g. in a function bound to step:
+
+\function showstep {
+    \print \score.seqstep
+}
+\showstep.bind step
+
+See also \help \score.

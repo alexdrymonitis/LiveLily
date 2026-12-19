@@ -1,0 +1,13 @@
+\clicktrack.tune sets the frequency of the clicks of the
+click track, in Hz. It is 440 by default, and the click of
+the first beat of a bar is an octave higher:
+
+\clicktrack.tune 442
+
+This plays the clicks at 442Hz, and the first beat at
+884Hz. The frequency can be a decimal number, and must be
+greater than 0 and below a quarter of the sample rate (as
+the first beat is an octave higher), otherwise it gives an
+error.
+
+See also \help \clicktrack.

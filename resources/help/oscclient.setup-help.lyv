@@ -1,0 +1,15 @@
+\clientname.setup sets the IP and the port an OSC client
+sends to:
+
+\clientname.setup 192.168.1.10 8000
+
+If only the port is given, localhost (127.0.0.1) is used:
+
+\clientname.setup 8000
+
+The port is a number, and with two arguments the first is
+the IP (or localhost). More than two arguments, or a port
+that is not a number, are errors, and setup can't be
+combined with send in the same line.
+
+See also \help \oscclient.

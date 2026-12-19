@@ -1,0 +1,20 @@
+\listname.traverse executes the lines inside its curly
+brackets once for every item of a list, in turn, replacing
+$ with the item:
+
+\listname.traverse {
+    \print $
+}
+
+The lines can also be written in one line:
+
+\listname.traverse { \print $ }
+
+Inside a string, the item is written {$}, as in an f-string
+of Python, e.g. \print "item {$}". \break and \continue
+work inside traverse (see \help \break).
+
+The lines stop at the first error, which is shown at its
+line. traverse without curly brackets is an error.
+
+See also \help \list.
