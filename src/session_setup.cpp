@@ -283,6 +283,9 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['c']["change"] = Colors::skyBlue;
 	commandsMap[livelily]['k']["keep"] = Colors::skyBlue;
 	commandsMap[livelily]['n']["notes"] = Colors::skyBlue;
+	// the values true and false, which are 1 and 0 (see truthValue() in parser.cpp)
+	commandsMap[livelily]['t']["true"] = Colors::skyBlue;
+	commandsMap[livelily]['f']["false"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["off"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["on"] = Colors::skyBlue;
 	// the widths of the units of \editor.alignment

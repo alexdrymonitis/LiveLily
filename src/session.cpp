@@ -1474,7 +1474,10 @@ void Session::storeList(std::string str)
 	// a quoted item is one item, with its quotes, and its spaces and curly brackets are part of it (e.g. "one {1}")
 	std::string item;
 	bool inQuotes = false;
+	// the values true and false are 1 and 0, as anywhere a value is written (see truthValue() in parser.cpp)
 	auto endItem = [&]() {
+		if (item == "true") item = "1";
+		else if (item == "false") item = "0";
 		if (!item.empty()) listMap[lastListIndex].push_back(item);
 		item.clear();
 	};

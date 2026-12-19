@@ -14,6 +14,13 @@ gives, e.g. \random, or the arithmetic of \add, \subtract
 
 \var r \random {1 4}
 
+true and false are values too, 1 and 0, so \var on true
+holds 1, and \on.set false 0, as anywhere a value is
+written (e.g. \if true, or \and \on false), while "true" in
+double quotes is a string:
+
+\var on true
+
 A variable is defined once, and \var with the name of a
 variable that exists is an error. Its set method gives it
 a new value, which is written as the value of \var is:

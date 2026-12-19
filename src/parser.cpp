@@ -1122,8 +1122,20 @@ std::vector<std::string> Session::tokenizeLine(const std::string& input)
 }
 
 //--------------------------------------------------------------
-CmdOutput Session::evaluateTokens(const std::vector<std::string>& tokens, int lineNum, int numLines)
+// true and false, as values, are 1 and 0 (e.g. \var x true, or \if {\x} ...), and a string in double quotes stays as it is ("true")
+static std::string truthValue(const std::string& token)
 {
+	if (token == "true") return "1";
+	if (token == "false") return "0";
+	return token;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::evaluateTokens(const std::vector<std::string>& writtenTokens, int lineNum, int numLines)
+{
+	// the values true and false are 1 and 0 (see truthValue()), the first token being the command
+	std::vector<std::string> tokens = writtenTokens;
+	for (size_t i = 1; i < tokens.size(); i++) tokens[i] = truthValue(tokens[i]);
 	size_t index = tokens.size() - 1;
 	size_t firstCmdNdx = 0;
 	bool hasBrackets = false;
@@ -1882,6 +1894,7 @@ CmdOutput Session::evalArgs(const std::vector<std::string>& args, int lineNum, i
 	for (std::string& arg : interpolated) {
 		CmdOutput error = interpolateArgIndexes(arg, lineNum, numLines);
 		if (error.errorCode == 3) return error;
+		arg = truthValue(arg);
 	}
 	bool hasCommand = std::any_of(interpolated.begin(), interpolated.end(), isCommandToken);
 	CmdOutput result = CmdOutput();

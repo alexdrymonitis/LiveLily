@@ -8,7 +8,8 @@ unless it is 0 or empty, as the condition of \if:
 \print \or 0 0
 \print \xor 1 0
 
-which print 1, 0, and 1. They take everything written
+which print 1, 0, and 1. true and false are 1 and 0, so
+\and true false prints 0 too. They take everything written
 after them in a line, as \add does, so they combine the
 comparisons of \equal, \greater, and \less, e.g. in the
 condition of \if:
