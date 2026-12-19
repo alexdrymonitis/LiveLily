@@ -1659,20 +1659,211 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 Session::NameKind Session::nameKind(const std::string& name)
 {
 	// the kind of a name defined in a session, which decides both its signature (see commandSpec()) and its dispatcher (see parseCommand())
-	// the names are stored with their backslash, and if a name is defined as more than one kind, the first kind below is the one it is
-	// (functionIndexes is read without its lock, as the list of function names it replaced was, and it changes only when a function is defined)
-	if (findVariable(name) != nullptr) return NameKind::variable;
-	if (sharedData.instrumentIndexes.find(name) != sharedData.instrumentIndexes.end()) return NameKind::instrument;
-	if (sharedData.loopsIndexes.find(name) != sharedData.loopsIndexes.end()) return NameKind::loop;
-	if (functionIndexes.find(name) != functionIndexes.end()) return NameKind::function;
-	if (listIndexes.find(name) != listIndexes.end()) return NameKind::list;
-	if (oscClients.find(name) != oscClients.end()) return NameKind::oscClient;
-	if (oscServers.find(name) != oscServers.end()) return NameKind::oscServer;
-	if (instGroups.find(name) != instGroups.end()) return NameKind::group;
-	if (ugens.find(name) != ugens.end()) return NameKind::ugen;
-	if (envelopes.find(name) != envelopes.end()) return NameKind::envelope;
-	if (tables.find(name) != tables.end()) return NameKind::table;
+	// the names are stored with their backslash, and if a name is defined as more than one kind, the first kind of nameKinds() is the one it is
+	for (const NameKindEntry& entry : nameKinds()) {
+		if (entry.has(*this, name)) return entry.kind;
+	}
 	return NameKind::none;
+}
+
+//--------------------------------------------------------------
+const std::vector<Session::NameKindEntry>& Session::nameKinds()
+{
+	// every kind of name defined in a session (see NameKindEntry in session.h), in the order a name is looked up
+	// (functionIndexes is read without its lock, as the list of function names it replaced was, and it changes only when a function is defined)
+	using A = ArgsMode;
+	using S = ArgsShape;
+	// a method that takes nothing, and the signature of a name that stands for itself without a method (see NameKindEntry)
+	const CommandSpec takesNone{A::values, true};
+	const CommandSpec standsForItself{A::values, false, true};
+	static const std::vector<NameKindEntry> kinds = {
+		// a variable gives its value, and takes no arguments, other than an assignment or an operation (e.g. \x = 5, or \x += 2)
+		// and its set method takes its value as it is written, as \var does (see Session::variableValue())
+		{NameKind::variable, "a variable", false, {"add", "div", "mod", "mul", "set", "sub", "val"},
+			{{"", takesNone}, {"*", {A::values}}, {"set", {A::raw}}}, false,
+			[](Session& s, const std::string& n) { return s.findVariable(n) != nullptr; },
+			[](Session& s, CmdInput& in, int l, int n) { return s.isVariable(in.inputVec, in.isMainCmd, l, n); }, nullptr},
+		// instruments take melodic lines (inside bars, which are not evaluated, see parseCommand()) and methods with values, and their
+		// stacks take the names of classes of Pyo as lists (see stackPyo()); their methods are instrumentMethodNames()
+		{NameKind::instrument, "an instrument", true, {},
+			{{"", standsForItself}, {"*", {A::values}}, {"ugen", {A::values, false, false, false, S::list}}, {"stack", {A::values, false, false, false, S::list}}}, false,
+			[](Session& s, const std::string& n) { return s.sharedData.instrumentIndexes.count(n) > 0; },
+			[](Session& s, CmdInput& in, int l, int n) { return s.isInstrument(in.inputVec, l, n); }, nullptr},
+		// a bar or loop name gives its bars, and with an instrument after a dot, the line of that instrument, and it takes no arguments
+		// goto and locate take a bar or loop name, check takes a number, and insert a melodic line as it is written (see addLineToBar())
+		{NameKind::loop, "a bar or loop", false, {"check", "export", "goto", "insert", "locate"},
+			{{"", takesNone}, {"*", takesNone}, {"goto", {A::raw}}, {"locate", {A::raw}}, {"check", {A::values}}, {"insert", {A::raw}}}, false,
+			[](Session& s, const std::string& n) { return s.sharedData.loopsIndexes.count(n) > 0; },
+			[](Session& s, CmdInput& in, int l, int n) { return s.isBarLoop(in.inputVec, in.isMainCmd, l, n); }, nullptr},
+		// a function called takes its arguments evaluated, as any command (e.g. \myfunc \random {1 4} gets a number, \myfunc \x the value
+		// of the variable x, and \myfunc \1 the bar, while an instrument stands for itself), and its methods store their data (e.g.
+		// \myfunc.setargs 2), but bind, which takes its arguments evaluated (e.g. \myfunc.bind \random {\kick beat})
+		{NameKind::function, "a function", false, {"bind", "onrelease", "setargs", "unbind"},
+			{{"", {A::values}}, {"*", {A::raw}}, {"bind", {A::values}}}, false,
+			[](Session& s, const std::string& n) { return s.functionIndexes.count(n) > 0; },
+			[](Session& s, CmdInput& in, int l, int n) { return s.isFunction(in.inputVec, l, n); }, nullptr},
+		// an item of a list takes no arguments, and traverse runs its lines later
+		{NameKind::list, "a list", false, {"traverse"},
+			{{"", takesNone}, {"*", takesNone}, {"traverse", {A::raw}}}, false,
+			[](Session& s, const std::string& n) { return s.listIndexes.count(n) > 0; },
+			[](Session& s, CmdInput& in, int l, int n) { return s.isList(in.inputVec, l, n); }, nullptr},
+		{NameKind::oscClient, "an OSC client", true, {"send", "setup"},
+			{{"", standsForItself}, {"*", {A::values}}}, false,
+			[](Session& s, const std::string& n) { return s.oscClients.count(n) > 0; },
+			[](Session& s, CmdInput& in, int l, int n) { return s.isOscClient(in.inputVec, l, n); }, nullptr},
+		{NameKind::oscServer, "an OSC server", true, {"map", "setup"},
+			{{"", standsForItself}, {"*", {A::values}}}, false,
+			[](Session& s, const std::string& n) { return s.oscServers.count(n) > 0; },
+			[](Session& s, CmdInput& in, int l, int n) { return s.isOscServer(in.inputVec, l, n); }, nullptr},
+		// groups take the methods of instruments
+		{NameKind::group, "a group", true, {},
+			{{"", standsForItself}, {"*", {A::values}}}, false,
+			[](Session& s, const std::string& n) { return s.instGroups.count(n) > 0; },
+			[](Session& s, CmdInput& in, int l, int n) { return s.isGroup(in.inputVec, l, n); }, nullptr},
+		// a ugen's methods take values (e.g. \foo.sineloop freq 220), play and stop take nothing, and stack takes a list of classes
+		// (its other methods are the stages of its stack, see isUgen())
+		{NameKind::ugen, "a ugen", true, {"amp", "pan", "play", "rec", "stack", "stop"},
+			{{"", standsForItself}, {"*", {A::values}}, {"play", takesNone}, {"stop", takesNone}, {"stack", {A::values, false, false, false, S::list}}}, true,
+			[](Session& s, const std::string& n) { return s.ugens.count(n) > 0; },
+			[](Session& s, CmdInput& in, int, int) { return s.isUgen(in.inputVec); },
+			[](Session& s) {
+				for (const auto& ugen : s.ugens) {
+					s.forgetName(ugen.first);
+#ifdef USEPYO
+					if (s.pyoSet) s.sharedData.pyo.eval("_livelily_ugen_remove_('" + ugen.first.substr(1) + "')");
+#endif
+				}
+				s.ugens.clear();
+			}},
+		// an envelope's shape is a list of numbers, dur and range take numbers, and play and stop take nothing
+		{NameKind::envelope, "an envelope", true, {"dur", "play", "range", "shape", "stop"},
+			{{"", standsForItself}, {"*", {A::values}}, {"play", takesNone}, {"stop", takesNone}, {"shape", {A::values, false, false, false, S::list}}}, true,
+			[](Session& s, const std::string& n) { return s.envelopes.count(n) > 0; },
+			[](Session& s, CmdInput& in, int, int) { return s.isEnvelope(in.inputVec); },
+			[](Session& s) {
+				for (const auto& envelope : s.envelopes) {
+					s.forgetName(envelope.first);
+#ifdef USEPYO
+					if (s.pyoSet) s.sharedData.pyo.eval("_livelily_env_call_('" + envelope.first.substr(1) + "', 'stop')");
+#endif
+				}
+				s.envelopes.clear();
+			}},
+		// a table's methods take values, get gives one (e.g. \print \mytable.get 50), shape is a list, and bars takes the names of bars and
+		// loops as they are written, as goto does, which would otherwise give their notes (the methods of each kind are in isTable())
+		{NameKind::table, "a table", true, {"bars", "bias", "cycles", "dur", "get", "rec", "shape", "tension"},
+			{{"", standsForItself}, {"*", {A::values}}, {"shape", {A::values, false, false, false, S::list}}, {"bars", {A::raw, false, false, false, S::list}}}, true,
+			[](Session& s, const std::string& n) { return s.tables.count(n) > 0; },
+			[](Session& s, CmdInput& in, int, int) { return s.isTable(in.inputVec); },
+			[](Session& s) {
+				for (const auto& table : s.tables) s.forgetName(table.first);
+				s.tables.clear();
+			}},
+		// a map takes the value it maps (e.g. \x 0.5, or \x \v.val), and has no methods
+		{NameKind::mapping, "a map", false, {},
+			{{"", {A::values}}, {"*", {A::values}}}, false,
+			[](Session& s, const std::string& n) { return s.mappings.count(n) > 0; },
+			[](Session& s, CmdInput& in, int, int) { return s.isMapping(in.inputVec); },
+			[](Session& s) {
+				for (const auto& mapping : s.mappings) s.forgetName(mapping.first);
+				s.mappings.clear();
+			}},
+	};
+	return kinds;
+}
+
+//--------------------------------------------------------------
+const Session::NameKindEntry* Session::nameKindEntry(NameKind kind)
+{
+	for (const NameKindEntry& entry : nameKinds()) {
+		if (entry.kind == kind) return &entry;
+	}
+	return nullptr;
+}
+
+//--------------------------------------------------------------
+std::string Session::methodsOf(NameKind kind, const std::vector<std::string>& more)
+{
+	std::string list;
+	const NameKindEntry* entry = nameKindEntry(kind);
+	if (entry != nullptr) for (const std::string& m : entry->methods) list += (list.empty() ? "" : ", ") + m;
+	for (const std::string& m : more) list += (list.empty() ? "" : ", ") + m;
+	return list;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::checkNewName(const std::string& plainName, NameKind kind)
+{
+	const NameKindEntry* entry = nameKindEntry(kind);
+	const std::string article = (entry != nullptr ? entry->article : "a name");
+	if (plainName.empty() || plainName == "{" || plainName == "}" || startsWith(plainName, "\\")) {
+		return genErrorAt(plainName, "the name of " + article + " is written without its backslash when it is made, not " + plainName);
+	}
+	if (entry != nullptr && entry->pythonName) {
+		// the rules of names of Python (letters of other languages are left out, as LiveLily's names are written in ASCII)
+		static const std::vector<std::string> keywords = {"False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
+			"def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not",
+			"or", "pass", "raise", "return", "try", "while", "with", "yield"};
+		bool identifier = (!std::isdigit((unsigned char)plainName[0]) &&
+				std::all_of(plainName.begin(), plainName.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '_'; }));
+		if (!identifier) {
+			return genErrorAt(plainName, plainName + " can't be the name of " + article + ", which is letters, digits, and _, starting with a letter or _, "
+					"as it is the name of a Python object too");
+		}
+		if (std::find(keywords.begin(), keywords.end(), plainName) != keywords.end()) {
+			return genErrorAt(plainName, plainName + " can't be the name of " + article + ", it is a word of Python, and the name of a Python object too");
+		}
+	}
+	else if (isNumber(plainName) || isFloat(plainName) || isQuoted(plainName) || plainName.find('.') != std::string::npos) {
+		return genErrorAt(plainName, plainName + " can't be the name of " + article + ", which is not a number, nor in double quotes, and has no dot");
+	}
+	std::string name = "\\" + plainName;
+	if (isReservedName(name)) {
+		return genErrorAt(plainName, plainName + " can't be the name of " + article + ", " + name + " is a command");
+	}
+	std::string taken = nameTakenError(name, kind);
+	if (!taken.empty()) return genError(taken);
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::checkArgsShape(CmdInput& cmdInput, ArgsShape shape)
+{
+	// the arguments of a list are all in one pair of curly brackets, or none of them is, after the name, for nameThenList
+	std::vector<std::string>& v = cmdInput.inputVec;
+	const std::string& command = v[0];
+	size_t first = 1;
+	if (shape == ArgsShape::nameThenList) {
+		if (v.size() > 1 && (v[1] == "{" || v[1] == "}")) {
+			return genErrorAt(v[1], command + " takes a name first, outside the curly brackets, and then its arguments");
+		}
+		first = 2;
+	}
+	if (first >= v.size()) return CmdOutput();
+	const std::string after = (shape == ArgsShape::nameThenList ? " after the name" : "");
+	bool bracketed = (v[first] == "{");
+	if (bracketed && v.back() != "}") {
+		return genErrorAt(v[first], command + ": unbalanced curly brackets, the arguments" + after + " go together in curly brackets, or are all written without them");
+	}
+	size_t end = (bracketed ? v.size() - 1 : v.size());
+	for (size_t i = first + (bracketed ? 1 : 0); i < end; i++) {
+		if (v[i] == "{" || v[i] == "}") {
+			return genErrorAt(v[i], command + ": the arguments" + after + " go together in curly brackets, or are all written without them");
+		}
+	}
+	if (bracketed) {
+		v.erase(v.end() - 1);
+		v.erase(v.begin() + first);
+	}
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+void Session::forgetName(const std::string& name)
+{
+	auto keywordIt = std::find(keywords.begin(), keywords.end(), name);
+	if (keywordIt != keywords.end()) keywords.erase(keywordIt);
+	if (name.size() > 1) commandsMap[livelily][name[1]].erase(name);
 }
 
 //--------------------------------------------------------------
@@ -1713,13 +1904,8 @@ std::string Session::nameTakenError(const std::string& name, NameKind kind)
 	// redefining a name as its own kind is left to the command that defines it (e.g. a function gets a new body)
 	NameKind existing = nameKind(name);
 	if (existing == NameKind::none || existing == kind) return "";
-	static const std::map<NameKind, std::string> kindNames = {
-		{NameKind::variable, "a variable"}, {NameKind::instrument, "an instrument"}, {NameKind::loop, "a bar or loop"},
-		{NameKind::function, "a function"}, {NameKind::list, "a list"}, {NameKind::oscClient, "an OSC client"},
-		{NameKind::oscServer, "an OSC server"}, {NameKind::group, "a group"}, {NameKind::ugen, "a ugen"}, {NameKind::envelope, "an envelope"}, {NameKind::table, "a table"}
-	};
 	if (errorCause.empty()) errorCause = name.substr(1);
-	return name.substr(1) + " can't be the name of " + kindNames.at(kind) + ", " + name + " is " + kindNames.at(existing);
+	return name.substr(1) + " can't be the name of " + nameKindEntry(kind)->article + ", " + name + " is " + nameKindEntry(existing)->article;
 }
 
 //--------------------------------------------------------------
@@ -1754,9 +1940,10 @@ Session::CommandSpec Session::commandSpec(const std::string& token)
 	}
 	NameKind kind = nameKind(name);
 	if (kind == NameKind::none) return CommandSpec();
+	const std::map<std::string, CommandSpec>& specs = nameKindEntry(kind)->specs;
 	// a function called without a method takes as many arguments as its body uses, which can be none
 	if (kind == NameKind::function && method.empty() && !functionTakesArgs(name)) {
-		CommandSpec spec = methodSpecs.at(std::make_pair(NameKind::function, std::string("*")));
+		CommandSpec spec = specs.at("*");
 		spec.takesNothing = true;
 		return spec;
 	}
@@ -1770,10 +1957,10 @@ Session::CommandSpec Session::commandSpec(const std::string& token)
 			return spec;
 		}
 	}
-	auto methodIt = methodSpecs.find(std::make_pair(kind, method));
-	if (methodIt != methodSpecs.end()) return methodIt->second;
-	methodIt = methodSpecs.find(std::make_pair(kind, std::string("*")));
-	if (methodIt != methodSpecs.end()) return methodIt->second;
+	auto methodIt = specs.find(method);
+	if (methodIt != specs.end()) return methodIt->second;
+	methodIt = specs.find("*");
+	if (methodIt != specs.end()) return methodIt->second;
 	return CommandSpec();
 }
 
@@ -1817,7 +2004,7 @@ CmdOutput Session::prepareArgs(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	ArgsMode argsMode = commandSpec(cmdInput.inputVec[0]).args;
 	if (argsMode == ArgsMode::raw) return CmdOutput();
-	// with values, all the arguments are evaluated (a name that has no value of its own stands for itself, see methodSpecs)
+	// with values, all the arguments are evaluated (a name that has no value of its own stands for itself, see nameKinds())
 	std::vector<std::string> args = {cmdInput.inputVec.begin()+1, cmdInput.inputVec.end()};
 	CmdOutput evaluated = evalArgs(args, lineNum, numLines);
 	if (evaluated.errorCode == 3) return evaluated;
@@ -1833,6 +2020,12 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 	// the arguments arrive prepared for the mode of the command (see CommandSpec), and the handlers of the commands follow
 	CmdOutput prepared = prepareArgs(cmdInput, lineNum, numLines);
 	if (prepared.errorCode == 3) return prepared;
+	// the shape of the arguments, of the commands and methods that declare one (see ArgsShape)
+	ArgsShape shape = commandSpec(cmdInput.inputVec[0]).shape;
+	if (shape != ArgsShape::any) {
+		CmdOutput shaped = checkArgsShape(cmdInput, shape);
+		if (shaped.errorCode == 3) return shaped;
+	}
 
 	// the handler of the command (see commandHandler()), then a variable definition (e.g. x = 5)
 	// and then the names defined in a session (instruments, bars and loops, functions, etc.)
@@ -1850,29 +2043,13 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 	// a name defined in a session goes to the dispatcher of its kind (see nameKind()), which returns a pair of whether it handled it and its output
 	std::string name = cmdInput.inputVec[0].substr(0, cmdInput.inputVec[0].find('.'));
 	// a name that has no value of its own (an instrument, a group, an OSC client or server), inside a line, without a method
-	// and with nothing after it, stands for itself, as a variable stands for its value (see methodSpecs)
-	if (!cmdInput.isMainCmd && cmdInput.inputVec.size() == 1 && cmdInput.inputVec[0].find('.') == std::string::npos) {
-		NameKind kind = nameKind(name);
-		if (kind == NameKind::instrument || kind == NameKind::group || kind == NameKind::oscClient || kind == NameKind::oscServer ||
-				kind == NameKind::ugen || kind == NameKind::envelope || kind == NameKind::table) {
-			return genOutput(cmdInput.inputVec[0]);
-		}
+	// and with nothing after it, stands for itself, as a variable stands for its value (see nameKinds())
+	const NameKindEntry* entry = nameKindEntry(nameKind(name));
+	if (!cmdInput.isMainCmd && cmdInput.inputVec.size() == 1 && cmdInput.inputVec[0].find('.') == std::string::npos && entry != nullptr && entry->standsForItself) {
+		return genOutput(cmdInput.inputVec[0]);
 	}
 	std::pair<bool, CmdOutput> p = std::make_pair(false, CmdOutput());
-	switch (nameKind(name)) {
-		case NameKind::variable: p = isVariable(cmdInput.inputVec, cmdInput.isMainCmd, lineNum, numLines); break;
-		case NameKind::instrument: p = isInstrument(cmdInput.inputVec, lineNum, numLines); break;
-		case NameKind::loop: p = isBarLoop(cmdInput.inputVec, cmdInput.isMainCmd, lineNum, numLines); break;
-		case NameKind::function: p = isFunction(cmdInput.inputVec, lineNum, numLines); break;
-		case NameKind::list: p = isList(cmdInput.inputVec, lineNum, numLines); break;
-		case NameKind::oscClient: p = isOscClient(cmdInput.inputVec, lineNum, numLines); break;
-		case NameKind::oscServer: p = isOscServer(cmdInput.inputVec, lineNum, numLines); break;
-		case NameKind::group: p = isGroup(cmdInput.inputVec, lineNum, numLines); break;
-		case NameKind::ugen: p = isUgen(cmdInput.inputVec, cmdInput.isMainCmd, lineNum, numLines); break;
-		case NameKind::envelope: p = isEnvelope(cmdInput.inputVec); break;
-		case NameKind::table: p = isTable(cmdInput.inputVec); break;
-		case NameKind::none: break;
-	}
+	if (entry != nullptr) p = entry->dispatch(*this, cmdInput, lineNum, numLines);
 	if (p.first) {
 		// an error of a name (e.g. of a method of a bar or of a variable) is of the name with its method, as an error of a command is
 		if (p.second.errorCode == 3 && errorHint.empty()) errorHint = cmdInput.inputVec[0];
@@ -1940,6 +2117,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\mtol", {&Session::cmdMtol, {ArgsMode::values}}},
 		{"\\ltom", {&Session::cmdLtom, {ArgsMode::values}}},
 		{"\\round", {&Session::cmdRound, {ArgsMode::values}}},
+		{"\\map", {&Session::cmdMap, {ArgsMode::values, false, false, false, ArgsShape::nameThenList}}},
 		{"\\rand", {&Session::cmdRandom, {ArgsMode::values}}},
 		{"\\random", {&Session::cmdRandom, {ArgsMode::values}}},
 		{"\\barnum", {&Session::cmdBarnum, {ArgsMode::values, true}}},
@@ -1978,9 +2156,10 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\osc", {&Session::cmdOsc, {ArgsMode::values}}},
 		{"\\oscclient", {&Session::cmdOsc, {ArgsMode::values}}},
 		{"\\oscserver", {&Session::cmdOscserver, {ArgsMode::values}}},
-		{"\\ugen", {&Session::cmdUgen, {ArgsMode::values}}},
-		{"\\env", {&Session::cmdEnv, {ArgsMode::values}}},
-		{"\\table", {&Session::cmdTable, {ArgsMode::values}}},
+		// a name, and then the rest as a list (see ArgsShape)
+		{"\\ugen", {&Session::cmdUgen, {ArgsMode::values, false, false, false, ArgsShape::nameThenList}}},
+		{"\\env", {&Session::cmdEnv, {ArgsMode::values, false, false, false, ArgsShape::nameThenList}}},
+		{"\\table", {&Session::cmdTable, {ArgsMode::values, false, false, false, ArgsShape::nameThenList}}},
 		{"\\fromosc", {&Session::cmdFromosc, {ArgsMode::values}}},
 		{"\\sendkeys", {&Session::cmdSendkeys, {ArgsMode::values}}},
 		{"\\sendlines", {&Session::cmdSendlines, {ArgsMode::values}}},
@@ -3359,21 +3538,12 @@ CmdOutput Session::cmdUgen(CmdInput& cmdInput, int lineNum, int numLines)
 	if (cmdInput.inputVec.size() < 2) {
 		return genError("\\ugen takes a name and the classes of Pyo of its stack, " + example);
 	}
+	// its name is the name of a Python object too (see _LiveLilyUgen), and its classes arrive without their curly brackets (see ArgsShape)
 	const std::string& plainName = cmdInput.inputVec[1];
-	// its name is the name of a Python object too (see _LiveLilyUgen)
-	bool identifier = (!plainName.empty() && !std::isdigit((unsigned char)plainName[0]) &&
-			std::all_of(plainName.begin(), plainName.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '_'; }));
-	if (!identifier) {
-		return genErrorAt(plainName, plainName + " can't be the name of a ugen, which is letters, digits, and _, starting with a letter or _");
-	}
+	CmdOutput named = checkNewName(plainName, NameKind::ugen);
+	if (named.errorCode == 3) return named;
 	std::string ugenName = "\\" + plainName;
-	if (isReservedName(ugenName)) {
-		return genErrorAt(plainName, plainName + " can't be the name of a ugen, " + ugenName + " is a command");
-	}
-	std::string taken = nameTakenError(ugenName, NameKind::ugen);
-	if (!taken.empty()) return genError(taken);
 	std::vector<std::string> classes = {cmdInput.inputVec.begin() + 2, cmdInput.inputVec.end()};
-	if (classes.size() >= 2 && classes.front() == "{" && classes.back() == "}") classes = {classes.begin() + 1, classes.end() - 1};
 	if (classes.empty()) {
 		return genError("\\ugen takes the classes of Pyo of its stack after its name, " + example);
 	}
@@ -3442,23 +3612,12 @@ CmdOutput Session::cmdEnv(CmdInput& cmdInput, int lineNum, int numLines)
 	if (cmdInput.inputVec.size() < 3) {
 		return genError("\\env takes a name, the kind of the envelope, and its breakpoints (or the default ones of its kind), " + example);
 	}
+	// its name is the name of a Python object too, and the rest arrives without its curly brackets (see ArgsShape)
 	const std::string& plainName = cmdInput.inputVec[1];
-	// its name is the name of a Python object too
-	bool identifier = (!plainName.empty() && !std::isdigit((unsigned char)plainName[0]) &&
-			std::all_of(plainName.begin(), plainName.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '_'; }));
-	if (!identifier) {
-		return genErrorAt(plainName, plainName + " can't be the name of an envelope, which is letters, digits, and _, starting with a letter or _");
-	}
+	CmdOutput named = checkNewName(plainName, NameKind::envelope);
+	if (named.errorCode == 3) return named;
 	std::string envName = "\\" + plainName;
-	if (isReservedName(envName)) {
-		return genErrorAt(plainName, plainName + " can't be the name of an envelope, " + envName + " is a command");
-	}
-	std::string taken = nameTakenError(envName, NameKind::envelope);
-	if (!taken.empty()) return genError(taken);
-	// the kind and the breakpoints, all in curly brackets or none of them
-	std::vector<std::string> args;
-	CmdOutput written = envelopeArgs(cmdInput.inputVec, 2, example, args);
-	if (written.errorCode == 3) return written;
+	std::vector<std::string> args = {cmdInput.inputVec.begin() + 2, cmdInput.inputVec.end()};
 	if (args.empty()) return genError("\\env takes the kind of the envelope after its name, " + example);
 	Envelope envelope;
 	envelope.kind = args[0];
@@ -3499,22 +3658,12 @@ CmdOutput Session::cmdTable(CmdInput& cmdInput, int lineNum, int numLines)
 	if (cmdInput.inputVec.size() < 3) {
 		return genError("\\table takes a name, the kind of the table, and what it is made of, " + example);
 	}
+	// its name is the name of a Python object too, and the rest arrives without its curly brackets (see ArgsShape)
 	const std::string& plainName = cmdInput.inputVec[1];
-	// its name is the name of a Python object too
-	bool identifier = (!plainName.empty() && !std::isdigit((unsigned char)plainName[0]) &&
-			std::all_of(plainName.begin(), plainName.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '_'; }));
-	if (!identifier) {
-		return genErrorAt(plainName, plainName + " can't be the name of a table, which is letters, digits, and _, starting with a letter or _");
-	}
+	CmdOutput named = checkNewName(plainName, NameKind::table);
+	if (named.errorCode == 3) return named;
 	std::string tableName = "\\" + plainName;
-	if (isReservedName(tableName)) {
-		return genErrorAt(plainName, plainName + " can't be the name of a table, " + tableName + " is a command");
-	}
-	std::string taken = nameTakenError(tableName, NameKind::table);
-	if (!taken.empty()) return genError(taken);
-	std::vector<std::string> args;
-	CmdOutput written = envelopeArgs(cmdInput.inputVec, 2, example, args);
-	if (written.errorCode == 3) return written;
+	std::vector<std::string> args = {cmdInput.inputVec.begin() + 2, cmdInput.inputVec.end()};
 	if (args.empty()) return genError("\\table takes the kind of the table after its name, " + example);
 	Table table;
 	table.kind = args[0];
@@ -3563,17 +3712,21 @@ std::pair<bool, CmdOutput> Session::isTable(std::vector<std::string>& commands)
 	Table& table = it->second;
 	std::string plainName = tableName.substr(1);
 	// the methods of its kind
-	std::string methods = "get";
-	if (table.kind == "cos") methods += ", shape";
-	else if (table.kind == "curve") methods += ", bias, shape, tension";
-	else if (table.kind == "new") methods += ", bars, cycles, dur, rec";
+	// the methods of its kind, of the methods of tables (see nameKinds())
+	static const std::map<std::string, std::set<std::string>> kindMethods = {
+		{"cos", {"get", "shape"}}, {"curve", {"bias", "get", "shape", "tension"}}, {"hann", {"get"}}, {"new", {"bars", "cycles", "dur", "get", "rec"}}
+	};
+	std::string methods;
+	for (const std::string& m : nameKindEntry(NameKind::table)->methods) {
+		if (kindMethods.at(table.kind).count(m)) methods += (methods.empty() ? "" : ", ") + m;
+	}
 	if (dot == std::string::npos) {
 		return std::make_pair(true, genError(tableName + " takes a method, " + methods + ", e.g. " + tableName + ".get 50"));
 	}
 	std::string method = commands[0].substr(dot + 1);
-	std::vector<std::string> args;
-	CmdOutput written = envelopeArgs(commands, 1, "e.g. " + tableName + ".shape {0 0 50 1 100 0}", args);
-	if (written.errorCode == 3) return std::make_pair(true, written);
+	// the arguments of shape and bars arrive without their curly brackets (see ArgsShape), and one value can be in curly brackets
+	std::vector<std::string> args = {commands.begin() + 1, commands.end()};
+	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
 	auto has = [&](const std::string& m) { return (", " + methods + ",").find(", " + m + ",") != std::string::npos; };
 	if (!has(method)) {
 		return std::make_pair(true, genErrorAt(method, method + ": unknown method of " + tableName + ", a table of kind " + table.kind + ", its methods are " + methods));
@@ -3707,14 +3860,14 @@ std::pair<bool, CmdOutput> Session::isEnvelope(std::vector<std::string>& command
 	if (it == envelopes.end()) return std::make_pair(false, CmdOutput());
 	Envelope& envelope = it->second;
 	std::string plainName = envName.substr(1);
-	const std::string methods = "dur, play, range, shape, stop";
+	const std::string methods = methodsOf(NameKind::envelope);
 	if (dot == std::string::npos) {
 		return std::make_pair(true, genError(envName + " takes a method, " + methods + ", e.g. " + envName + ".play"));
 	}
 	std::string method = commands[0].substr(dot + 1);
-	std::vector<std::string> args;
-	CmdOutput written = envelopeArgs(commands, 1, "e.g. " + envName + ".shape {15 30 65 90}", args);
-	if (written.errorCode == 3) return std::make_pair(true, written);
+	// the arguments of shape arrive without their curly brackets (see ArgsShape), and one value can be in curly brackets
+	std::vector<std::string> args = {commands.begin() + 1, commands.end()};
+	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
 	std::string call;
 	if (method == "play" || method == "stop") {
 		if (!args.empty()) return std::make_pair(true, genErrorAt(args[0], method + " takes no arguments"));
@@ -3767,23 +3920,21 @@ std::pair<bool, CmdOutput> Session::isEnvelope(std::vector<std::string>& command
 }
 
 //--------------------------------------------------------------
-std::pair<bool, CmdOutput> Session::isUgen(std::vector<std::string>& commands, bool isMainCmd, int lineNum, int numLines)
+std::pair<bool, CmdOutput> Session::isUgen(std::vector<std::string>& commands)
 {
-	// \foo.play, \foo.stop, \foo.amp, \foo.pan, \foo.stack, and \foo.stagename attribute value, of a ugen (see cmdUgen())
-	(void)lineNum;
-	(void)numLines;
+	// \foo.play, \foo.stop, \foo.amp, \foo.pan, \foo.stack, \foo.rec, and \foo.stagename attribute value, of a ugen (see cmdUgen())
 	size_t dot = commands[0].find('.');
 	std::string ugenName = commands[0].substr(0, dot);
 	auto it = ugens.find(ugenName);
 	if (it == ugens.end()) return std::make_pair(false, CmdOutput());
 	Ugen& ugen = it->second;
 	std::string plainName = ugenName.substr(1);
-	std::string stageNames;
-	for (const Instrument::PyoStage& stage : ugen.stages) stageNames += ", " + stage.name;
-	const std::string ugenMethods = "amp, pan, play, rec, stack, stop";
+	// its methods, and the stages of its stack
+	std::vector<std::string> stageNames;
+	for (const Instrument::PyoStage& stage : ugen.stages) stageNames.push_back(stage.name);
+	const std::string ugenMethods = methodsOf(NameKind::ugen, stageNames);
 	if (dot == std::string::npos) {
-		(void)isMainCmd;
-		return std::make_pair(true, genError(ugenName + " takes a method, " + ugenMethods + stageNames + ", e.g. " + ugenName + ".play"));
+		return std::make_pair(true, genError(ugenName + " takes a method, " + ugenMethods + ", e.g. " + ugenName + ".play"));
 	}
 	std::string method = commands[0].substr(dot + 1);
 	std::vector<std::string> args = {commands.begin() + 1, commands.end()};
@@ -3858,7 +4009,7 @@ std::pair<bool, CmdOutput> Session::isUgen(std::vector<std::string>& commands, b
 	for (const Instrument::PyoStage& stage : ugen.stages) {
 		if (stage.name == method) return std::make_pair(true, setStackStage(plainName, ugen.stages, method, args, false));
 	}
-	return std::make_pair(true, genErrorAt(method, method + ": unknown method of " + ugenName + ", its methods are " + ugenMethods + stageNames));
+	return std::make_pair(true, genErrorAt(method, method + ": unknown method of " + ugenName + ", its methods are " + ugenMethods));
 }
 
 //--------------------------------------------------------------
@@ -4737,6 +4888,63 @@ CmdOutput Session::cmdRound(CmdInput& cmdInput, int lineNum, int numLines)
 }
 
 //--------------------------------------------------------------
+CmdOutput Session::cmdMap(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \map x {-1 1 0 200} makes \x, which maps a value from the first range to the second, linearly, as a function does with its argument
+	// ((value - from low) * (to high - to low) / (from high - from low)) + to low, e.g. \x -1 gives 0, \x 0 gives 100, and \x 1 gives 200
+	// made again with the same name, a map is replaced
+	const std::string example = "e.g. \\map x {-1 1 0 200}";
+	if (cmdInput.inputVec.size() < 3) {
+		return genError(cmdInput.inputVec[0] + " takes a name, and the low and high ends of the range a value is in and of the range it goes to, " + example);
+	}
+	// the ends of the ranges arrive without their curly brackets (see ArgsShape)
+	const std::string& plainName = cmdInput.inputVec[1];
+	CmdOutput named = checkNewName(plainName, NameKind::mapping);
+	if (named.errorCode == 3) return named;
+	std::string mapName = "\\" + plainName;
+	std::vector<std::string> args = {cmdInput.inputVec.begin() + 2, cmdInput.inputVec.end()};
+	if (args.size() != 4) {
+		return genError(cmdInput.inputVec[0] + " takes the low and high ends of the range a value is in and of the range it goes to, " + example);
+	}
+	for (const std::string& arg : args) {
+		if (!isNumber(arg) && !isFloat(arg)) return genErrorAt(arg, "the ends of the ranges of a map are numbers, not " + arg + ", " + example);
+	}
+	Mapping mapping{std::stod(args[0]), std::stod(args[1]), std::stod(args[2]), std::stod(args[3])};
+	if (mapping.fromHigh == mapping.fromLow) {
+		return genErrorAt(args[1], "the ends of the range a value is in must differ, not " + args[0] + " and " + args[1]);
+	}
+	mappings[mapName] = mapping;
+	commandsMap[livelily][plainName[0]][mapName] = Colors::lightSeaGreen;
+	if (std::find(keywords.begin(), keywords.end(), mapName) == keywords.end()) keywords.push_back(mapName);
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+std::pair<bool, CmdOutput> Session::isMapping(std::vector<std::string>& commands)
+{
+	// \x 0.5 maps 0.5 with the map \x (see cmdMap()), and gives the value
+	auto it = mappings.find(commands[0].substr(0, commands[0].find('.')));
+	if (it == mappings.end()) return std::make_pair(false, CmdOutput());
+	const std::string& mapName = it->first;
+	if (commands[0].find('.') != std::string::npos) {
+		std::string method = commands[0].substr(commands[0].find('.') + 1);
+		return std::make_pair(true, genErrorAt(method, method + ": a map has no methods, it takes the value it maps, e.g. " + mapName + " 0.5"));
+	}
+	std::vector<std::string> args;
+	for (size_t i = 1; i < commands.size(); i++) {
+		if (commands[i] != "{" && commands[i] != "}") args.push_back(commands[i]);
+	}
+	if (args.size() != 1) return std::make_pair(true, genError(mapName + " takes one value, which it maps, e.g. " + mapName + " 0.5"));
+	if (!isNumber(args[0]) && !isFloat(args[0])) {
+		return std::make_pair(true, genErrorAt(args[0], mapName + " maps a number, not " + args[0]));
+	}
+	const Mapping& m = it->second;
+	double mapped = ((std::stod(args[0]) - m.fromLow) * ((m.toHigh - m.toLow) / (m.fromHigh - m.fromLow))) + m.toLow;
+	// a whole number is written without a decimal point (e.g. 60, not 60.0)
+	return std::make_pair(true, genOutput(formatNumber(mapped, mapped != std::floor(mapped))));
+}
+
+//--------------------------------------------------------------
 CmdOutput Session::cmdRandom(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	int start = 0, end = 0, diff = 0, randVal;
@@ -5170,7 +5378,7 @@ CmdOutput Session::cmdFunction(CmdInput& cmdInput, int lineNum, int numLines)
 			}
 			commandsMap[livelily][functionName.substr(1)[0]][functionName] = Colors::turquoise;
 			// the lines of a function name are not expanded, as they store their data (e.g. \funcname.bind, \funcname.onrelease etc.)
-			// see methodSpecs
+			// see nameKinds()
 			storingFunction = true;
 			storingFunctionIndex = functionNdx;
 			keywords.push_back(functionName);
@@ -6128,6 +6336,27 @@ CmdOutput Session::cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines)
 	size_t numValues = cmdInput.inputVec.size() - 1;
 	if (numValues < 2 || (operation == 4 && numValues != 2)) {
 		return genError(command + (operation == 4 ? " takes two values, e.g. " + command + " 7 3" : " takes two or more values, e.g. " + command + " 2 3"));
+	}
+	// arithmetic of envelopes (see \env) gives an expression, e.g. \mult \myenv 8 gives (\myenv*8), which an attribute of a stage of a
+	// stack can follow (see setStackStage()), as the envelopes are Pyo objects, not numbers; its values are envelopes, such expressions,
+	// and numbers, in brackets, so that \add 200 {\mult \myenv 1800} gives (200+(\myenv*1800))
+	bool envelopeArithmetic = false;
+	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) {
+		if (isEnvelopeExpression(cmdInput.inputVec[i])) envelopeArithmetic = true;
+	}
+	if (envelopeArithmetic) {
+		if (operation == 4) return genError(command + " takes numbers, and arithmetic of envelopes is \\mult, \\div, \\add, and \\sub");
+		static const char symbols[] = {'*', '/', '+', '-'};
+		std::string expression = "(";
+		for (size_t i = 1; i < cmdInput.inputVec.size(); i++) {
+			const std::string& value = cmdInput.inputVec[i];
+			if (!isEnvelopeExpression(value) && !isNumber(value) && !isFloat(value)) {
+				return genErrorAt(value, command + ": " + value + " is not a number, nor an envelope, in arithmetic of envelopes");
+			}
+			if (i > 1) expression += symbols[operation];
+			expression += value;
+		}
+		return genOutput(expression + ")");
 	}
 	std::string result;
 	bool resultIsString = false;

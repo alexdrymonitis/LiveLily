@@ -115,7 +115,7 @@ class Session
 		   a command gets its arguments as they are written, and they are evaluated when it runs:
 		   - with values, all of them are evaluated before its code runs (see parseCommand()), which is what most commands need
 		     a name that has no value of its own (an instrument, a group, an OSC client or server, and \all) stands for itself
-		     inside a line (see methodSpecs), so e.g. \mute \one \two gets the two names, and \mute \random {\one \two} one of them
+		     inside a line (see nameKinds()), so e.g. \mute \one \two gets the two names, and \mute \random {\one \two} one of them
 		   - with raw, its code evaluates the ones it needs itself, with evalArgs()
 		     e.g. definitions store their lines as they are written (\bar, \loop, \function), \list.traverse runs its lines later
 		     and \apply reads the name of its bar and evaluates its notes
@@ -123,6 +123,11 @@ class Session
 		   gets its arguments as they are written, and they are evaluated where they are, before it runs (see evaluateTokens())
 		   values is the mode of any command that is not in the tables below (e.g. the name of a variable in its definition, x = 5) */
 		enum class ArgsMode { values, raw };
+		// the shape of the arguments, which parseCommand() checks for the commands and methods that declare one, with one wording for all
+		// (see checkArgsShape()), and passes on without their curly brackets:
+		// - list: all the arguments in curly brackets, or all of them without (e.g. \violin.ugen {sineloop lowpass} or sineloop lowpass)
+		// - nameThenList: a name first, outside the curly brackets, and then the rest as a list (e.g. \env foo {adsr 15 30 65 90})
+		enum class ArgsShape { any, list, nameThenList };
 		struct CommandSpec {
 			ArgsMode args = ArgsMode::values;
 			// the command takes no arguments, so inside a line, a command written after it is not its argument (e.g. \print \mousex \mousey)
@@ -134,7 +139,10 @@ class Session
 			// the command takes everything written after it, inside a line, up to the end of the line or of the curly brackets
 			// it is in, or the items in the curly brackets after it (e.g. \add 1 2 3, or \var x \add \x 1, or \add {1 2})
 			bool takesRest = false;
+			ArgsShape shape = ArgsShape::any;
 		};
+		// the arguments of a command or a method that declares a shape checked, and without the curly brackets around them, or an error
+		CmdOutput checkArgsShape(CmdInput& cmdInput, ArgsShape shape);
 		// a command of LiveLily: its handler (see the cmd...() functions), its signature, and whether it also takes methods (e.g. \insts.init)
 		// all the commands are in commandTable() in parser.cpp, which is the only place a command is registered
 		struct CommandEntry {
@@ -144,47 +152,37 @@ class Session
 		};
 		static const std::map<std::string, CommandEntry>& commandTable();
 		// the names defined in a session, whose methods have signatures of their own
-		enum class NameKind { none, loop, list, function, variable, instrument, oscClient, oscServer, group, ugen, envelope, table };
-		// the methods of names defined in a session, by the kind of the name and the method, "" for no method, and "*" for any other method
-		// e.g. \myloop.goto \1, \mylist.traverse { \print $ }, and \myfunc.bind 2, whose lines a function stores
-		const std::map<std::pair<NameKind, std::string>, CommandSpec> methodSpecs = {
-			// a bar or loop name gives its bars, and with an instrument after a dot, the line of that instrument, and it takes no arguments
-			// goto and locate take a bar or loop name, and check takes a number
-			{{NameKind::loop, ""}, {ArgsMode::values, true}}, {{NameKind::loop, "*"}, {ArgsMode::values, true}},
-			{{NameKind::loop, "goto"}, {ArgsMode::raw}}, {{NameKind::loop, "locate"}, {ArgsMode::raw}}, {{NameKind::loop, "check"}, {ArgsMode::values}},
-			// insert takes a melodic line as it is written (see addLineToBar())
-			{{NameKind::loop, "insert"}, {ArgsMode::raw}},
-			// the set method of a variable takes its value as it is written, as \var does (see Session::variableValue())
-			{{NameKind::variable, "set"}, {ArgsMode::raw}},
-			// an item of a list takes no arguments, and traverse runs its lines later
-			{{NameKind::list, ""}, {ArgsMode::values, true}}, {{NameKind::list, "*"}, {ArgsMode::values, true}},
-			{{NameKind::list, "traverse"}, {ArgsMode::raw}},
-			// a function called takes its arguments evaluated, as any command (e.g. \myfunc \random {1 4} gets a number, \myfunc \x the value of
-			// the variable x, and \myfunc \1 the bar, while an instrument stands for itself), and its methods store their data (e.g.
-			// \myfunc.setargs 2), but bind, which takes its arguments evaluated (e.g. \myfunc.bind \random {\kick beat})
-			{{NameKind::function, ""}, {ArgsMode::values}},
-			{{NameKind::function, "*"}, {ArgsMode::raw}}, {{NameKind::function, "bind"}, {ArgsMode::values}},
-			// a variable gives its value, and takes no arguments, other than an assignment or an operation (e.g. \x = 5, or \x += 2)
-			{{NameKind::variable, ""}, {ArgsMode::values, true}}, {{NameKind::variable, "*"}, {ArgsMode::values}},
-			// instruments and groups take melodic lines (inside bars, which are not evaluated, see parseCommand()) and methods with values
-			{{NameKind::instrument, "*"}, {ArgsMode::values}}, {{NameKind::group, "*"}, {ArgsMode::values}},
-			{{NameKind::oscClient, "*"}, {ArgsMode::values}}, {{NameKind::oscServer, "*"}, {ArgsMode::values}},
-			// a ugen's methods take numbers (e.g. \foo.sineloop freq 220), and play and stop take nothing
-			{{NameKind::ugen, "*"}, {ArgsMode::values}}, {{NameKind::ugen, "play"}, {ArgsMode::values, true}}, {{NameKind::ugen, "stop"}, {ArgsMode::values, true}},
-			// the names that have no value of their own, inside a line and without a method, take nothing and stand for themselves
-			// (e.g. \random {\kick \snare} gives \kick or \snare), as a variable stands for its value (see parseCommand())
-			// at the start of a line, an instrument still takes its melodic line, and with a method, the arguments of the method
-			{{NameKind::instrument, ""}, {ArgsMode::values, false, true}}, {{NameKind::group, ""}, {ArgsMode::values, false, true}},
-			{{NameKind::oscClient, ""}, {ArgsMode::values, false, true}}, {{NameKind::oscServer, ""}, {ArgsMode::values, false, true}},
-			{{NameKind::ugen, ""}, {ArgsMode::values, false, true}},
-			// an envelope's shape and dur take numbers, and play and stop take nothing
-			{{NameKind::envelope, "*"}, {ArgsMode::values}}, {{NameKind::envelope, "play"}, {ArgsMode::values, true}},
-			{{NameKind::envelope, "stop"}, {ArgsMode::values, true}}, {{NameKind::envelope, ""}, {ArgsMode::values, false, true}},
-			// a table's methods take values, and get gives one (e.g. \print \mytable.get 50)
-			{{NameKind::table, "*"}, {ArgsMode::values}}, {{NameKind::table, ""}, {ArgsMode::values, false, true}},
-			// bars takes the names of bars and loops as they are written, as goto does, which would otherwise give their notes
-			{{NameKind::table, "bars"}, {ArgsMode::raw}}
+		enum class NameKind { none, loop, list, function, variable, instrument, oscClient, oscServer, group, ugen, envelope, table, mapping };
+		// a kind of name defined in a session, in one place (see nameKinds() in parser.cpp), which a new kind is added to:
+		// - article: the kind in messages (e.g. "a ugen", in "foo can't be the name of a list, \foo is a ugen")
+		// - standsForItself: a name that has no value of its own, inside a line, without a method and with nothing after it, stands for
+		//   itself (e.g. \random {\kick \snare} gives \kick or \snare), as a variable stands for its value (see parseCommand())
+		// - methods: its methods, for autocompletion, their colors, and the methods named by its errors
+		// - specs: the signatures of its methods, "" for no method, and "*" for any other method (see commandSpec())
+		// - pythonName: its names are names of Python objects too, so they follow the rules of names of Python (see checkNewName())
+		// - has: whether a name is of the kind, in the order of nameKinds(), so that a name defined as more than one kind is the first one
+		// - dispatch: its handler, which returns whether it handled the name, and its output
+		// - clear: removes all the names of the kind when the session is cleared, if they aren't removed elsewhere (see clearNamedObjects())
+		struct NameKindEntry {
+			NameKind kind;
+			std::string article;
+			bool standsForItself;
+			std::vector<std::string> methods;
+			std::map<std::string, CommandSpec> specs;
+			bool pythonName;
+			bool (*has)(Session& session, const std::string& name);
+			std::pair<bool, CmdOutput> (*dispatch)(Session& session, CmdInput& cmdInput, int lineNum, int numLines);
+			void (*clear)(Session& session);
 		};
+		static const std::vector<NameKindEntry>& nameKinds();
+		static const NameKindEntry* nameKindEntry(NameKind kind);
+		// the methods of a kind, written for an error (e.g. "amp, pan, play"), with more names after them (e.g. the stages of a ugen)
+		static std::string methodsOf(NameKind kind, const std::vector<std::string>& more = {});
+		// a new name of a kind, written without its backslash, checked: not a command, not a name of another kind, and for the kinds whose
+		// names are names of Python objects, letters, digits, and _, starting with a letter or _, and not a word of Python (e.g. for)
+		CmdOutput checkNewName(const std::string& plainName, NameKind kind);
+		// the name forgotten by the editor (its color and autocompletion)
+		void forgetName(const std::string& name);
 		// the methods of commands whose arguments differ from those of their command (see commandTable()), by the command with its method
 		// e.g. \score.seqstep takes no arguments, so inside a line a command after it is not its argument
 		const std::map<std::string, CommandSpec> commandMethodSpecs = {
@@ -281,8 +279,9 @@ class Session
 		// the classes of \ugen and \ugenname.stack checked, without a number of notes (see resolveStackClasses())
 		CmdOutput checkUgenClasses(const std::vector<std::string>& classes, ResolvedStages& resolved);
 		std::map<std::string, Ugen> ugens;
-		// silences and removes all the ugens and envelopes (e.g. when the session is cleared)
-		void clearUgens();
+		// removes all the names of the kinds that have their own clear (ugens, envelopes, tables, and maps, see NameKindEntry)
+		// when the session is cleared, silencing what plays
+		void clearNamedObjects();
 		// \env name {adsr 15 30 65 90}: an envelope, a Pyo object (see _LiveLilyEnv in pyo_classes.cpp) of a kind (adsr, ahdsr, hadsr,
 		// hahdsr, linenv, expenv) with its breakpoints in percentages of its duration (dur, in seconds), by its name with its backslash
 		struct Envelope {
@@ -293,10 +292,11 @@ class Session
 			// the values its shape goes between, from 0 to 1 (see \envname.range)
 			std::string low = "0", high = "1";
 		};
-		// the kind and the breakpoints of \env and of \envname.shape, all in curly brackets or none of them
-		// e.g. \env foo {adsr 15 30 65 90} or \env foo adsr 15 30 65 90, but not \env foo adsr {15 30 65 90}, or an error
-		CmdOutput envelopeArgs(const std::vector<std::string>& tokens, size_t first, const std::string& example, std::vector<std::string>& args);
 		std::map<std::string, Envelope> envelopes;
+		// the names of the envelopes, with their backslash, in an envelope or in arithmetic of envelopes (e.g. (\a*8), see cmdArithmetic())
+		std::vector<std::string> envelopesIn(const std::string& token);
+		// whether a token is an envelope, or arithmetic of envelopes and numbers only
+		bool isEnvelopeExpression(const std::string& token);
 		// the breakpoints of a kind of envelope checked, or its default ones if there are none, or an error
 		// and of the tables made of pairs (cos and curve, see \table), with table
 		CmdOutput checkEnvelopeShape(const std::string& kind, std::vector<std::string>& points, bool table = false);
@@ -491,6 +491,13 @@ class Session
 		CmdOutput cmdMtol(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdLtom(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdRound(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdMap(CmdInput& cmdInput, int lineNum, int numLines);
+		// \map x {-1 1 0 200}: a map of a value from one range to another, called by its name with the value (e.g. \x 0.5 gives 150)
+		struct Mapping {
+			double fromLow, fromHigh, toLow, toHigh;
+		};
+		std::map<std::string, Mapping> mappings;
+		std::pair<bool, CmdOutput> isMapping(std::vector<std::string>& commands);
 		// writes bars to a MusicXML or MIDI file (\barname.export, \loopname.export, and \score.export, see ScoreExporter)
 		// with the arguments of the method (the format and the path, if any), and the name of the file if there is no path
 		CmdOutput exportScore(const std::vector<ExportBar>& bars, const std::string& name, const std::vector<std::string>& args);
@@ -631,7 +638,7 @@ class Session
 		std::pair<bool, CmdOutput> isList(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<int, std::string> listItemExists(long listItemNdx, const std::string& listName);
 		std::pair<bool, CmdOutput> isOscClient(std::vector<std::string>& commands, int lineNum, int numLines);
-		std::pair<bool, CmdOutput> isUgen(std::vector<std::string>& commands, bool isMainCmd, int lineNum, int numLines);
+		std::pair<bool, CmdOutput> isUgen(std::vector<std::string>& commands);
 		std::pair<bool, CmdOutput> isEnvelope(std::vector<std::string>& commands);
 		std::pair<bool, CmdOutput> isTable(std::vector<std::string>& commands);
 		std::pair<bool, CmdOutput> isOscServer(std::vector<std::string>& commands, int lineNum, int numLines);

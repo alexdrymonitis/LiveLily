@@ -28,6 +28,11 @@ quotes, which \add joins with what is added to it, so
 multiplied, or divided, and a division (or \modulo) by zero
 is an error.
 
+With an envelope among its values (see \help \env), \add,
+\sub, \mult, and \div give the arithmetic of the envelope,
+e.g. \mult \foo 8 gives (\foo*8), which an attribute of a
+ugen or of the stack of an instrument can follow.
+
 A variable does the same with its methods, \x.add,
 \x.sub, \x.mul, \x.div, and \x.mod, which give it the
 result of its value and the values after the method, at

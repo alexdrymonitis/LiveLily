@@ -615,19 +615,25 @@ class _LiveLilyStack:
 		self.envs.pop((name, attr), None)
 		setattr(self.stage(name)["inner"], attr, value)
 
-	def setEnv(self, name, attr, env, copy, factor=None):
-		# an attribute that follows an envelope (see \env): a ugen takes the envelope itself, which is started on its own, and an
-		# instrument a copy of it, which every note starts, lasting as long as the note (see triggerEnvs()), times a factor if it has one
-		if copy:
-			env = env.copy()
+	def setEnv(self, name, attr, expression, envNames, copy):
+		# an attribute that follows envelopes (see \env), alone or in arithmetic of LiveLily (e.g. \mult \myenv 8 is the expression myenv*8,
+		# which LiveLily has checked has only the names of envelopes, numbers, + - * /, and brackets): a ugen takes the envelopes
+		# themselves, which are started on their own, and an instrument copies of them, which every note starts, lasting as long as
+		# the note (see triggerEnvs())
+		envs = {}
+		for envName in envNames:
+			env = globals()[envName]
+			envs[envName] = env.copy() if copy else env
+		value = eval(compile(expression, "<livelily>", "eval"), {"__builtins__": {}}, envs)
 		self.follow.pop((name, attr), None)
-		self.envs[(name, attr)] = env
-		setattr(self.stage(name)["inner"], attr, env if factor is None else env * factor)
+		self.envs[(name, attr)] = list(envs.values())
+		setattr(self.stage(name)["inner"], attr, value)
 
 	def triggerEnvs(self, dur):
 		# the envelopes of a note of an instrument, of its duration in seconds
-		for env in self.envs.values():
-			env.playFor(dur)
+		for envs in self.envs.values():
+			for env in envs:
+				env.playFor(dur)
 
 	def remove(self):
 		# when it is made again, or the session is cleared: silent at once, and out of the Mixer
@@ -1008,9 +1014,9 @@ def _livelily_table_get_(name, percentage):
 	except Exception as e:
 		return "error: " + str(e)
 
-def _livelily_stack_env_(name, stage, attr, env, copy, factor=None):
+def _livelily_stack_env_(name, stage, attr, expression, envNames, copy):
 	try:
-		_livelily_stack_(name).setEnv(stage, attr, globals()[env], copy, factor)
+		_livelily_stack_(name).setEnv(stage, attr, expression, envNames, copy)
 		return ""
 	except Exception as e:
 		return "error: " + str(e)

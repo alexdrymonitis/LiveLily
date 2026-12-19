@@ -671,7 +671,7 @@ void Workspace::newSession()
 		session.clearBars();
 		session.clearLoops();
 		session.clearLists();
-		session.clearUgens();
+		session.clearNamedObjects();
 		session.clearFunctions();
 		session.clearInstruments();
 	}

@@ -212,48 +212,42 @@ void Session::clearLists()
 }
 
 //--------------------------------------------------------------
-void Session::clearUgens()
+void Session::clearNamedObjects()
 {
-	for (const auto& ugen : ugens) {
-		{ auto keywordIt = std::find(keywords.begin(), keywords.end(), ugen.first); if (keywordIt != keywords.end()) keywords.erase(keywordIt); }
-		commandsMap[livelily][ugen.first[1]].erase(ugen.first);
-#ifdef USEPYO
-		if (pyoSet) sharedData.pyo.eval("_livelily_ugen_remove_('" + ugen.first.substr(1) + "')");
-#endif
+	// the kinds of names that are cleared here, and not by the functions above (see NameKindEntry)
+	for (const NameKindEntry& entry : nameKinds()) {
+		if (entry.clear != nullptr) entry.clear(*this);
 	}
-	ugens.clear();
-	for (const auto& envelope : envelopes) {
-		{ auto keywordIt = std::find(keywords.begin(), keywords.end(), envelope.first); if (keywordIt != keywords.end()) keywords.erase(keywordIt); }
-		commandsMap[livelily][envelope.first[1]].erase(envelope.first);
-#ifdef USEPYO
-		if (pyoSet) sharedData.pyo.eval("_livelily_env_call_('" + envelope.first.substr(1) + "', 'stop')");
-#endif
-	}
-	envelopes.clear();
-	for (const auto& table : tables) {
-		{ auto keywordIt = std::find(keywords.begin(), keywords.end(), table.first); if (keywordIt != keywords.end()) keywords.erase(keywordIt); }
-		commandsMap[livelily][table.first[1]].erase(table.first);
-	}
-	tables.clear();
 }
 
 //--------------------------------------------------------------
-CmdOutput Session::envelopeArgs(const std::vector<std::string>& tokens, size_t first, const std::string& example, std::vector<std::string>& args)
+std::vector<std::string> Session::envelopesIn(const std::string& token)
 {
-	args.clear();
-	if (first < tokens.size() && tokens[first] == "{") {
-		if (tokens.back() != "}") return genError("unbalanced curly brackets, " + example);
-		args = {tokens.begin() + first + 1, tokens.end() - 1};
+	// the names of the envelopes in an envelope or in arithmetic of envelopes (e.g. (\a*8) or ((\a*8)+\b)), with their backslash
+	std::vector<std::string> names;
+	if (envelopes.count(token)) return {token};
+	if (token.size() < 3 || token.front() != '(') return names;
+	for (size_t i = 0; i < token.size(); i++) {
+		if (token[i] != '\\') continue;
+		size_t end = i + 1;
+		while (end < token.size() && (std::isalnum((unsigned char)token[end]) || token[end] == '_')) end++;
+		std::string envName = token.substr(i, end - i);
+		if (envelopes.count(envName)) names.push_back(envName);
+		i = end - 1;
 	}
-	else {
-		args = {tokens.begin() + first, tokens.end()};
-	}
-	for (const std::string& arg : args) {
-		if (arg == "{" || arg == "}") {
-			return genErrorAt(arg, "the kind and the breakpoints go together in curly brackets, or are all written without them, " + example);
-		}
-	}
-	return CmdOutput();
+	return names;
+}
+
+//--------------------------------------------------------------
+bool Session::isEnvelopeExpression(const std::string& token)
+{
+	// an envelope, or arithmetic of envelopes and numbers (see cmdArithmetic()), with only the names of envelopes, numbers, + - * /,
+	// and brackets, so that it can't run any other Python
+	if (envelopes.count(token)) return true;
+	if (token.size() < 3 || token.front() != '(' || token.back() != ')') return false;
+	if (token.find_first_not_of("\\ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.()+-*/") != std::string::npos) return false;
+	size_t backslashes = std::count(token.begin(), token.end(), '\\');
+	return backslashes > 0 && envelopesIn(token).size() == backslashes;
 }
 
 //--------------------------------------------------------------
@@ -428,18 +422,15 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 //--------------------------------------------------------------
 const std::map<Session::NameKind, std::vector<std::string>>& Session::nameMethodNames()
 {
-	static const std::map<NameKind, std::vector<std::string>> names = {
-		{NameKind::function, {"bind", "onrelease", "setargs", "unbind"}},
-		{NameKind::list, {"traverse"}},
-		{NameKind::loop, {"check", "export", "goto", "insert", "locate"}},
-		{NameKind::oscClient, {"send", "setup"}},
-		{NameKind::oscServer, {"map", "setup"}},
-		// and the stages of its stack (see Workspace::getMethodCompletions())
-		{NameKind::ugen, {"amp", "pan", "play", "rec", "stack", "stop"}},
-		{NameKind::envelope, {"dur", "play", "range", "shape", "stop"}},
-		{NameKind::table, {"bars", "bias", "cycles", "dur", "get", "rec", "shape", "tension"}},
-		{NameKind::variable, {"add", "div", "mod", "mul", "set", "sub", "val"}}
-	};
+	// from the kinds of names (see nameKinds() in parser.cpp), the stages of the stacks of ugens and instruments are added where they are
+	// completed (see Workspace::getMethodCompletions())
+	static const std::map<NameKind, std::vector<std::string>> names = [] {
+		std::map<NameKind, std::vector<std::string>> m;
+		for (const NameKindEntry& entry : nameKinds()) {
+			if (!entry.methods.empty()) m[entry.kind] = entry.methods;
+		}
+		return m;
+	}();
 	return names;
 }
 
@@ -611,9 +602,7 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes, bool 
 	// the stages copied from ugens with envelopes (see addResolvedStages())
 	for (const auto& values : resolved.values) {
 		for (const auto& value : values) {
-			for (const std::string& token : tokenizeString(value.second, " ")) {
-				if (envelopes.find(token) != envelopes.end()) inst.pyoEnvelopes = true;
-			}
+			if (!envelopesIn(value.second).empty()) inst.pyoEnvelopes = true;
 		}
 	}
 	CmdOutput built = addResolvedStages(instName, inst.pyoStack, resolved, voices, false);
@@ -685,7 +674,7 @@ CmdOutput Session::setPyoStage(int instNdx, const std::string& stageName, std::v
 {
 	Instrument& inst = sharedData.instruments[instNdx];
 	CmdOutput set = setStackStage(inst.getName(), inst.pyoStack, stageName, args, true);
-	if (set.errorCode != 3 && std::any_of(args.begin(), args.end(), [&](const std::string& a) { return envelopes.find(a) != envelopes.end(); })) {
+	if (set.errorCode != 3 && std::any_of(args.begin(), args.end(), [&](const std::string& a) { return !envelopesIn(a).empty(); })) {
 		inst.pyoEnvelopes = true;
 	}
 	return set;
@@ -725,33 +714,27 @@ CmdOutput Session::setStackStage(const std::string& name, std::vector<Instrument
 	}
 	// an envelope (see \env), or an envelope times a number (e.g. \foo.lowpass freq {\myenv * 2000}, or {2000 * \myenv})
 	// a ugen takes it, and it is started on its own, and an instrument a copy of it, which its notes start
-	auto isEnvelope = [&](const std::string& token) { return envelopes.find(token) != envelopes.end(); };
-	auto isValue = [&](const std::string& token) { return isNumber(token) || isFloat(token); };
-	std::string envToken, factor;
-	if (args.size() == 2 && isEnvelope(args[1])) {
-		envToken = args[1];
-	}
-	else if (args.size() == 4 && args[2] == "*" && isEnvelope(args[1]) && isValue(args[3])) {
-		envToken = args[1];
-		factor = args[3];
-	}
-	else if (args.size() == 4 && args[2] == "*" && isValue(args[1]) && isEnvelope(args[3])) {
-		envToken = args[3];
-		factor = args[1];
-	}
-	else if (args.size() > 2 && std::any_of(args.begin() + 1, args.end(), isEnvelope)) {
-		return genErrorAt(attribute, attribute + " takes an envelope alone, or times a number, e.g. {\\myenv * 2000}");
-	}
-	if (!envToken.empty()) {
+	// an envelope (see \env), or arithmetic of envelopes (e.g. \mult \myenv 8 gives (\myenv*8), see cmdArithmetic())
+	// a ugen takes the envelopes, which are started on their own, and an instrument copies of them, which its notes start
+	if (args.size() == 2 && isEnvelopeExpression(args[1])) {
+		std::string expression = args[1];
+		std::string names;
+		for (const std::string& envName : envelopesIn(expression)) names += (names.empty() ? "'" : ", '") + envName.substr(1) + "'";
+		// the names of Python of the envelopes, without their backslash
+		expression.erase(std::remove(expression.begin(), expression.end(), '\\'), expression.end());
 		std::string answer = sharedData.pyo.eval("_livelily_stack_env_('" + name + "', '" + stageName + "', '" + attribute + "', '" +
-				envToken.substr(1) + "', " + (followsNotes ? "True" : "False") + (factor.empty() ? "" : ", " + factor) + ")");
+				expression + "', [" + names + "], " + (followsNotes ? "True" : "False") + ")");
 		if (startsWith(answer, "error: ")) return genError(stageName + " " + attribute + ": " + answer.substr(7));
-		// kept for a copy of the stage, as a number is, as its tokens with spaces
-		std::string written = envToken + (factor.empty() ? "" : " * " + factor);
+		// kept for a copy of the stage, as a number is
 		auto kept = std::find_if(stage->values.begin(), stage->values.end(), [&](const auto& v) { return v.first == attribute; });
-		if (kept != stage->values.end()) kept->second = written;
-		else stage->values.push_back({attribute, written});
+		if (kept != stage->values.end()) kept->second = args[1];
+		else stage->values.push_back({attribute, args[1]});
 		return CmdOutput();
+	}
+	for (size_t i = 1; i < args.size(); i++) {
+		if (!envelopesIn(args[i]).empty()) {
+			return genErrorAt(args[i], attribute + " takes an envelope alone, or in arithmetic in curly brackets, e.g. {\\mult \\myenv 8}");
+		}
 	}
 	// a value of more than one token is an expression of the note written with spaces (e.g. note / 2), which is joined
 	// and anything else is more than one value (e.g. two numbers), which would be joined into another number

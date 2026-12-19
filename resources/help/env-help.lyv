@@ -76,11 +76,17 @@ the second, e.g. a filter from 200 to 2000 Hz:
 \inst1.lowpass freq \foo
 
 An envelope rests at the first value of its range when it
-doesn't play. An attribute can also follow an envelope
-times a number, in curly brackets, which scales it where it
-is used, while the envelope stays as it is:
+doesn't play. An attribute can also follow arithmetic of
+envelopes and numbers, with \mult, \div, \add, and \sub
+(see \help \arithmetic), which scales it where it is used,
+while the envelope stays as it is:
 
-\inst1.fm index {\foo * 8}
+\inst1.fm index {\mult \foo 8}
+\inst1.lowpass freq {\add 200 \mult \foo 1800}
+
+With an envelope among its values, an arithmetic command
+gives the arithmetic itself, e.g. \print \mult \foo 8 prints
+(\foo*8), which only an attribute can follow.
 
 play starts it from its beginning, and stop stops it, an
 adsr with its release, and the others at once:

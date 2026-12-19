@@ -1,0 +1,35 @@
+\map makes a map, which maps a value from one range to
+another, and is called by its name with the value, as a
+function is with its argument. It takes a name, and in
+curly brackets the low and high ends of the range a value
+is in, and of the range it goes to:
+
+\map x {-1 1 0 200}
+\print \x 0.5
+
+prints 150, as -1 goes to 0, 1 to 200, and the values
+between them in proportion. The value is
+((value - from low) * (to high - to low) / (from high -
+from low)) + to low, so a value outside the first range
+goes outside the second (e.g. \x 2 gives 400), and a range
+can go down (e.g. \map down {0 10 1 0}).
+
+A map gives its value wherever a value goes, e.g. to a
+variable, from another variable:
+
+\var v 0.25
+\var y \x \v.val
+\y.set \x \v
+
+or in another command, e.g. to turn a waveform into notes
+(see \help \table), with the value of the table in a
+variable:
+
+\map tonote {-1 1 48 72}
+\var w \wave.get 25
+\print \mtol {\round {\tonote \w}}
+
+Made again with the same name, a map is replaced. The two
+ends of the first range must differ, and they are all
+numbers. The ends can also be written without the curly
+brackets, e.g. \map x -1 1 0 200.
