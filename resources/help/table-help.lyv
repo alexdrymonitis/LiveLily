@@ -13,9 +13,9 @@ value, from 0% to 100%, as linenv does (see \help \env),
 which cos joins with cosine curves, and curve with curves
 whose tension and bias can be set (0 by default):
 
-\table bar {curve 0 0 25 1 75 -1 100 0}
-\bar.tension 0.5
-\bar.bias 0.2
+\table baz {curve 0 0 25 1 75 -1 100 0}
+\baz.tension 0.5
+\baz.bias 0.2
 
 hann is a Hann window, from 0 to 1 and back to 0, and takes
 nothing else:
@@ -28,24 +28,46 @@ length in milliseconds (one second by default):
 \table wave new 500
 
 The pairs of cos and curve are set again with shape, and
-the length of new with dur:
+the length of new with dur, in milliseconds:
 
 \foo.shape 0 1 100 0
 \wave.dur 1000
 
-rec records the output of a ugen (see \help \ugen) into a
-new table, from then until the table is full, while the
-ugen plays (a ugen that doesn't play records silence):
+The length of new can also be a number of bars, of the bar
+that plays (or of the first bar of the loop that plays
+next, when the sequencer is stopped), or the length of bars
+and loops given by their names, added together:
 
-\ugen osc {sineloop lowpass}
-\osc.play
-\wave.rec \osc
+\wave.bars 2
+\wave.bars {\1 \2}
+
+or a number of cycles of a ugen (see \help \ugen), at the
+frequency of its first tone generator, which must be a
+number:
+
+\ugen oscil {sineloop lowpass}
+\oscil.sineloop freq 220
+\wave.cycles 4 \oscil
+
+rec records the output of a ugen into a new table, from
+then until the table is full:
+
+\oscil.rec \wave
+
+which is the same as \wave.rec \oscil. The table records a
+copy of the ugen, with the values of its attributes, whose
+tone generators start at phase 0 and play without their
+envelopes, at the amplitude of the ugen (see \oscil.amp), so
+that the table has the waveform intact. The copy is never
+heard, and is removed when the table is full, whether the
+ugen plays or not, which only \oscil.play and \oscil.stop
+change.
 
 get gives the value at a percentage of a table, from 0 (its
 first value) to 100 (its last), e.g. to turn a waveform into
 notes:
 
-\print \wave.get 25
+\print \wave.get 50
 \var x \wave.get 50
 
 Made again with the same name, a table is replaced. Its name

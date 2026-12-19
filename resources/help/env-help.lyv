@@ -50,8 +50,8 @@ Its breakpoints are set again with shape, of the same kind
 An attribute of a stage of a ugen (see \help \ugen) follows
 an envelope given in place of a number:
 
-\ugen bar {fm lowpass}
-\bar.fm index \foo
+\ugen baz {fm lowpass}
+\baz.fm index \foo
 
 The envelope is started on its own, with \foo.play, and
 lasts its dur. An attribute of the stack of an instrument
@@ -63,7 +63,7 @@ sounds, whatever its dur:
 
 The copies follow the shape and the range of the envelope,
 e.g. after \foo.shape. A ugen copied to an instrument (e.g.
-\inst1.ugen \bar) gives the instrument copies of its
+\inst1.ugen \baz) gives the instrument copies of its
 envelopes too. A chord shares one copy.
 
 The values of an envelope are those of its shape, from 0 to

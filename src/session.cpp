@@ -435,9 +435,9 @@ const std::map<Session::NameKind, std::vector<std::string>>& Session::nameMethod
 		{NameKind::oscClient, {"send", "setup"}},
 		{NameKind::oscServer, {"map", "setup"}},
 		// and the stages of its stack (see Workspace::getMethodCompletions())
-		{NameKind::ugen, {"amp", "pan", "play", "stack", "stop"}},
+		{NameKind::ugen, {"amp", "pan", "play", "rec", "stack", "stop"}},
 		{NameKind::envelope, {"dur", "play", "range", "shape", "stop"}},
-		{NameKind::table, {"bias", "dur", "get", "rec", "shape", "tension"}},
+		{NameKind::table, {"bars", "bias", "cycles", "dur", "get", "rec", "shape", "tension"}},
 		{NameKind::variable, {"add", "div", "mod", "mul", "set", "sub", "val"}}
 	};
 	return names;

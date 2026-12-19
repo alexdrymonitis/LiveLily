@@ -3566,7 +3566,7 @@ std::pair<bool, CmdOutput> Session::isTable(std::vector<std::string>& commands)
 	std::string methods = "get";
 	if (table.kind == "cos") methods += ", shape";
 	else if (table.kind == "curve") methods += ", bias, shape, tension";
-	else if (table.kind == "new") methods += ", dur, rec";
+	else if (table.kind == "new") methods += ", bars, cycles, dur, rec";
 	if (dot == std::string::npos) {
 		return std::make_pair(true, genError(tableName + " takes a method, " + methods + ", e.g. " + tableName + ".get 50"));
 	}
@@ -3618,20 +3618,76 @@ std::pair<bool, CmdOutput> Session::isTable(std::vector<std::string>& commands)
 			return std::make_pair(true, genErrorAt(args[0], "the length of a table is a number of milliseconds greater than 0, not " + args[0]));
 		}
 		table.dur = std::stod(args[0]);
-		call = "_livelily_table_call_('" + plainName + "', 'setLength', " + std::to_string(table.dur / 1000.0) + ")";
+		call = "_livelily_table_length_('" + plainName + "', " + std::to_string(table.dur / 1000.0) + ")";
+	}
+	else if (method == "bars") {
+		// the length of a number of bars, of the bar that plays (or the first bar of the loop that would play, when the sequencer is
+		// stopped), or of the bars and loops given by their names, added together (e.g. \wave.bars 2, or \wave.bars {\1 \2})
+		if (args.empty()) return std::make_pair(true, genError("bars takes a number of bars, or the names of bars or loops, e.g. " + tableName + ".bars 2"));
+		auto barMs = [&](int bar) {
+			return (sharedData.numBeats.count(bar) && sharedData.tempo.count(bar) ? (double)sharedData.numBeats[bar] * sharedData.tempo[bar] : 0.0);
+		};
+		double ms = 0;
+		if (args.size() == 1 && isValue(args[0])) {
+			double count = std::stod(args[0]);
+			if (count <= 0) return std::make_pair(true, genErrorAt(args[0], "the number of bars must be greater than 0, not " + args[0]));
+			int loop = (sequencer.isThreadRunning() ? sharedData.loopIndex : sharedData.tempLoopIndex);
+			auto bars = sharedData.loopData.find(loop);
+			if (bars == sharedData.loopData.end() || bars->second.empty()) {
+				return std::make_pair(true, genError("there are no bars to take the length of, see \\bar"));
+			}
+			int bar = bars->second[0];
+			if (sequencer.isThreadRunning() && sharedData.thisBarIndex < bars->second.size()) bar = bars->second[sharedData.thisBarIndex];
+			ms = count * barMs(bar);
+		}
+		else {
+			for (const std::string& arg : args) {
+				auto loop = sharedData.loopsIndexes.find(arg);
+				if (loop == sharedData.loopsIndexes.end()) {
+					return std::make_pair(true, genErrorAt(arg, arg + " is not a bar or a loop, bars takes a number of bars, or the names of bars or loops"));
+				}
+				for (int bar : sharedData.loopData[loop->second]) ms += barMs(bar);
+			}
+		}
+		if (ms <= 0) return std::make_pair(true, genError("the bars have no length"));
+		table.dur = ms;
+		call = "_livelily_table_length_('" + plainName + "', " + std::to_string(table.dur / 1000.0) + ")";
+	}
+	else if (method == "cycles") {
+		// the length of a number of cycles of a ugen, at the frequency of its first tone generator (e.g. \wave.cycles 4 \oscil)
+		std::string count, ugenName;
+		for (const std::string& arg : args) {
+			if (isValue(arg) && count.empty()) count = arg;
+			else if (ugens.count(arg) && ugenName.empty()) ugenName = arg;
+			else if (ugens.count("\\" + arg)) {
+				return std::make_pair(true, genErrorAt(arg, arg + ": cycles takes a ugen with its backslash, e.g. " + tableName + ".cycles 4 \\" + arg));
+			}
+			else return std::make_pair(true, genErrorAt(arg, "cycles takes a number of cycles and a ugen, e.g. " + tableName + ".cycles 4 \\myugen, not " + arg));
+		}
+		if (count.empty() || ugenName.empty()) return std::make_pair(true, genError("cycles takes a number of cycles and a ugen, e.g. " + tableName + ".cycles 4 \\myugen"));
+		if (std::stod(count) <= 0) return std::make_pair(true, genErrorAt(count, "the number of cycles must be greater than 0, not " + count));
+#ifdef USEPYO
+		std::string freq = sharedData.pyo.eval("_livelily_ugen_freq_('" + ugenName.substr(1) + "')");
+		if (startsWith(freq, "error: ")) return std::make_pair(true, genErrorAt(ugenName, "cycles: " + ugenName + ": " + freq.substr(7)));
+		table.dur = std::stod(count) * 1000.0 / std::stod(freq);
+		call = "_livelily_table_length_('" + plainName + "', " + std::to_string(table.dur / 1000.0) + ")";
+#else
+		return std::make_pair(true, genError("cycles needs Python and pyo, which this LiveLily is built without"));
+#endif
 	}
 	else if (method == "rec") {
-		// the output of a ugen, from now until the table is full, which the ugen plays meanwhile
+		// the output of a ugen, from now until the table is full, the same as \myugen.rec (see isUgen()): a ugen that doesn't play is
+		// played only into the table, not heard, from when its envelopes reach their sustain
 		if (args.size() != 1) return std::make_pair(true, genError("rec takes one argument, the ugen to record, e.g. " + tableName + ".rec \\myugen"));
 		auto ugen = ugens.find(args[0]);
+		if (ugen == ugens.end() && ugens.count("\\" + args[0])) {
+			return std::make_pair(true, genErrorAt(args[0], args[0] + ": rec takes a ugen with its backslash, e.g. " + tableName + ".rec \\" + args[0]));
+		}
 		if (ugen == ugens.end()) return std::make_pair(true, genErrorAt(args[0], args[0] + " is not a ugen, rec records the output of a ugen (see \\ugen)"));
 #ifdef USEPYO
-		std::string answer = sharedData.pyo.eval("_livelily_table_rec_('" + plainName + "', '" + args[0].substr(1) + "')");
+		std::string answer = sharedData.pyo.eval("_livelily_ugen_rec_('" + args[0].substr(1) + "', '" + plainName + "')");
 		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("rec: " + answer.substr(7)));
 #endif
-		if (!ugen->second.playing) {
-			return std::make_pair(true, genWarning(args[0] + " doesn't play, so " + tableName + " records silence, see " + args[0] + ".play"));
-		}
 		return std::make_pair(true, CmdOutput());
 	}
 #ifdef USEPYO
@@ -3724,7 +3780,7 @@ std::pair<bool, CmdOutput> Session::isUgen(std::vector<std::string>& commands, b
 	std::string plainName = ugenName.substr(1);
 	std::string stageNames;
 	for (const Instrument::PyoStage& stage : ugen.stages) stageNames += ", " + stage.name;
-	const std::string ugenMethods = "amp, pan, play, stack, stop";
+	const std::string ugenMethods = "amp, pan, play, rec, stack, stop";
 	if (dot == std::string::npos) {
 		(void)isMainCmd;
 		return std::make_pair(true, genError(ugenName + " takes a method, " + ugenMethods + stageNames + ", e.g. " + ugenName + ".play"));
@@ -3765,6 +3821,26 @@ std::pair<bool, CmdOutput> Session::isUgen(std::vector<std::string>& commands, b
 		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("pan: " + answer.substr(7)));
 #endif
 		ugen.pan = destination.first;
+		return std::make_pair(true, CmdOutput());
+	}
+	if (method == "rec") {
+		// its output recorded into a new table (see \table), silently if it doesn't play: it plays only into the table, out of the
+		// speakers, from when its envelopes reach their sustain until the table is full, and then stops
+		if (args.size() != 1) return std::make_pair(true, genError("rec takes one argument, a new table, e.g. " + ugenName + ".rec \\mytable"));
+		// the table with its backslash, as any name (e.g. \oscil.rec \wave)
+		if (!startsWith(args[0], "\\")) {
+			return std::make_pair(true, genErrorAt(args[0], args[0] + ": rec takes a new table with its backslash, e.g. " + ugenName + ".rec \\" + args[0]));
+		}
+		const std::string& tableName = args[0];
+		auto table = tables.find(tableName);
+		if (table == tables.end()) return std::make_pair(true, genErrorAt(args[0], args[0] + " is not a table, rec records into a new table (see \\table)"));
+		if (table->second.kind != "new") {
+			return std::make_pair(true, genErrorAt(args[0], tableName + " is a table of kind " + table->second.kind + ", rec records into a table of kind new"));
+		}
+#ifdef USEPYO
+		std::string answer = sharedData.pyo.eval("_livelily_ugen_rec_('" + plainName + "', '" + tableName.substr(1) + "')");
+		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("rec: " + answer.substr(7)));
+#endif
 		return std::make_pair(true, CmdOutput());
 	}
 	if (method == "stack") {

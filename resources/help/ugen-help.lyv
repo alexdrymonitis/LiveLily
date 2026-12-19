@@ -49,8 +49,16 @@ it is, and is played and stopped on its own:
 \inst1.ugen \foo
 
 A ugen can also be made of other ugens, or of itself, e.g.
-\ugen bar {\foo freeverb}, and added to with them, e.g.
-\bar.stack \foo.
+\ugen baz {\foo freeverb}, and added to with them, e.g.
+\baz.stack \foo.
+
+rec records its waveform into a new table (see \help
+\table), from phase 0 and without its envelopes, never
+heard, whether it plays or not:
+
+\table wave new
+\wave.cycles 4 \foo
+\foo.rec \wave
 
 A ugen can have more than one tone generator, and a class
 can be stacked more than once, as in a stack (e.g. lowpass

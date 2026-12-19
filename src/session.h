@@ -181,7 +181,9 @@ class Session
 			{{NameKind::envelope, "*"}, {ArgsMode::values}}, {{NameKind::envelope, "play"}, {ArgsMode::values, true}},
 			{{NameKind::envelope, "stop"}, {ArgsMode::values, true}}, {{NameKind::envelope, ""}, {ArgsMode::values, false, true}},
 			// a table's methods take values, and get gives one (e.g. \print \mytable.get 50)
-			{{NameKind::table, "*"}, {ArgsMode::values}}, {{NameKind::table, ""}, {ArgsMode::values, false, true}}
+			{{NameKind::table, "*"}, {ArgsMode::values}}, {{NameKind::table, ""}, {ArgsMode::values, false, true}},
+			// bars takes the names of bars and loops as they are written, as goto does, which would otherwise give their notes
+			{{NameKind::table, "bars"}, {ArgsMode::raw}}
 		};
 		// the methods of commands whose arguments differ from those of their command (see commandTable()), by the command with its method
 		// e.g. \score.seqstep takes no arguments, so inside a line a command after it is not its argument

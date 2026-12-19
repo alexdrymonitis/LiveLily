@@ -524,7 +524,8 @@ class _LiveLilyStack:
 			obj = cls(freq=[float(params["freq"].default)] * self.voices)
 		else:
 			obj = cls()
-		stage = {"name": name, "obj": obj, "inner": getattr(obj, inner), "generator": not takesInput}
+		# with its class, its path, and the name of its inner object, for a copy of the stack (see _livelily_ugen_record_())
+		stage = {"name": name, "obj": obj, "inner": getattr(obj, inner), "generator": not takesInput, "cls": cls, "path": path, "innerName": inner}
 		self.stages.append(stage)
 		self.route()
 		return self.attributes(stage)
@@ -710,6 +711,58 @@ class _LiveLilyUgen(_LiveLilyStack):
 				s["obj"].stop()
 		return self
 
+def _livelily_ugen_record_(ugen, table):
+	# the waveform of a ugen recorded into a table, intact: a copy of its stack (its classes, files, and the values of their attributes)
+	# made at once, so that its tone generators start at phase 0, without their envelopes, at the amplitude of the ugen, which plays
+	# only into the table, never to the speakers, whether the ugen plays or not, and is removed when the table is full
+	objects = []
+	def copyAttributes(stage, obj):
+		inner = getattr(obj, stage["innerName"])
+		for attr in ugen.attributes(stage):
+			try:
+				setattr(inner, attr, getattr(stage["inner"], attr))
+			except Exception:
+				pass
+		return inner
+	# the tone generators, mixed, as in the stack (see route()), and then the filters and effects in order, each made with its input
+	# (set() of a class crossfades to a new input, which would fade in the waveform)
+	generators = []
+	for stage in ugen.stages:
+		if not stage["generator"]:
+			continue
+		cls, path = stage["cls"], stage["path"]
+		obj = cls(path=path) if path is not None else cls()
+		inner = copyAttributes(stage, obj)
+		obj.play()
+		if getattr(obj, "adsr", None) is not None:
+			# without its envelope, at the amplitude of the ugen
+			inner.mul = ugen.amp
+		else:
+			# a sound file, from its start
+			obj.setAmp(ugen.amp)
+		generators.append(obj)
+		objects.append(obj)
+	if not generators:
+		raise ValueError(ugen.name + " has no tone generator")
+	last = generators[0] if len(generators) == 1 else sum(generators[1:], generators[0])
+	objects.append(last)
+	for stage in ugen.stages:
+		if stage["generator"]:
+			continue
+		cls, path = stage["cls"], stage["path"]
+		obj = cls(last, path=path) if path is not None else cls(last)
+		copyAttributes(stage, obj)
+		obj.play()
+		objects.append(obj)
+		last = obj
+	rec = TableRec(last, table)
+	rec.play()
+	def done():
+		for o in objects:
+			_livelily_halt_(o) if hasattr(o, "_internal") else o.stop()
+	end = CallAfter(done, table.getDur() + 0.05)
+	return (rec, objects, end)
+
 def _livelily_ugen_add_(name, stage, cls, inner, path=None):
 	try:
 		ugen = globals().get(name)
@@ -738,6 +791,31 @@ def _livelily_stack_remove_(name):
 			stack.remove()
 			del globals()[name]
 		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_ugen_rec_(name, table):
+	try:
+		_livelily_stop_rec_(table)
+		_livelily_recs_[table] = _livelily_ugen_record_(globals()[name], globals()[table])
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_ugen_freq_(name):
+	# the frequency of the first tone generator of a ugen, a number, for the length of a number of its cycles
+	try:
+		for s in globals()[name].stages:
+			if s["generator"]:
+				if not hasattr(s["inner"], "freq"):
+					return "error: " + s["name"] + " has no frequency"
+				freq = s["inner"].freq
+				if isinstance(freq, (list, tuple)):
+					freq = freq[0]
+				if isinstance(freq, (int, float)) and freq > 0:
+					return repr(float(freq))
+				return "error: the frequency of " + s["name"] + " is not a number"
+		return "error: it has no tone generator"
 	except Exception as e:
 		return "error: " + str(e)
 
@@ -862,9 +940,19 @@ def _livelily_env_(name, kind, points, dur):
 		return "error: " + str(e)
 
 # the tables of \table, Pyo tables named after them: cos and curve made of pairs of a percentage of the table and a value (as linenv),
-# hann a Hann window, and new an empty table of a length in seconds, which records the output of a ugen (see _livelily_table_rec_())
+# hann a Hann window, and new an empty table of a length in seconds, which records the output of a ugen (see _livelily_ugen_record_())
 _LIVELILY_TABLE_SIZE_ = 8192
 _livelily_recs_ = {}
+
+def _livelily_stop_rec_(name):
+	# a recording into a table that is replaced, or recorded into again, stops, with the copy of the ugen it records
+	old = _livelily_recs_.pop(name, None)
+	if old is not None:
+		rec, objects, end = old
+		rec.stop()
+		end.stop()
+		for o in objects:
+			_livelily_halt_(o) if hasattr(o, "_internal") else o.stop()
 
 def _livelily_table_pairs_(points):
 	return [(int(round(points[i] / 100.0 * (_LIVELILY_TABLE_SIZE_ - 1))), float(points[i + 1])) for i in range(0, len(points), 2)]
@@ -879,9 +967,7 @@ def _livelily_table_(name, kind, points, length):
 			table = CosTable(_livelily_table_pairs_(points), size=_LIVELILY_TABLE_SIZE_)
 		else:
 			table = CurveTable(_livelily_table_pairs_(points), size=_LIVELILY_TABLE_SIZE_)
-		old = _livelily_recs_.pop(name, None)
-		if old is not None:
-			old.stop()
+		_livelily_stop_rec_(name)
 		globals()[name] = table
 		return ""
 	except Exception as e:
@@ -901,18 +987,12 @@ def _livelily_table_call_(name, method, *args):
 	except Exception as e:
 		return "error: " + str(e)
 
-def _livelily_table_rec_(name, ugen):
-	# the output of a ugen (before where it plays from and its level), from now until the table is full
+def _livelily_table_length_(name, seconds):
+	# a new table of another length: setLength() of NewTable leaves the size it gives as it was, so its size is set too
 	try:
-		source = globals()[ugen].mono
-		if source is None:
-			return "error: " + ugen + " has no output"
-		old = _livelily_recs_.pop(name, None)
-		if old is not None:
-			old.stop()
-		rec = TableRec(source, globals()[name])
-		rec.play()
-		_livelily_recs_[name] = rec
+		table = globals()[name]
+		table.setLength(seconds)
+		table.setSize(max(1, int(round(seconds * table.getSamplingRate()))))
 		return ""
 	except Exception as e:
 		return "error: " + str(e)
