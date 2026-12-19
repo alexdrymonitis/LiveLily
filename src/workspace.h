@@ -97,6 +97,14 @@ class Workspace
 		std::map<int, int> numPanes;
 		// 0 when rows of panes are stacked, 1 when columns of panes are side by side (set by the first split, see addPane())
 		int paneSplitOrientation = 0;
+		// the pane that has all the width (Ctrl+w |) and the one that has all the height (Ctrl+w _), as in Vim, -1 for none
+		// the panes beside it show their line numbers and their first character, and the panes above and below it one line
+		// Ctrl+w = makes them equal again, as does adding or removing a pane (see layoutMaximized())
+		int maximizedWidthPane = -1;
+		int maximizedHeightPane = -1;
+		// Ctrl+w |, Ctrl+w _, and Ctrl+w =
+		void maximizePane(bool width);
+		void equalizePanes();
 
 		// the area below the panes: its top when it has the fewest lines (MINTRACEBACKLINES), and its top now
 		// which moves up when it has more lines (see layoutPanesForShell())
@@ -114,6 +122,8 @@ class Workspace
 		void setupFirstPane();
 		// sets the position and size of every pane, from the layout of the panes and the size of the window, leaving room to the score
 		void layout();
+		// the layout with a maximized pane (see maximizedWidthPane), in the half of the window that the score leaves, if it shows
+		void layoutMaximized(float cellWidth, float cellHeight, float windowWidth, int maxNumLines);
 		// a pane the score covers in part (e.g. a pane of a column, with the score above or below all columns) gets the part
 		// the score doesn't cover, so that it scrolls and its terminal is as large as that part, as if it were split there
 		// (see layout(), which arranges the panes around the score itself with one pane, or two)

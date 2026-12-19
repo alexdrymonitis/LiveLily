@@ -190,6 +190,9 @@ class Editor
 		// the position and size of the pane, and the position of the cursor on the screen, for moving between panes (see Workspace::moveToPane())
 		float getFrameWidth() { return frameWidth; }
 		float getFrameXOffset() { return frameXOffset; }
+		// a pane narrowed by another one that has all the width (Ctrl+w |, see Workspace::layoutMaximized()) shows the first character of
+		// every line, so its lines don't scroll to the cursor, and its cursor and scrolling come back when it is wide again
+		void setNarrow(bool narrowBool);
 		int getCursorScreenX() { return cursorScreenX; }
 		int getCursorScreenY() { return cursorScreenY; }
 		void setFrameXOffset(float xOffset);
@@ -549,6 +552,10 @@ class Editor
 		int cursorLineIndex; // Y position of cursor
 		int cursorPos; // X position of cursor
 		int arrowCursorPos; // X position for when we navigate with the arrow keys
+		// see setNarrow()
+		bool narrow = false;
+		bool restoreAfterNarrow = false;
+		int narrowCursorPos = 0, narrowStartPos = 0, narrowArrowCursorPos = 0, narrowCursorLine = 0;
 		// the two variables below are used for opening help files and storing the cursor line and position temporarily
 		int tempCursorLineIndex;
 		int tempCursorPos;

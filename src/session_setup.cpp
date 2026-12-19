@@ -155,6 +155,8 @@ void Session::setup(Color foreground)
 	for (const auto& pyoClass : pyoClasses) commandsMap[livelily][pyoClass.first[0]][pyoClass.first] = Colors::skyBlue;
 	// the kinds of tables that \table takes (see Session::cmdTable())
 	for (const char* kind : {"cos", "curve", "hann", "new"}) commandsMap[livelily][kind[0]][kind] = Colors::skyBlue;
+	// and the kinds of envelopes that \env takes (see Session::checkEnvelopeShape())
+	for (const char* kind : {"adsr", "ahdsr", "hadsr", "hahdsr", "linenv", "expenv", "logenv"}) commandsMap[livelily][kind[0]][kind] = Colors::skyBlue;
 #endif
 	commandsMap[livelily]['b']["beatcolor"] = Colors::violet;
 	commandsMap[livelily]['b']["brightness"] = Colors::violet;

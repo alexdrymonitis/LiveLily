@@ -262,6 +262,16 @@ void Workspace::executeKeyPressed(int key)
 					case 'o':
 						requestOnlyPane();
 						break;
+					// | gives the pane all the width, _ all the height, and = makes all the panes equal again, as in Vim
+					case '|':
+						maximizePane(true);
+						break;
+					case '_':
+						maximizePane(false);
+						break;
+					case '=':
+						equalizePanes();
+						break;
 					default:
 						break;
 				}

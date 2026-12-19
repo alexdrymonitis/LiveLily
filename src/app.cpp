@@ -718,7 +718,23 @@ void App::draw()
 	else {
 		paneWidth = (float)view.screenWidth / (float)numPanes.size();
 	}
-	for (std::map<int, int>::iterator it = numPanes.begin(); it != numPanes.end(); ++it) {
+	// with a maximized pane (see Workspace::layoutMaximized()), the panes have widths of their own, so a line goes at the left side of
+	// every pane where another pane ends, as high as the two of them are side by side
+	bool maximized = (workspace.maximizedWidthPane >= 0 || workspace.maximizedHeightPane >= 0) && editors.size() > 1;
+	if (maximized) {
+		for (auto& a : editors) {
+			float x = a.second.getFrameXOffset();
+			float top = a.second.getFrameYOffset(), bottom = top + a.second.getFrameHeight();
+			for (auto& b : editors) {
+				if (a.first == b.first) continue;
+				float right = b.second.getFrameXOffset() + b.second.getFrameWidth();
+				float bTop = b.second.getFrameYOffset(), bBottom = bTop + b.second.getFrameHeight();
+				if (std::fabs(right - x) > 1.0f || bBottom <= top || bTop >= bottom) continue;
+				canvas.line(x, std::max(top, bTop), x, std::min({bottom, bBottom, workspace.panesBottom()}));
+			}
+		}
+	}
+	for (std::map<int, int>::iterator it = numPanes.begin(); it != numPanes.end() && !maximized; ++it) {
 		if (paneSplitOrientation == 0) {
 			paneWidth = (float)view.screenWidth / (float)it->second;
 			// we start the following loop from 1 because if we have one column only

@@ -48,7 +48,13 @@ followed by h, j, k, or l moves to the pane on the left,
 below, above, or on the right. Ctrl+W followed by o
 closes all panes but the active one, asking first about
 the panes with changes that are not saved, or with a
-program running in their terminal.
+program running in their terminal. Ctrl+W followed by |
+gives the active pane all the width, and the panes beside
+it show their line numbers and first character, Ctrl+W
+followed by _ gives it all the height, and the panes above
+and below it show one line, and Ctrl+W followed by = makes
+all the panes equal again. With the score shown, it keeps
+half the window, and the panes share the other half.
 
 The mouse works as in Neovim: a click makes the pane under
 it active and moves the cursor there, dragging selects

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <set>
 #include <vector>
 
 //--------------------------------------------------------------
@@ -19,6 +20,149 @@ void Workspace::setupFirstPane()
 	numPanes.clear();
 	numPanes[0] = 1;
 	paneSplitOrientation = 0;
+	maximizedWidthPane = maximizedHeightPane = -1;
+}
+
+//--------------------------------------------------------------
+void Workspace::maximizePane(bool width)
+{
+	// with one pane there's nothing to make room for
+	if (editors.size() < 2) return;
+	if (width) maximizedWidthPane = session.whichPane;
+	else maximizedHeightPane = session.whichPane;
+	layout();
+}
+
+//--------------------------------------------------------------
+void Workspace::equalizePanes()
+{
+	if (maximizedWidthPane < 0 && maximizedHeightPane < 0) return;
+	maximizedWidthPane = maximizedHeightPane = -1;
+	layout();
+}
+
+//--------------------------------------------------------------
+void Workspace::layoutMaximized(float cellWidth, float cellHeight, float windowWidth, int maxNumLines)
+{
+	// the groups of panes are the rows (paneSplitOrientation 0, stacked, their panes side by side) or the columns (1, side by side,
+	// their panes stacked), in the order of the keys of the panes; a pane that has all the width (or the height) leaves the others the
+	// least they show: their line numbers and one character (or one line and their status line)
+	WorkspaceHost::ScorePlacement score = host.scorePlacement();
+	// the area of the panes: all the window, or the half the score leaves, as with one pane
+	float areaX = 0, areaWidth = windowWidth;
+	int areaLines = maxNumLines, firstLine = 0;
+	if (score.visible) {
+		if (score.orientation == 0) {
+			areaWidth = windowWidth / 2;
+			if (score.atStart) areaX = windowWidth - areaWidth;
+		}
+		else {
+			areaLines = maxNumLines / 2;
+			if (score.atStart) firstLine = maxNumLines - areaLines;
+		}
+	}
+	// the least width of a pane: its line numbers and one character (see Editor::setMaxCharactersPerString())
+	auto leastWidth = [&](int pane) { return ((float)editors[pane].getNumDigitsOfLineCount() + 2.5f) * cellWidth + 0.01f; };
+	const int leastLines = 2;
+	// splits a size (in pixels, or in lines) among items, the one at full getting all but the least of the others, or equally
+	auto splitWidths = [&](const std::vector<int>& items, int full, const std::vector<float>& least) {
+		std::vector<float> sizes(items.size(), areaWidth / (float)std::max<size_t>(1, items.size()));
+		for (size_t i = 0; i < items.size(); i++) {
+			if (items[i] != full) continue;
+			float rest = 0;
+			for (size_t j = 0; j < items.size(); j++) if (j != i) { sizes[j] = least[j]; rest += least[j]; }
+			sizes[i] = std::max(least[i], areaWidth - rest);
+		}
+		return sizes;
+	};
+	auto splitLines = [&](size_t count, int fullIndex) {
+		std::vector<int> lines(count, areaLines / (int)std::max<size_t>(1, count));
+		int extra = areaLines - lines[0] * (int)count;
+		for (int i = 0; i < extra; i++) lines[i % count]++;
+		if (fullIndex >= 0) {
+			for (size_t j = 0; j < count; j++) lines[j] = leastLines;
+			lines[fullIndex] = std::max(leastLines, areaLines - leastLines * (int)(count - 1));
+		}
+		return lines;
+	};
+	// the panes of every group, by their keys
+	std::vector<std::vector<int>> groups;
+	int key = 0;
+	for (const auto& group : numPanes) {
+		groups.push_back({});
+		for (int i = 0; i < group.second; i++) groups.back().push_back(key++);
+	}
+	auto groupOf = [&](int pane) {
+		for (size_t g = 0; g < groups.size(); g++) for (int p : groups[g]) if (p == pane) return (int)g;
+		return -1;
+	};
+	std::map<int, float> x, width, y;
+	std::map<int, int> lines;
+	// the panes beside the one that has all the width, which are narrowed to their line numbers and first character
+	std::set<int> narrowed;
+	int fullWidthGroup = groupOf(maximizedWidthPane);
+	if (paneSplitOrientation == 0) {
+		// rows: the heights of the rows, then the widths of the panes of every row
+		std::vector<int> rowLines = splitLines(groups.size(), groupOf(maximizedHeightPane));
+		int line = firstLine;
+		for (size_t g = 0; g < groups.size(); g++) {
+			std::vector<float> least;
+			for (int p : groups[g]) least.push_back(leastWidth(p));
+			std::vector<float> widths = splitWidths(groups[g], maximizedWidthPane, least);
+			float left = areaX;
+			for (size_t i = 0; i < groups[g].size(); i++) {
+				int p = groups[g][i];
+				if ((int)g == fullWidthGroup && p != maximizedWidthPane) narrowed.insert(p);
+				x[p] = left;
+				width[p] = widths[i];
+				y[p] = (float)line * cellHeight;
+				lines[p] = rowLines[g];
+				left += widths[i];
+			}
+			line += rowLines[g];
+		}
+	}
+	else {
+		// columns: the widths of the columns (the least of a column is the least of its widest pane), then the heights of their panes
+		std::vector<int> columns;
+		std::vector<float> least;
+		for (size_t g = 0; g < groups.size(); g++) {
+			columns.push_back((int)g);
+			float widest = 0;
+			for (int p : groups[g]) widest = std::max(widest, leastWidth(p));
+			least.push_back(widest);
+		}
+		std::vector<float> widths = splitWidths(columns, groupOf(maximizedWidthPane), least);
+		float left = areaX;
+		for (size_t g = 0; g < groups.size(); g++) {
+			int full = -1;
+			for (size_t i = 0; i < groups[g].size(); i++) if (groups[g][i] == maximizedHeightPane) full = (int)i;
+			std::vector<int> paneLines = splitLines(groups[g].size(), full);
+			int line = firstLine;
+			for (size_t i = 0; i < groups[g].size(); i++) {
+				int p = groups[g][i];
+				if (fullWidthGroup >= 0 && (int)g != fullWidthGroup) narrowed.insert(p);
+				x[p] = left;
+				width[p] = widths[g];
+				y[p] = (float)line * cellHeight;
+				lines[p] = paneLines[i];
+				line += paneLines[i];
+			}
+			left += widths[g];
+		}
+	}
+	for (auto& editor : editors) {
+		int p = editor.first;
+		if (!x.count(p)) continue;
+		// narrowed to its line numbers and its first character
+		editor.second.setNarrow(narrowed.count(p) > 0);
+		editor.second.setFrameXOffset(x[p]);
+		editor.second.setFrameWidth(width[p]);
+		editor.second.setFrameYOffset(y[p]);
+		editor.second.setFrameHeight((float)lines[p] * cellHeight);
+		editor.second.setMaxNumLines(lines[p]);
+		editor.second.setMaxCharactersPerString();
+	}
 }
 
 //--------------------------------------------------------------
@@ -40,6 +184,19 @@ void Workspace::layout()
 	if (maxNumLines % 2) {
 		if (maxNumLines > 1) maxNumLines--;
 		else maxNumLines++;
+	}
+	// a pane is narrowed only by a pane that has all the width (see layoutMaximized()), so it is wide again otherwise
+	bool maximizedLayout = (maximizedWidthPane >= 0 || maximizedHeightPane >= 0) && editors.size() > 1;
+	if (!maximizedLayout) for (auto& editor : editors) editor.second.setNarrow(false);
+	// a maximized pane (Ctrl+w | or _) has a layout of its own, in the part of the window the score leaves
+	if (maximizedLayout) {
+		layoutMaximized(m.cellWidth, m.cellHeight, m.width, maxNumLines);
+		belowBase = (float)maxNumLines * m.cellHeight;
+		belowTop = belowBase;
+		statusGaps.clear();
+		paneBase.clear();
+		tracebackNumLinesShown = shellNumLinesShown = -1;
+		return;
 	}
 	// depending on the orientation, we must first create either the height or the width of the editors
 	if (paneSplitOrientation == 0) {
@@ -311,6 +468,8 @@ void Workspace::setActivePane(int activePane)
 // a split in the other direction adds a new row (or column) after the one of the active pane
 void Workspace::addPane(bool sideBySide)
 {
+	// a new pane makes all the panes equal again, as in Vim
+	maximizedWidthPane = maximizedHeightPane = -1;
 	bool firstAddition = (editors.size() == 1);
 	if (firstAddition) {
 		if (sideBySide) paneSplitOrientation = 1;
@@ -387,6 +546,7 @@ void Workspace::addPane(bool sideBySide)
 // and the row and column of every pane are set again from the layout
 void Workspace::removePane()
 {
+	maximizedWidthPane = maximizedHeightPane = -1;
 	if (editors.size() <= 1) {
 		requestQuit();
 		return;
