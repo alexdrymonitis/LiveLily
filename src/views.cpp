@@ -1052,12 +1052,18 @@ void Views::drawScope()
 			cv().line(x-oneCharacterWidth, y, x-oneCharacterWidth-10, y);
 			labelFont->draw(chanStr + std::to_string(i+1), x, y+(strHeight/2));
 		}
-		cv().setLineWidth(lineWidth*2);
+		float thickness = lineWidth * 2;
+		cv().setLineWidth(thickness);
 		// the waveforms, which update() makes, so there might be none yet (e.g. right after \score.show scope)
-		for (int i = 0; i < session.outChannels && i < (int)scopeWaveforms.size(); i++) {
-			// draw the actual waveforms
+		// every channel one line thickness below the one before it, around the middle of all of them, so that channels that play the
+		// same are lines that touch, and none hides another
+		int numWaveforms = std::min(session.outChannels, (int)scopeWaveforms.size());
+		for (int i = 0; i < numWaveforms; i++) {
 			cv().setColor(session.colorNameMap[session.instrumentColors[i%(int)session.instrumentColors.size()]]);
-			cv().polyline(scopeWaveforms[i]);
+			float offset = ((float)i - (float)(numWaveforms - 1) / 2.0f) * thickness;
+			std::vector<std::pair<float, float>> waveform = scopeWaveforms[i];
+			for (auto& point : waveform) point.second += offset;
+			cv().polyline(waveform);
 		}
 		cv().setLineWidth(lineWidth);
 	}
