@@ -11,7 +11,10 @@
 MainComponent::MainComponent(const std::string& resourcesDirectory, const Test& testToRun)
 	: resources(resourcesDirectory), canvas(resourcesDirectory), test(testToRun)
 {
-	setSize(1350, 900);
+	// wide enough for a help file in a pane beside another one (\help \name vert): 61 columns of the editor's font at 18 points
+	// with the line numbers of a help file, which are written up to 60 characters a line
+	// a test runs at 1350 pixels, as large as the headless runner (see headless/main.cpp), which the snapshots are made with
+	setSize(testToRun.file.empty() ? 1440 : 1350, 900);
 	setWantsKeyboardFocus(true);
 	// the views draw with this canvas (see canvas.h), which LiveLily loads its fonts with too
 	Canvas::current = &canvas;

@@ -231,36 +231,51 @@ Sound with Pyo: stacks
 An instrument can play its own sound, made with Pyo, the
 audio library of Python, instead of sending its notes
 elsewhere. This needs a LiveLily built with Python and pyo.
-Give it a stack of classes: a tone generator, followed by
-the filters and effects its sound goes through, in order:
+Give it a stack of classes with ugen: a tone generator,
+followed by the filters and effects its sound goes through,
+in order:
 
-\inst1.stack {sineloop lowpass}
+\inst1.ugen {sineloop lowpass}
 
 The notes of inst1 then play the stack: each note sets the
 frequency of its tone generators, and its dynamic their
 amplitude. A stack can have more than one tone generator,
 which are mixed, before the filters and effects:
 
-\inst1.stack {sine supersaw lowpass}
+\inst1.ugen {sine supersaw lowpass}
 
 By default, a stack plays one note at a time. To play
 chords, give the most notes it plays at once as a number
 after the classes:
 
-\inst1.stack {sineloop lowpass 3}
+\inst1.ugen {sineloop lowpass 3}
 
 The notes of a chord beyond this number are left out. This
 number is set when the stack is made, and can't change.
-Classes can be added to the stack later, and are appended
-after the ones already in it:
+\inst1.ugen called again makes a new stack, which replaces
+the one it has. Classes are added to the stack with stack,
+after the ones already in it, which is an error before the
+stack is made with ugen:
 
 \inst1.stack freeverb
+
+A ugen made with \ugen (see \help \ugen) can be given in
+place of classes, and its classes are copied, with the
+values of their attributes, while the ugen stays as it is:
+
+\ugen foo {sineloop lowpass}
+\foo.sineloop feedback 0.3
+\inst1.ugen \foo
+
+The stack of inst1 then plays its notes, as any stack, and
+can be mixed with other classes, e.g. \inst1.ugen {\foo
+freeverb 3}, or added to with \inst1.stack \foo.
 
 A class can be stacked more than once, and its second
 stage is called with a 2 at the end (e.g. lowpass2), its
 third with a 3, and so on.
-The arguments of \inst1.stack can also be written without
-the curly brackets, e.g. \inst1.stack sineloop lowpass 3.
+The arguments of ugen and stack can also be written without
+the curly brackets, e.g. \inst1.ugen sineloop lowpass 3.
 
 When a stack is made, LiveLily prints the attributes of
 each of its stages, which are set with the name of the
@@ -274,7 +289,9 @@ the note, so that the attribute follows the notes:
 \inst1.lowpass freq {note * 2}
 
 An expression can have numbers, the word note, + - * /,
-and parentheses. Setting the attribute to a number again
+and parentheses. The value can also be an envelope (see
+\help \env), which every note starts, lasting as long as
+the note sounds. Setting the attribute to a number again
 stops it from following the notes. A single value can be
 written without the curly brackets (e.g. freq 800), and
 the attribute and its value can be in the brackets
@@ -365,7 +382,7 @@ value from 0 to 1, e.g. up to the highest C of the piano:
 samp plays a sound file from its start with every note.
 Its file is given right after it, when it is stacked:
 
-\inst2.stack {samp "kick.wav"}
+\inst2.ugen {samp "kick.wav"}
 
 The path can be in quotes (needed if it has spaces), can
 start with ~ for the home directory, and if it is not a
@@ -404,7 +421,7 @@ from 0 (dry) to 1. The resonators
 convolve takes the impulse response it convolves with as a
 sound file, given right after it, like samp:
 
-\inst3.stack {noise convolve "ir.wav" bandpass}
+\inst3.ugen {noise convolve "ir.wav" bandpass}
 
 Its cost grows with the length of the file, which should
 be short (a few thousand samples).
@@ -416,7 +433,7 @@ A complete example, three-note chords through a filter
 that follows the notes, a delay, and a reverb:
 
 \insts.init synth
-\synth.stack {supersaw moog delay freeverb 3}
+\synth.ugen {supersaw moog delay freeverb 3}
 \synth.moog freq {note * 4}
 \synth.moog res {0.4}
 \synth.delay delay {0.375}

@@ -144,7 +144,7 @@ class Session
 		};
 		static const std::map<std::string, CommandEntry>& commandTable();
 		// the names defined in a session, whose methods have signatures of their own
-		enum class NameKind { none, loop, list, function, variable, instrument, oscClient, oscServer, group };
+		enum class NameKind { none, loop, list, function, variable, instrument, oscClient, oscServer, group, ugen, envelope };
 		// the methods of names defined in a session, by the kind of the name and the method, "" for no method, and "*" for any other method
 		// e.g. \myloop.goto \1, \mylist.traverse { \print $ }, and \myfunc.bind 2, whose lines a function stores
 		const std::map<std::pair<NameKind, std::string>, CommandSpec> methodSpecs = {
@@ -169,11 +169,17 @@ class Session
 			// instruments and groups take melodic lines (inside bars, which are not evaluated, see parseCommand()) and methods with values
 			{{NameKind::instrument, "*"}, {ArgsMode::values}}, {{NameKind::group, "*"}, {ArgsMode::values}},
 			{{NameKind::oscClient, "*"}, {ArgsMode::values}}, {{NameKind::oscServer, "*"}, {ArgsMode::values}},
+			// a ugen's methods take numbers (e.g. \foo.sineloop freq 220), and play and stop take nothing
+			{{NameKind::ugen, "*"}, {ArgsMode::values}}, {{NameKind::ugen, "play"}, {ArgsMode::values, true}}, {{NameKind::ugen, "stop"}, {ArgsMode::values, true}},
 			// the names that have no value of their own, inside a line and without a method, take nothing and stand for themselves
 			// (e.g. \random {\kick \snare} gives \kick or \snare), as a variable stands for its value (see parseCommand())
 			// at the start of a line, an instrument still takes its melodic line, and with a method, the arguments of the method
 			{{NameKind::instrument, ""}, {ArgsMode::values, false, true}}, {{NameKind::group, ""}, {ArgsMode::values, false, true}},
-			{{NameKind::oscClient, ""}, {ArgsMode::values, false, true}}, {{NameKind::oscServer, ""}, {ArgsMode::values, false, true}}
+			{{NameKind::oscClient, ""}, {ArgsMode::values, false, true}}, {{NameKind::oscServer, ""}, {ArgsMode::values, false, true}},
+			{{NameKind::ugen, ""}, {ArgsMode::values, false, true}},
+			// an envelope's shape and dur take numbers, and play and stop take nothing
+			{{NameKind::envelope, "*"}, {ArgsMode::values}}, {{NameKind::envelope, "play"}, {ArgsMode::values, true}},
+			{{NameKind::envelope, "stop"}, {ArgsMode::values, true}}, {{NameKind::envelope, ""}, {ArgsMode::values, false, true}}
 		};
 		// the methods of commands whose arguments differ from those of their command (see commandTable()), by the command with its method
 		// e.g. \score.seqstep takes no arguments, so inside a line a command after it is not its argument
@@ -233,10 +239,64 @@ class Session
 		// \instname.stack: classes of Pyo of pyo_classes.cpp (e.g. sineloop lowpass) added to the stack of the instrument, a Python object
 		// named after it, to which the sequencer sends its notes (see pyoStackHelpers), which starts pyo if it hasn't started
 		// the classes may be followed by the most notes the stack plays at once (e.g. sineloop lowpass 3), 1 if none, set when it is made
-		CmdOutput stackPyo(int instNdx, std::vector<std::string> classes);
+		// \instname.ugen makes the stack (replacing the one it has), and \instname.stack adds classes to the stack it has, which is an error
+		// before \instname.ugen; the classes can be ugens (e.g. \instname.ugen \foo), which are copied with the values of their stages
+		CmdOutput stackPyo(int instNdx, std::vector<std::string> classes, bool make);
 		// \instname.stagename attribute value: sets an attribute of a stage of the stack to a number, or to an expression of the frequency
 		// of the note (e.g. \instname.lowpass freq note/2), with numbers, note, + - * /, and brackets
 		CmdOutput setPyoStage(int instNdx, const std::string& stageName, std::vector<std::string> args);
+		// the same for a stage of any stack, of an instrument or of a ugen (named without its backslash), whose values follow its notes
+		// only if it plays notes (followsNotes), and otherwise are numbers
+		CmdOutput setStackStage(const std::string& name, std::vector<Instrument::PyoStage>& stack, const std::string& stageName,
+				std::vector<std::string> args, bool followsNotes);
+		// the classes of a stack or a ugen, where the name of a ugen stands for its classes (e.g. \foo lowpass), checked, as the names of
+		// the classes with their paths (of a class that loads a file) and the values of the stages of the ugens they come from
+		struct ResolvedStages {
+			std::vector<std::pair<std::string, std::string>> classes;
+			std::vector<std::vector<std::pair<std::string, std::string>>> values;
+		};
+		CmdOutput resolveStackClasses(const std::vector<std::string>& tokens, ResolvedStages& resolved);
+		// the resolved stages added to a stack (see addPyoStages()), and their stages set to the values they come with
+		CmdOutput addResolvedStages(const std::string& name, std::vector<Instrument::PyoStage>& stack, const ResolvedStages& resolved,
+				int voices, bool ugen);
+		// the classes of a stack or a ugen checked, as the names of the classes and their paths (of a class that loads a file)
+		CmdOutput checkPyoClasses(const std::vector<std::string>& classes, std::vector<std::pair<std::string, std::string>>& stages);
+		// the stages added to the stack of an instrument, or of a ugen, named without its backslash, with what the stages can be set to
+		// written to summary, a line for every stage
+		CmdOutput addPyoStages(const std::string& name, std::vector<Instrument::PyoStage>& stack,
+				const std::vector<std::pair<std::string, std::string>>& stages, int voices, bool ugen, std::string& summary);
+		// \ugen name {sineloop lowpass}: a stack of classes of Pyo that no instrument plays, made stopped, with play and stop
+		// (see _LiveLilyUgen in pyo_classes.cpp), by its name with its backslash
+		// with the amplitude of its tone generators (\name.amp), and where it plays (\name.pan, as Instrument::pan)
+		struct Ugen {
+			std::vector<Instrument::PyoStage> stages;
+			bool playing = false;
+			double amp = 0.5;
+			int pan = 0;
+		};
+		// the classes of \ugen and \ugenname.stack checked, without a number of notes (see resolveStackClasses())
+		CmdOutput checkUgenClasses(const std::vector<std::string>& classes, ResolvedStages& resolved);
+		std::map<std::string, Ugen> ugens;
+		// silences and removes all the ugens and envelopes (e.g. when the session is cleared)
+		void clearUgens();
+		// \env name {adsr 15 30 65 90}: an envelope, a Pyo object (see _LiveLilyEnv in pyo_classes.cpp) of a kind (adsr, ahdsr, hadsr,
+		// hahdsr, linenv, expenv) with its breakpoints in percentages of its duration (dur, in seconds), by its name with its backslash
+		struct Envelope {
+			std::string kind;
+			std::vector<std::string> points;
+			// in milliseconds
+			double dur = 1000;
+			// the values its shape goes between, from 0 to 1 (see \envname.range)
+			std::string low = "0", high = "1";
+		};
+		// the kind and the breakpoints of \env and of \envname.shape, all in curly brackets or none of them
+		// e.g. \env foo {adsr 15 30 65 90} or \env foo adsr 15 30 65 90, but not \env foo adsr {15 30 65 90}, or an error
+		CmdOutput envelopeArgs(const std::vector<std::string>& tokens, size_t first, const std::string& example, std::vector<std::string>& args);
+		std::map<std::string, Envelope> envelopes;
+		// the breakpoints of a kind of envelope checked, or its default ones if there are none, or an error
+		CmdOutput checkEnvelopeShape(const std::string& kind, std::vector<std::string>& points);
+		// starts pyo and runs the Python code of the stacks, ugens, and envelopes once (see pyoStackHelpers), or false if pyo can't start
+		bool readyPyoHelpers();
 		// \instname.pan left|right|center: the speakers the stack of the instrument plays from, in the Mixer of the stacks
 		// where an instrument plays, its stack of Pyo and its SoundFont: left, right, center, or a channel of the output from 1 (see Instrument::pan)
 		CmdOutput setPan(int instNdx, const std::string& where);
@@ -397,6 +457,8 @@ class Session
 		CmdOutput cmdContinue(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOsc(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOscserver(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdUgen(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdEnv(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdReturn(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdNuminsts(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdBarnum(CmdInput& cmdInput, int lineNum, int numLines);
@@ -413,6 +475,8 @@ class Session
 		CmdOutput cmdRandom(CmdInput& cmdInput, int lineNum, int numLines);
 		// converts a MIDI note number to a note of LiveLily, e.g. 60 to c' and 60.5 to cih'
 		CmdOutput cmdMtol(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdLtom(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdRound(CmdInput& cmdInput, int lineNum, int numLines);
 		// writes bars to a MusicXML or MIDI file (\barname.export, \loopname.export, and \score.export, see ScoreExporter)
 		// with the arguments of the method (the format and the path, if any), and the name of the file if there is no path
 		CmdOutput exportScore(const std::vector<ExportBar>& bars, const std::string& name, const std::vector<std::string>& args);
@@ -553,6 +617,8 @@ class Session
 		std::pair<bool, CmdOutput> isList(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<int, std::string> listItemExists(long listItemNdx, const std::string& listName);
 		std::pair<bool, CmdOutput> isOscClient(std::vector<std::string>& commands, int lineNum, int numLines);
+		std::pair<bool, CmdOutput> isUgen(std::vector<std::string>& commands, bool isMainCmd, int lineNum, int numLines);
+		std::pair<bool, CmdOutput> isEnvelope(std::vector<std::string>& commands);
 		std::pair<bool, CmdOutput> isOscServer(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isGroup(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isVariable(std::vector<std::string>& commands, bool isMainCmd, int lineNum, int numLines);

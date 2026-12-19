@@ -212,6 +212,124 @@ void Session::clearLists()
 }
 
 //--------------------------------------------------------------
+void Session::clearUgens()
+{
+	for (const auto& ugen : ugens) {
+		{ auto keywordIt = std::find(keywords.begin(), keywords.end(), ugen.first); if (keywordIt != keywords.end()) keywords.erase(keywordIt); }
+		commandsMap[livelily][ugen.first[1]].erase(ugen.first);
+#ifdef USEPYO
+		if (pyoSet) sharedData.pyo.eval("_livelily_ugen_remove_('" + ugen.first.substr(1) + "')");
+#endif
+	}
+	ugens.clear();
+	for (const auto& envelope : envelopes) {
+		{ auto keywordIt = std::find(keywords.begin(), keywords.end(), envelope.first); if (keywordIt != keywords.end()) keywords.erase(keywordIt); }
+		commandsMap[livelily][envelope.first[1]].erase(envelope.first);
+#ifdef USEPYO
+		if (pyoSet) sharedData.pyo.eval("_livelily_env_call_('" + envelope.first.substr(1) + "', 'stop')");
+#endif
+	}
+	envelopes.clear();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::envelopeArgs(const std::vector<std::string>& tokens, size_t first, const std::string& example, std::vector<std::string>& args)
+{
+	args.clear();
+	if (first < tokens.size() && tokens[first] == "{") {
+		if (tokens.back() != "}") return genError("unbalanced curly brackets, " + example);
+		args = {tokens.begin() + first + 1, tokens.end() - 1};
+	}
+	else {
+		args = {tokens.begin() + first, tokens.end()};
+	}
+	for (const std::string& arg : args) {
+		if (arg == "{" || arg == "}") {
+			return genErrorAt(arg, "the kind and the breakpoints go together in curly brackets, or are all written without them, " + example);
+		}
+	}
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+bool Session::readyPyoHelpers()
+{
+#ifndef USEPYO
+	return false;
+#else
+	initPyo();
+	if (!pyoSet) return false;
+	if (!pyoStackReady) {
+		// the number of outputs of the audio, for the Mixer of the stacks (see pyoStackHelpers)
+		sharedData.pyo.exec(("_livelily_outs_ = " + std::to_string(outChannels)).c_str());
+		sharedData.pyo.exec(pyoStackHelpers);
+		pyoStackReady = true;
+	}
+	return true;
+#endif
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::checkEnvelopeShape(const std::string& kind, std::vector<std::string>& points)
+{
+	// the breakpoints are percentages of the duration, in order, and the sustain a percentage of the amplitude
+	// e.g. adsr {15 30 65 90}: the attack until 15%, the decay until 30%, a sustain of 65%, and the release from 90% to the end
+	// and linenv and expenv pairs of a percentage and a value, from 0% to 100%, e.g. {0 0 10 1 80 0.5 100 0}
+	static const std::map<std::string, std::pair<std::vector<std::string>, std::string>> shapes = {
+		{"adsr", {{"10", "20", "70", "90"}, "the end of the attack, the end of the decay, the sustain level, and the start of the release"}},
+		{"ahdsr", {{"10", "20", "30", "70", "90"}, "the end of the attack, of the hold, of the decay, the sustain level, and the start of the release"}},
+		{"hadsr", {{"10", "20", "30", "70", "90"}, "the end of the hold, of the attack, of the decay, the sustain level, and the start of the release"}},
+		{"hahdsr", {{"10", "20", "30", "40", "70", "90"}, "the end of the first hold, of the attack, of the second hold, of the decay, the sustain level, and the start of the release"}},
+		{"linenv", {{"0", "0", "10", "1", "100", "0"}, "pairs of a percentage of the duration and a value, from 0 to 100"}},
+		{"expenv", {{"0", "0", "10", "1", "100", "0"}, "pairs of a percentage of the duration and a value, from 0 to 100"}}
+	};
+	auto shape = shapes.find(kind);
+	if (shape == shapes.end()) {
+		return genErrorAt(kind, kind + ": unknown kind of envelope, the kinds are adsr, ahdsr, hadsr, hahdsr, linenv, and expenv");
+	}
+	if (points.empty()) {
+		points = shape->second.first;
+		return CmdOutput();
+	}
+	std::string example;
+	for (const std::string& p : shape->second.first) example += (example.empty() ? "" : " ") + p;
+	example = kind + " {" + example + "}";
+	for (const std::string& p : points) {
+		if (!isNumber(p) && !isFloat(p)) return genErrorAt(p, "the breakpoints of " + kind + " are numbers, not " + p + ", e.g. " + example);
+	}
+	bool pairs = (kind == "linenv" || kind == "expenv");
+	if (pairs) {
+		if (points.size() < 4 || points.size() % 2 != 0) {
+			return genError(kind + " takes " + shape->second.second + ", at least two pairs, e.g. " + example);
+		}
+	}
+	else if (points.size() != shape->second.first.size()) {
+		return genError(kind + " takes " + std::to_string(shape->second.first.size()) + " breakpoints, " + shape->second.second + ", in percentages, e.g. " + example);
+	}
+	// the percentages of the duration, in order, and the sustain level (the one before the last) from 0 to 100
+	std::vector<size_t> times;
+	if (pairs) for (size_t i = 0; i < points.size(); i += 2) times.push_back(i);
+	else for (size_t i = 0; i < points.size(); i++) if (i != points.size() - 2) times.push_back(i);
+	double previous = 0;
+	for (size_t i : times) {
+		double pct = std::stod(points[i]);
+		if (pct < 0 || pct > 100) return genErrorAt(points[i], "the breakpoints of " + kind + " are percentages, from 0 to 100, not " + points[i]);
+		if (pct < previous) return genErrorAt(points[i], "the breakpoints of " + kind + " must be in order, " + points[i] + " comes after a greater one");
+		previous = pct;
+	}
+	if (pairs) {
+		if (std::stod(points.front()) != 0) return genErrorAt(points.front(), kind + " starts at 0%, not " + points.front() + "%");
+		if (std::stod(points[points.size() - 2]) != 100) return genErrorAt(points[points.size() - 2], kind + " ends at 100%, not " + points[points.size() - 2] + "%");
+	}
+	else {
+		const std::string& sustain = points[points.size() - 2];
+		double level = std::stod(sustain);
+		if (level < 0 || level > 100) return genErrorAt(sustain, "the sustain of " + kind + " is a percentage of the amplitude, from 0 to 100, not " + sustain);
+	}
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
 void Session::clearFunctions()
 {
 	for (auto it = functionIndexes.begin(); it != functionIndexes.end(); ++it) {
@@ -305,6 +423,9 @@ const std::map<Session::NameKind, std::vector<std::string>>& Session::nameMethod
 		{NameKind::loop, {"check", "export", "goto", "insert", "locate"}},
 		{NameKind::oscClient, {"send", "setup"}},
 		{NameKind::oscServer, {"map", "setup"}},
+		// and the stages of its stack (see Workspace::getMethodCompletions())
+		{NameKind::ugen, {"amp", "pan", "play", "stack", "stop"}},
+		{NameKind::envelope, {"dur", "play", "range", "shape", "stop"}},
 		{NameKind::variable, {"add", "div", "mod", "mul", "set", "sub", "val"}}
 	};
 	return names;
@@ -315,42 +436,22 @@ const std::vector<std::string>& Session::instrumentMethodNames()
 {
 	static const std::vector<std::string> names = {"accoffset", "ahead", "beatcolor", "brightness", "buffersize", "clicktrack", "cursor",
 		"fullscreen", "level", "listaudiodev", "midichan", "midiport", "note", "numbars", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
-		"setoutaudiodev", "size", "sndfont", "stack", "transpose", "update", "volume", "pan", "xnote"};
+		"setoutaudiodev", "size", "sndfont", "stack", "transpose", "ugen", "update", "volume", "pan", "xnote"};
 	return names;
 }
 
 //--------------------------------------------------------------
-CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
+CmdOutput Session::checkPyoClasses(const std::vector<std::string>& classes, std::vector<std::pair<std::string, std::string>>& stages)
 {
+	// the classes of a stack (\instname.stack) or of a ugen (\ugen), with the path of a class that loads a file
 #ifndef USEPYO
-	(void)instNdx;
 	(void)classes;
-	return genError("\"stack\" needs Python and pyo, which this LiveLily is built without");
+	(void)stages;
+	return genError("pyo is needed, which this LiveLily is built without");
 #else
-	Instrument& inst = sharedData.instruments[instNdx];
-	const std::string instName = inst.getName();
-	// the classes can be in curly brackets, as any arguments (e.g. \violin.stack {sineloop lowpass 3})
-	if (classes.size() >= 2 && classes.front() == "{" && classes.back() == "}") {
-		classes = {classes.begin() + 1, classes.end() - 1};
-		if (classes.empty()) return genError("\"stack\" takes the names of classes of Pyo, and the most notes it plays at once, e.g. sineloop lowpass 3");
-	}
-	// the most notes it plays at once, a number after the classes
-	int voices = (inst.pyoStack.empty() ? 1 : inst.pyoVoices);
-	if (!classes.empty() && (isNumber(classes.back()) || isFloat(classes.back()))) {
-		if (!isNumber(classes.back())) return genErrorAt(classes.back(), classes.back() + ": the most notes of a stack must be a whole number");
-		int given = std::stoi(classes.back());
-		if (given < 1 || given > 32) return genErrorAt(classes.back(), "the most notes of a stack must be between 1 and 32, not " + classes.back());
-		if (!inst.pyoStack.empty() && given != inst.pyoVoices) {
-			return genError(instName + "'s stack plays " + std::to_string(inst.pyoVoices) + " notes at most, which is set when it is made");
-		}
-		voices = given;
-		classes.pop_back();
-		if (classes.empty()) return genError("\"stack\" takes the names of classes of Pyo before the most notes, e.g. sineloop lowpass 3");
-	}
 	// all the classes are checked before any of them is stacked, and a class that loads a file (whose build() has a path, e.g. samp)
 	// takes its path after it, quoted or not, which can start with ~ for the home directory, or be relative to the data directory
 	// e.g. \violin.stack samp "kick.wav" lowpass, as \instname.sndfont takes its path
-	std::vector<std::pair<std::string, std::string>> stages;
 	static const std::regex pathParameter("def build\\(self[^)]*\\bpath\\b");
 	for (size_t i = 0; i < classes.size(); i++) {
 		const std::string& name = classes[i];
@@ -377,33 +478,43 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 		}
 		stages.push_back({name, path});
 	}
-	initPyo();
-	if (!pyoSet) return genError("pyo couldn't start");
-	if (!pyoStackReady) {
-		// the number of outputs of the audio, for the Mixer of the stacks (see pyoStackHelpers)
-		sharedData.pyo.exec(("_livelily_outs_ = " + std::to_string(outChannels)).c_str());
-		sharedData.pyo.exec(pyoStackHelpers);
-		pyoStackReady = true;
-	}
-	std::string summary;
-	for (const auto& [name, path] : stages) {
-		const std::string& code = pyoClasses.at(name);
-		if (pyoClassesDefined.find(name) == pyoClassesDefined.end()) {
+	return CmdOutput();
+#endif
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::addPyoStages(const std::string& name, std::vector<Instrument::PyoStage>& stack,
+		const std::vector<std::pair<std::string, std::string>>& stages, int voices, bool ugen, std::string& summary)
+{
+	// the stages of the stack of an instrument, or of a ugen, a Python object named after it (see pyoStackHelpers)
+#ifndef USEPYO
+	(void)name;
+	(void)stack;
+	(void)stages;
+	(void)voices;
+	(void)ugen;
+	(void)summary;
+	return genError("pyo is needed, which this LiveLily is built without");
+#else
+	if (!readyPyoHelpers()) return genError("pyo couldn't start");
+	for (const auto& [pyoClass, path] : stages) {
+		const std::string& code = pyoClasses.at(pyoClass);
+		if (pyoClassesDefined.find(pyoClass) == pyoClassesDefined.end()) {
 			sharedData.pyo.exec(code.c_str());
-			pyoClassesDefined.insert(name);
+			pyoClassesDefined.insert(pyoClass);
 		}
 		// the Python class, and the attribute of the object its build() returns, whose attributes the stage has
 		std::smatch className, innerName;
 		static const std::regex classPattern("class (\\w+)"), returnPattern("return self\\.(\\w+)");
 		if (!std::regex_search(code, className, classPattern) || !std::regex_search(code, innerName, returnPattern)) {
-			return genErrorAt(name, name + ": its class doesn't return an object of its own (return self.something)");
+			return genErrorAt(pyoClass, pyoClass + ": its class doesn't return an object of its own (return self.something)");
 		}
 		// the second stage of a class is called e.g. lowpass2
 		int sameClass = 0;
-		for (const Instrument::PyoStage& stage : inst.pyoStack) {
-			if (stage.pyoClass == name) sameClass++;
+		for (const Instrument::PyoStage& stage : stack) {
+			if (stage.pyoClass == pyoClass) sameClass++;
 		}
-		std::string stageName = (sameClass == 0 ? name : name + std::to_string(sameClass + 1));
+		std::string stageName = (sameClass == 0 ? pyoClass : pyoClass + std::to_string(sameClass + 1));
 		// the path as a string of Python, with its backslashes and quotes escaped
 		std::string pathArgument;
 		if (!path.empty()) {
@@ -414,14 +525,16 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 			}
 			pathArgument += "'";
 		}
-		std::string answer = sharedData.pyo.eval("_livelily_stack_add_('" + instName + "', '" + stageName + "', " + className[1].str() + ", '" +
-				innerName[1].str() + "', " + std::to_string(voices) + pathArgument + ")");
+		// a ugen has one voice, and plays no notes (see _LiveLilyUgen)
+		std::string answer = (ugen ?
+				sharedData.pyo.eval("_livelily_ugen_add_('" + name + "', '" + stageName + "', " + className[1].str() + ", '" + innerName[1].str() + "'" + pathArgument + ")") :
+				sharedData.pyo.eval("_livelily_stack_add_('" + name + "', '" + stageName + "', " + className[1].str() + ", '" +
+				innerName[1].str() + "', " + std::to_string(voices) + pathArgument + ")"));
 		if (startsWith(answer, "error: ")) return genErrorAt(stageName, stageName + ": " + answer.substr(7));
 		std::vector<std::string> attributes = tokenizeString(answer, "\n");
-		inst.pyoStack.push_back({stageName, name, attributes});
-		inst.pyoVoices = voices;
-		// the stage is a method of the instrument, colored as a method only after a dot (see methodsMap), so that the name of its class
-		// keeps the color of an argument of \instname.stack, and its attributes are its arguments, which the editor colours and completes
+		stack.push_back({stageName, pyoClass, attributes, path, {}});
+		// the stage is a method of the instrument or the ugen, colored as a method only after a dot (see methodsMap), so that the name of its class
+		// keeps the color of an argument of \instname.stack and \ugen, and its attributes are its arguments, which the editor colours and completes
 		methodsMap[stageName] = Colors::violet;
 		for (const std::string& attribute : attributes) {
 			if (!attribute.empty() && commandsMap[livelily][attribute[0]].find(attribute) == commandsMap[livelily][attribute[0]].end()) {
@@ -432,13 +545,76 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes)
 		for (const std::string& attribute : attributes) list += (list.empty() ? "" : ", ") + attribute;
 		summary += (summary.empty() ? "" : "\n") + stageName + ": " + list;
 	}
+	return CmdOutput();
+#endif
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes, bool make)
+{
+	const std::string method = (make ? "ugen" : "stack");
+#ifndef USEPYO
+	(void)instNdx;
+	(void)classes;
+	return genError("\"" + method + "\" needs Python and pyo, which this LiveLily is built without");
+#else
+	Instrument& inst = sharedData.instruments[instNdx];
+	const std::string instName = inst.getName();
+	// the stack is made with \instname.ugen, and \instname.stack adds to it
+	if (!make && inst.pyoStack.empty()) {
+		return genError("\\" + instName + " has no stack to add to, which is made with \\" + instName + ".ugen, e.g. \\" + instName + ".ugen {sineloop lowpass}");
+	}
+	// the classes can be in curly brackets, as any arguments (e.g. \violin.ugen {sineloop lowpass 3})
+	if (classes.size() >= 2 && classes.front() == "{" && classes.back() == "}") {
+		classes = {classes.begin() + 1, classes.end() - 1};
+		if (classes.empty()) return genError("\"" + method + "\" takes the names of classes of Pyo, and the most notes it plays at once, e.g. sineloop lowpass 3");
+	}
+	// the most notes it plays at once, a number after the classes, set when the stack is made
+	int voices = (make || inst.pyoStack.empty() ? 1 : inst.pyoVoices);
+	if (!classes.empty() && (isNumber(classes.back()) || isFloat(classes.back()))) {
+		if (!isNumber(classes.back())) return genErrorAt(classes.back(), classes.back() + ": the most notes of a stack must be a whole number");
+		int given = std::stoi(classes.back());
+		if (given < 1 || given > 32) return genErrorAt(classes.back(), "the most notes of a stack must be between 1 and 32, not " + classes.back());
+		if (!make && given != inst.pyoVoices) {
+			return genErrorAt(classes.back(), instName + "'s stack plays " + std::to_string(inst.pyoVoices) + (inst.pyoVoices == 1 ? " note" : " notes") +
+					" at most, which is set when it is made with \\" +
+					instName + ".ugen");
+		}
+		voices = given;
+		classes.pop_back();
+		if (classes.empty()) return genError("\"" + method + "\" takes the names of classes of Pyo before the most notes, e.g. sineloop lowpass 3");
+	}
+	// a ugen stands for its classes, which are copied with the values of their stages (e.g. \violin.ugen \foo)
+	ResolvedStages resolved;
+	CmdOutput checked = resolveStackClasses(classes, resolved);
+	if (checked.errorCode == 3) return checked;
+	if (resolved.classes.empty()) return genError("\"" + method + "\" takes the names of classes of Pyo, or of ugens, e.g. sineloop lowpass");
+	if (!readyPyoHelpers()) return genError("pyo couldn't start");
+	// a stack made again replaces the one it has
+	if (make && !inst.pyoStack.empty()) {
+		sharedData.pyo.eval("_livelily_stack_remove_('" + instName + "')");
+		inst.pyoStack.clear();
+		inst.pyoEnvelopes = false;
+	}
+	// the stages copied from ugens with envelopes (see addResolvedStages())
+	for (const auto& values : resolved.values) {
+		for (const auto& value : values) {
+			for (const std::string& token : tokenizeString(value.second, " ")) {
+				if (envelopes.find(token) != envelopes.end()) inst.pyoEnvelopes = true;
+			}
+		}
+	}
+	CmdOutput built = addResolvedStages(instName, inst.pyoStack, resolved, voices, false);
+	// the most notes are set with its first stage, also if a stage after it fails
+	if (!inst.pyoStack.empty()) inst.pyoVoices = voices;
+	if (built.errorCode == 3) return built;
 	// where it plays, if it was set before the stack was made (see \instname.pan)
 	if (inst.pan != 0) sharedData.pyo.eval("_livelily_stack_pan_('" + instName + "', " + std::to_string(inst.pan) + ")");
 	// and its level, if it was set before (see \instname.level)
 	if (inst.level >= 0) sharedData.pyo.eval("_livelily_stack_level_('" + instName + "', " + std::to_string(inst.level) + ")");
 	// the sequencer sends the notes of the instrument to its stack, as with \instname.sendto python
 	inst.setSendToPython(true);
-	return genNote(summary);
+	return built;
 #endif
 }
 
@@ -495,18 +671,30 @@ bool Session::isPyoStageName(const std::string& name)
 //--------------------------------------------------------------
 CmdOutput Session::setPyoStage(int instNdx, const std::string& stageName, std::vector<std::string> args)
 {
+	Instrument& inst = sharedData.instruments[instNdx];
+	CmdOutput set = setStackStage(inst.getName(), inst.pyoStack, stageName, args, true);
+	if (set.errorCode != 3 && std::any_of(args.begin(), args.end(), [&](const std::string& a) { return envelopes.find(a) != envelopes.end(); })) {
+		inst.pyoEnvelopes = true;
+	}
+	return set;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::setStackStage(const std::string& name, std::vector<Instrument::PyoStage>& stack, const std::string& stageName,
+		std::vector<std::string> args, bool followsNotes)
+{
 #ifndef USEPYO
-	(void)instNdx;
-	(void)stageName;
+	(void)name;
+	(void)stack;
 	(void)args;
+	(void)followsNotes;
 	return genError("\"" + stageName + "\" needs Python and pyo, which this LiveLily is built without");
 #else
-	Instrument& inst = sharedData.instruments[instNdx];
-	const Instrument::PyoStage* stage = nullptr;
-	for (const Instrument::PyoStage& s : inst.pyoStack) {
+	Instrument::PyoStage* stage = nullptr;
+	for (Instrument::PyoStage& s : stack) {
 		if (s.name == stageName) stage = &s;
 	}
-	if (stage == nullptr) return genErrorAt(stageName, stageName + ": no such stage in the stack of " + inst.getName());
+	if (stage == nullptr) return genErrorAt(stageName, stageName + ": no such stage in the stack of " + name);
 	std::string attributes;
 	for (const std::string& attribute : stage->attributes) attributes += (attributes.empty() ? "" : ", ") + attribute;
 	// the arguments can be in curly brackets, all of them, or the value after the attribute, as any arguments
@@ -523,16 +711,52 @@ CmdOutput Session::setPyoStage(int instNdx, const std::string& stageName, std::v
 	if (std::find(stage->attributes.begin(), stage->attributes.end(), attribute) == stage->attributes.end()) {
 		return genErrorAt(attribute, attribute + ": " + stageName + " has no such attribute, its attributes are " + attributes);
 	}
+	// an envelope (see \env), or an envelope times a number (e.g. \foo.lowpass freq {\myenv * 2000}, or {2000 * \myenv})
+	// a ugen takes it, and it is started on its own, and an instrument a copy of it, which its notes start
+	auto isEnvelope = [&](const std::string& token) { return envelopes.find(token) != envelopes.end(); };
+	auto isValue = [&](const std::string& token) { return isNumber(token) || isFloat(token); };
+	std::string envToken, factor;
+	if (args.size() == 2 && isEnvelope(args[1])) {
+		envToken = args[1];
+	}
+	else if (args.size() == 4 && args[2] == "*" && isEnvelope(args[1]) && isValue(args[3])) {
+		envToken = args[1];
+		factor = args[3];
+	}
+	else if (args.size() == 4 && args[2] == "*" && isValue(args[1]) && isEnvelope(args[3])) {
+		envToken = args[3];
+		factor = args[1];
+	}
+	else if (args.size() > 2 && std::any_of(args.begin() + 1, args.end(), isEnvelope)) {
+		return genErrorAt(attribute, attribute + " takes an envelope alone, or times a number, e.g. {\\myenv * 2000}");
+	}
+	if (!envToken.empty()) {
+		std::string answer = sharedData.pyo.eval("_livelily_stack_env_('" + name + "', '" + stageName + "', '" + attribute + "', '" +
+				envToken.substr(1) + "', " + (followsNotes ? "True" : "False") + (factor.empty() ? "" : ", " + factor) + ")");
+		if (startsWith(answer, "error: ")) return genError(stageName + " " + attribute + ": " + answer.substr(7));
+		// kept for a copy of the stage, as a number is, as its tokens with spaces
+		std::string written = envToken + (factor.empty() ? "" : " * " + factor);
+		auto kept = std::find_if(stage->values.begin(), stage->values.end(), [&](const auto& v) { return v.first == attribute; });
+		if (kept != stage->values.end()) kept->second = written;
+		else stage->values.push_back({attribute, written});
+		return CmdOutput();
+	}
 	// a value of more than one token is an expression of the note written with spaces (e.g. note / 2), which is joined
 	// and anything else is more than one value (e.g. two numbers), which would be joined into another number
 	std::string value;
 	for (size_t i = 1; i < args.size(); i++) value += args[i];
+	// a ugen plays no notes, so its values are numbers (see \ugen)
+	if (!followsNotes && (args.size() > 2 || (!isNumber(value) && !isFloat(value)))) {
+		std::string written;
+		for (size_t i = 1; i < args.size(); i++) written += (i > 1 ? " " : "") + args[i];
+		return genErrorAt(args.size() > 2 ? attribute : value, attribute + " takes one value, a number or an envelope (see \\env), not " + written);
+	}
 	if (args.size() > 2 && value.find("note") == std::string::npos) {
 		return genErrorAt(attribute, attribute + " takes one value, a number, or an expression of the note (e.g. note / 2), in curly brackets if it has spaces");
 	}
 	std::string call;
 	if (isNumber(value) || isFloat(value)) {
-		call = "_livelily_stack_set_('" + inst.getName() + "', '" + stageName + "', '" + attribute + "', " + value + ")";
+		call = "_livelily_stack_set_('" + name + "', '" + stageName + "', '" + attribute + "', " + value + ")";
 	}
 	else {
 		// an expression of the frequency of the note, with numbers, note, + - * /, and brackets only, so that it can't run any other Python
@@ -544,14 +768,83 @@ CmdOutput Session::setPyoStage(int instNdx, const std::string& stageName, std::v
 			else hasNote = true;
 		}
 		if (!valid || !hasNote) {
-			return genErrorAt(value, value + ": the value of " + attribute + " must be a number, or an expression of the note (e.g. note/2)");
+			return genErrorAt(value, value + ": the value of " + attribute + " must be a number, an expression of the note (e.g. note/2), or an envelope (see \\env)");
 		}
-		call = "_livelily_stack_follow_('" + inst.getName() + "', '" + stageName + "', '" + attribute + "', '" + value + "')";
+		call = "_livelily_stack_follow_('" + name + "', '" + stageName + "', '" + attribute + "', '" + value + "')";
 	}
 	std::string answer = sharedData.pyo.eval(call);
 	if (startsWith(answer, "error: ")) return genError(stageName + " " + attribute + ": " + answer.substr(7));
+	// a number is kept, for a copy of the stage (see Instrument::PyoStage), and an expression of the note leaves it out
+	auto kept = std::find_if(stage->values.begin(), stage->values.end(), [&](const auto& v) { return v.first == attribute; });
+	if (isNumber(value) || isFloat(value)) {
+		if (kept != stage->values.end()) kept->second = value;
+		else stage->values.push_back({attribute, value});
+	}
+	else if (kept != stage->values.end()) {
+		stage->values.erase(kept);
+	}
 	return CmdOutput();
 #endif
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::resolveStackClasses(const std::vector<std::string>& tokens, ResolvedStages& resolved)
+{
+	// the classes between the names of ugens are checked together, as a class that loads a file takes the path after it
+	std::vector<std::string> pending;
+	auto flush = [&]() {
+		if (pending.empty()) return CmdOutput();
+		std::vector<std::pair<std::string, std::string>> stages;
+		CmdOutput checked = checkPyoClasses(pending, stages);
+		pending.clear();
+		if (checked.errorCode == 3) return checked;
+		for (const auto& stage : stages) {
+			resolved.classes.push_back(stage);
+			resolved.values.push_back({});
+		}
+		return CmdOutput();
+	};
+	for (const std::string& token : tokens) {
+		auto ugen = ugens.find(token);
+		if (ugen == ugens.end()) {
+			// a name with a backslash that is not a ugen (e.g. an instrument)
+			if (startsWith(token, "\\")) {
+				return genErrorAt(token, token + " is not a ugen, a stack takes the names of classes of Pyo, or of ugens (see \\ugen)");
+			}
+			pending.push_back(token);
+			continue;
+		}
+		CmdOutput flushed = flush();
+		if (flushed.errorCode == 3) return flushed;
+		// a ugen with no stages has nothing to copy (see cmdUgen())
+		for (const Instrument::PyoStage& stage : ugen->second.stages) {
+			resolved.classes.push_back({stage.pyoClass, stage.path});
+			resolved.values.push_back(stage.values);
+		}
+	}
+	return flush();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::addResolvedStages(const std::string& name, std::vector<Instrument::PyoStage>& stack, const ResolvedStages& resolved,
+		int voices, bool ugen)
+{
+	size_t first = stack.size();
+	std::string summary;
+	CmdOutput built = addPyoStages(name, stack, resolved.classes, voices, ugen, summary);
+	if (built.errorCode == 3) return built;
+	// the stages copied from ugens are set as their stages are (e.g. \foo.sineloop feedback 0.3)
+	for (size_t i = 0; i < resolved.values.size() && first + i < stack.size(); i++) {
+		std::string stageName = stack[first + i].name;
+		for (const auto& [attribute, value] : resolved.values[i]) {
+			// a value of more than one token is an envelope times a number (e.g. \myenv * 2000)
+			std::vector<std::string> args = {attribute};
+			for (const std::string& token : tokenizeString(value, " ")) args.push_back(token);
+			CmdOutput set = setStackStage(name, stack, stageName, args, !ugen);
+			if (set.errorCode == 3) return set;
+		}
+	}
+	return genNote(summary);
 }
 
 //--------------------------------------------------------------

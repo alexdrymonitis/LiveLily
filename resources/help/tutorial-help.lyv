@@ -194,7 +194,7 @@ MIDI port (see \help \insts). If this LiveLily is built
 with Python and Pyo, an instrument can also play its own
 sound, made of a tone generator, filters, and effects:
 
-\cello.stack {sineloop lowpass}
+\cello.ugen {sineloop lowpass}
 \cello.lowpass freq {note * 3}
 
 \help \insts lists the tone generators, filters, and

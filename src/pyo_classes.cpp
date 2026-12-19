@@ -472,6 +472,10 @@ class _LiveLilyStack:
 		self.pan = 0
 		# the gain of its level (see setLevel())
 		self.level = 1.0
+		# whether its objects play: a stack of an instrument always plays, and a ugen when it is played (see _LiveLilyUgen)
+		self.running = True
+		# the envelopes its attributes are set to, by stage and attribute (see setEnv())
+		self.envs = {}
 
 	def setPan(self, pan):
 		self.pan = pan
@@ -542,8 +546,9 @@ class _LiveLilyStack:
 
 	def route(self):
 		generators = [s["obj"] for s in self.stages if s["generator"]]
-		for g in generators:
-			_livelily_play_(g, False)
+		if self.running:
+			for g in generators:
+				_livelily_play_(g, False)
 		# with more voices, the streams of the generators by the gains of the voices, so that the voices without a note are silent
 		# a generator without frequencies (e.g. samp, noise) has one stream, which goes to the first voice only, as the effects after it
 		# have a stream for every voice, and would otherwise copy it into all of them, which sounds as loud as the number of voices
@@ -569,8 +574,11 @@ class _LiveLilyStack:
 				mixer.delInput(self.name)
 				self.mono = None
 			if last is not None:
-				_livelily_play_(last, False)
+				if self.running:
+					_livelily_play_(last, False)
 				self.mono = Mix(last, voices=1)
+				if not self.running:
+					self.mono.stop()
 				mixer.addInput(self.name, self.mono)
 				self.applyPan()
 			self.output = last
@@ -603,12 +611,269 @@ class _LiveLilyStack:
 
 	def set(self, name, attr, value):
 		self.follow.pop((name, attr), None)
+		self.envs.pop((name, attr), None)
 		setattr(self.stage(name)["inner"], attr, value)
+
+	def setEnv(self, name, attr, env, copy, factor=None):
+		# an attribute that follows an envelope (see \env): a ugen takes the envelope itself, which is started on its own, and an
+		# instrument a copy of it, which every note starts, lasting as long as the note (see triggerEnvs()), times a factor if it has one
+		if copy:
+			env = env.copy()
+		self.follow.pop((name, attr), None)
+		self.envs[(name, attr)] = env
+		setattr(self.stage(name)["inner"], attr, env if factor is None else env * factor)
+
+	def triggerEnvs(self, dur):
+		# the envelopes of a note of an instrument, of its duration in seconds
+		for env in self.envs.values():
+			env.playFor(dur)
+
+	def remove(self):
+		# when it is made again, or the session is cleared: silent at once, and out of the Mixer
+		self.running = False
+		for s in self.stages:
+			_livelily_halt_(s["obj"])
+		if self.mono is not None:
+			self.mono.stop()
+			_livelily_the_mixer_().delInput(self.name)
+			self.mono = None
 
 	def followNote(self, name, attr, expression):
 		# an expression of the note's frequency (e.g. note/2), which LiveLily has checked has only numbers, note, and arithmetic
+		self.envs.pop((name, attr), None)
 		code = compile(expression, "<livelily>", "eval")
 		self.follow[(name, attr)] = lambda note, code=code: eval(code, {"__builtins__": {}}, {"note": note})
+
+def _livelily_halt_(obj):
+	# stops an object of a class of LiveLily at once, with its envelope and the objects inside it, without a release
+	for o in getattr(obj, "_internal", []) + getattr(obj, "_gated", []):
+		o.stop()
+	PyoObject.stop(obj)
+
+class _LiveLilyUgen(_LiveLilyStack):
+	# a stack of \ugen, which no instrument plays: it is made stopped, and play() starts it, its generators at the amplitude
+	# of their classes, and stop() releases its generators, while its effects go on, so that the tails of reverbs and delays sound
+	def __init__(self, name):
+		_LiveLilyStack.__init__(self, name, 1)
+		self.running = False
+		# the amplitude of its tone generators (see setAmp())
+		self.amp = 0.5
+
+	def add(self, name, cls, inner, path=None):
+		# a stage added while it plays plays at once (see \ugenname.stack), and otherwise it waits for play()
+		attributes = _LiveLilyStack.add(self, name, cls, inner, path)
+		stage = self.stages[-1]
+		if not self.running:
+			_livelily_halt_(stage["obj"])
+		elif stage["generator"]:
+			self.startGenerator(stage)
+		else:
+			stage["obj"].play()
+		return attributes
+
+	def startGenerator(self, stage):
+		# its envelope starts at the amplitude of the ugen
+		stage["obj"].play()
+		stage["obj"].setAmp(self.amp)
+
+	def play(self, *args):
+		self.running = True
+		for s in self.stages:
+			if not s["generator"]:
+				s["obj"].play()
+		if self.mono is not None:
+			self.mono.play()
+		for s in self.stages:
+			if s["generator"]:
+				self.startGenerator(s)
+		return self
+
+	def setAmp(self, amp):
+		# the amplitude of its tone generators, the level of their envelopes, which changes without starting them again
+		# (of a sound file, samp, its TrigEnv), but an amplitude after 0 starts them, as 0 releases them
+		was = self.amp
+		self.amp = amp
+		for s in self.stages:
+			if not s["generator"]:
+				continue
+			env = getattr(s["obj"], "adsr", None) or getattr(s["obj"], "trigenv", None)
+			if self.running and (env is None or was == 0 or amp == 0):
+				s["obj"].setAmp(amp)
+			elif env is not None:
+				env.mul = amp
+		return self
+
+	def stop(self, *args):
+		self.running = False
+		for s in self.stages:
+			if s["generator"]:
+				s["obj"].stop()
+		return self
+
+def _livelily_ugen_add_(name, stage, cls, inner, path=None):
+	try:
+		ugen = globals().get(name)
+		if not isinstance(ugen, _LiveLilyUgen):
+			ugen = _LiveLilyUgen(name)
+			globals()[name] = ugen
+		return "\n".join(ugen.add(stage, cls, inner, path))
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_ugen_remove_(name):
+	try:
+		ugen = globals().get(name)
+		if isinstance(ugen, _LiveLilyUgen):
+			ugen.remove()
+			del globals()[name]
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_stack_remove_(name):
+	# the stack of an instrument made again (see \instname.ugen)
+	try:
+		stack = globals().get(name)
+		if isinstance(stack, _LiveLilyStack):
+			stack.remove()
+			del globals()[name]
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_ugen_amp_(name, amp):
+	try:
+		globals()[name].setAmp(amp)
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_ugen_play_(name, play):
+	try:
+		ugen = globals()[name]
+		ugen.play() if play else ugen.stop()
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+class _LiveLilyEnv(PyoObject):
+	# an envelope of \env, a Pyo object that other Pyo objects can take (e.g. Sine(mul=myenv)), which lasts dur seconds from play()
+	# adsr is an Adsr, and the others a table read by a TrigEnv: ahdsr, hadsr, and hahdsr are made of a LinTable, and linenv and expenv
+	# of a LinTable and an ExpTable; the breakpoints are percentages of dur (see shapePoints()), and of the amplitude for the sustain
+	# a new shape (setShape()) and duration (setDur()) change the objects it has, so that the objects that take it follow it
+	SIZE = 8192
+
+	def __init__(self, kind, points, dur=1.0):
+		PyoObject.__init__(self)
+		self._kind = kind
+		self._dur = dur
+		self._points = list(points)
+		# the copies of it that instruments play (see copy()), which follow its shape and its range
+		self._copies = []
+		# the values its shape goes between, 0 and 1 by default (see setRange())
+		self._range = (0.0, 1.0)
+		if kind == "adsr":
+			self._env = Adsr(dur=dur)
+			self.applyAdsr()
+		else:
+			self._trig = Trig()
+			self._trig.stop()
+			table = (ExpTable if kind == "expenv" else LinTable)
+			self._table = table(self.tablePoints(), size=self.SIZE)
+			self._env = TrigEnv(self._trig, self._table, dur=dur)
+		self._base_objs = self._env.getBaseObjects()
+
+	def setRange(self, low, high):
+		# a value of its shape from 0 to 1 goes from low to high (e.g. 0 to 1 of an adsr to 200 to 2000 Hz of a filter)
+		self._range = (low, high)
+		self._env.mul = high - low
+		self._env.add = low
+		for c in self._copies:
+			c.setRange(low, high)
+
+	def tablePoints(self):
+		# the breakpoints as pairs of a percentage of the duration and a value, and as pairs of an index of the table and a value
+		p = self._points
+		if self._kind == "ahdsr":
+			pairs = [(0, 0), (p[0], 1), (p[1], 1), (p[2], p[3] / 100.0), (p[4], p[3] / 100.0), (100, 0)]
+		elif self._kind == "hadsr":
+			pairs = [(0, 0), (p[0], 0), (p[1], 1), (p[2], p[3] / 100.0), (p[4], p[3] / 100.0), (100, 0)]
+		elif self._kind == "hahdsr":
+			pairs = [(0, 0), (p[0], 0), (p[1], 1), (p[2], 1), (p[3], p[4] / 100.0), (p[5], p[4] / 100.0), (100, 0)]
+		else:
+			pairs = [(p[i], p[i + 1]) for i in range(0, len(p), 2)]
+		return [(int(round(pct / 100.0 * (self.SIZE - 1))), float(value)) for pct, value in pairs]
+
+	def applyAdsr(self):
+		# attack until the first percentage, decay until the second, the sustain level, and the release from the fourth to the end
+		a, d, s, r = self._points
+		self._env.setAttack(a / 100.0 * self._dur)
+		self._env.setDecay((d - a) / 100.0 * self._dur)
+		self._env.setSustain(s / 100.0)
+		self._env.setRelease((100 - r) / 100.0 * self._dur)
+		self._env.setDur(self._dur)
+
+	def setShape(self, points):
+		self._points = list(points)
+		if self._kind == "adsr":
+			self.applyAdsr()
+		else:
+			self._table.replace(self.tablePoints())
+		for c in self._copies:
+			c.setShape(points)
+
+	def copy(self):
+		c = _LiveLilyEnv(self._kind, self._points, self._dur)
+		c.setRange(*self._range)
+		self._copies.append(c)
+		return c
+
+	def playFor(self, dur):
+		# started with a duration in seconds, e.g. of a note
+		self.setDur(dur)
+		return self.play()
+
+	def setDur(self, dur):
+		self._dur = dur
+		if self._kind == "adsr":
+			self.applyAdsr()
+		else:
+			self._env.setDur(dur)
+
+	def play(self, dur=0, delay=0):
+		# starts it from its beginning
+		if self._kind == "adsr":
+			self._env.play()
+		else:
+			self._env.play()
+			self._trig.play()
+		return self
+
+	def stop(self, wait=0):
+		# an adsr releases, and a table stops at once
+		self._env.stop()
+		return self
+
+def _livelily_env_(name, kind, points, dur):
+	try:
+		globals()[name] = _LiveLilyEnv(kind, points, dur)
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_stack_env_(name, stage, attr, env, copy, factor=None):
+	try:
+		_livelily_stack_(name).setEnv(stage, attr, globals()[env], copy, factor)
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_env_call_(name, method, *args):
+	try:
+		getattr(globals()[name], method)(*args)
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
 
 def _livelily_stack_(name, voices=1):
 	stack = globals().get(name)

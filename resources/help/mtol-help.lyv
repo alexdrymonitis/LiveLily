@@ -1,6 +1,6 @@
 \mtol (MIDI to LiveLily) converts a MIDI note number to a
 note of LiveLily. It takes one argument, the MIDI note
-number, from 0 to 127:
+number, from 0 to 127 (\ltom converts a note back):
 
 \print \mtol 60
 

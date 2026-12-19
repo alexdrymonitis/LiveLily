@@ -206,6 +206,8 @@ class Sequencer
 		bool hasArticulation(Instrument& inst, int bar, int noteNdx, int articulation);
 		void startAccentDrop(Instrument& inst, float from, float to);
 		void startTrill(Instrument& inst, int bar, int noteNdx, int velocity);
+		// how long a note sounds, in milliseconds, its duration at the tempo of its bar shortened by its articulation
+		int64_t noteSoundMs(Instrument& inst, int bar, int noteNdx);
 		void stopTrill(Instrument& inst);
 		void runArticulations(int instNdx);
 		// sends the dynamic of an instrument during a crescendo or diminuendo

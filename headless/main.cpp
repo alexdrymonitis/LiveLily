@@ -30,6 +30,7 @@ std::unique_ptr<AudioStream> makeTestAudioStream();
 namespace {
 
 // a window that paints nothing, as large as the app's in test mode (1350 by 900 pixels, and DroidSansMono at 18 points)
+// the app starts wider otherwise (1440 pixels, see desktop/main_component.cpp)
 class HeadlessWindow : public AppWindow
 {
 	public:

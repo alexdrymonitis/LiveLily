@@ -1,0 +1,25 @@
+\ltom (LiveLily to MIDI) converts a note of LiveLily to a
+MIDI note number, the inverse of \mtol. It takes one
+argument, a note:
+
+\print \ltom c'
+
+prints 60. A note is its letter, its accidentals (is, es,
+ih, eh, which can be combined, e.g. fisih), and its octave
+marks: c is 48, c'' is 72, bes, is 46, and fisis is 55.
+
+A quarter tone gives half a MIDI note, so cih' is 60.5, and
+deh'' is 73.5.
+
+An argument that is not a note, has a duration (e.g. c'4),
+mixes ' and , or is outside the range of MIDI notes, from 0
+to 127, gives an error.
+
+The note can be in double quotes, as a variable holds it,
+and \mtol turns the number back to a note, so a note can be
+moved by a number of semitones:
+
+\var n "c'"
+\print \mtol {\add \ltom \n 7}
+
+prints g'.

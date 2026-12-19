@@ -57,13 +57,19 @@ class Instrument
 		// the stages of the stack of Pyo objects of the instrument (see \instname.stack), in their order: the name of each stage
 		// (the name of its class in LiveLily, e.g. lowpass, numbered from the second one of a class, e.g. lowpass2)
 		// the class, and the attributes that can be set (e.g. \instname.lowpass freq 1000)
+		// with the path of the sound file of a class that loads one (e.g. samp), and the numbers its attributes are set to, by attribute
+		// in the order they were first set, which a copy of it is set to too (e.g. \instname.ugen \foo)
 		struct PyoStage
 		{
 			std::string name;
 			std::string pyoClass;
 			std::vector<std::string> attributes;
+			std::string path;
+			std::vector<std::pair<std::string, std::string>> values;
 		};
 		std::vector<PyoStage> pyoStack;
+		// whether an attribute of its stack follows an envelope (e.g. \violin.fm index \myenv), which every note starts (see \env)
+		bool pyoEnvelopes = false;
 		// the most notes the stack plays at once (see \instname.stack), set when it is made
 		int pyoVoices = 1;
 		// where the instrument plays (its stack of Pyo and its SoundFont): 0 for center (the first two channels of the output, the main left

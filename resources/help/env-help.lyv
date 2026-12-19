@@ -1,0 +1,97 @@
+\env makes an envelope, a Pyo object that the attributes of
+ugens and of the stacks of instruments can follow, as can
+other Pyo objects in a Python pane. This needs a LiveLily
+built with Python and pyo. It takes a name and the kind of
+the envelope, with its breakpoints, all in curly brackets,
+or all without them:
+
+\env foo {adsr 15 30 65 90}
+\env foo adsr 15 30 65 90
+
+The breakpoints of adsr, ahdsr, hadsr, and hahdsr are
+percentages: of the duration of the envelope for the times,
+and of the amplitude for the sustain level. The adsr above
+rises until 15% of its duration (the attack), falls until
+30% (the decay) to 65% of the amplitude (the sustain), and
+from 90% falls to 0 at the end (the release, the last 10%).
+
+ahdsr holds the peak after the attack, hadsr holds 0 before
+the attack, and hahdsr does both, so they take the end of
+every part, in order, then the sustain level, and the start
+of the release:
+
+\env foo {ahdsr 10 20 30 70 90}
+\env foo {hadsr 10 20 30 70 90}
+\env foo {hahdsr 10 20 30 40 70 90}
+
+The ahdsr above rises until 10%, holds until 20%, falls
+until 30% to 70% of the amplitude, and releases from 90%.
+
+linenv and expenv take pairs of a percentage of the
+duration and a value, from 0% to 100%, which linenv joins
+with straight lines, and expenv with exponential curves:
+
+\env foo {linenv 0 0 10 0.2 50 1 80 0.75 100 0}
+
+Without breakpoints, a kind has default ones, e.g. \env foo
+adsr is adsr {10 20 70 90}.
+
+An envelope lasts one second, which its percentages are of,
+and its duration is set in milliseconds with dur:
+
+\foo.dur 2000
+
+Its breakpoints are set again with shape, of the same kind
+(another kind is made with \env again):
+
+\foo.shape {10 20 50 80}
+
+An attribute of a stage of a ugen (see \help \ugen) follows
+an envelope given in place of a number:
+
+\ugen bar {fm lowpass}
+\bar.fm index \foo
+
+The envelope is started on its own, with \foo.play, and
+lasts its dur. An attribute of the stack of an instrument
+follows a copy of the envelope instead, which every note of
+the instrument starts, and which lasts as long as the note
+sounds, whatever its dur:
+
+\inst1.fm index \foo
+
+The copies follow the shape and the range of the envelope,
+e.g. after \foo.shape. A ugen copied to an instrument (e.g.
+\inst1.ugen \bar) gives the instrument copies of its
+envelopes too. A chord shares one copy.
+
+The values of an envelope are those of its shape, from 0 to
+1 for adsr, ahdsr, hadsr, and hahdsr, and the values of the
+pairs of linenv and expenv. range sets the values it goes
+between instead, so that 0 becomes the first and 1 the
+second, e.g. a filter from 200 to 2000 Hz:
+
+\foo.range 200 2000
+\inst1.lowpass freq \foo
+
+An envelope rests at the first value of its range when it
+doesn't play. An attribute can also follow an envelope
+times a number, in curly brackets, which scales it where it
+is used, while the envelope stays as it is:
+
+\inst1.fm index {\foo * 8}
+
+play starts it from its beginning, and stop stops it, an
+adsr with its release, and the others at once:
+
+\foo.play
+\foo.stop
+
+Its name is letters, digits, and _, starting with a letter
+or _, as it is also a Python object, e.g. in a Python pane:
+
+a = Sine(440, mul=foo).out()
+
+Made again with the same name, an envelope is replaced, and
+keeps its duration, while the Pyo objects that took the one
+it replaces keep that one.

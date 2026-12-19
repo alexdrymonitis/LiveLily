@@ -1,0 +1,66 @@
+\ugen makes a stack of classes of Pyo, as \instname.ugen
+does (see \help \insts), which no instrument plays. This
+needs a LiveLily built with Python and pyo. It takes a name
+and the classes, a tone generator followed by the filters
+and effects its sound goes through, in order:
+
+\ugen foo {sineloop lowpass}
+
+This makes \foo, which is stopped. LiveLily prints the
+attributes of each of its stages, which are set with the
+name of the stage, the attribute, and its value:
+
+\foo.sineloop freq 220
+\foo.sineloop feedback 0.3
+\foo.lowpass freq 800
+
+A value is a number, as a ugen plays no notes, or an
+envelope (see \help \env), which is started on its own. To
+start and stop it, call:
+
+\foo.play
+\foo.stop
+
+play starts its tone generators, and stop releases them,
+while its filters and effects go on, so that the tails of
+reverbs and delays sound.
+
+The amplitude of its tone generators, from 0 to 1, is set
+with amp (0.5 by default), at once, also while it plays:
+
+\foo.amp 0.2
+
+A ugen plays from both speakers, mixed with the stacks of
+the instruments. As with \instname.pan, it can play from
+left, right, center (the default), or a channel of the
+output, by its number from 1:
+
+\foo.pan left
+
+More classes are added after the ones it has with stack,
+and play at once if it plays:
+
+\foo.stack {lowpass freeverb}
+
+An instrument plays a copy of a ugen with \instname.ugen,
+with the values of its attributes, while the ugen stays as
+it is, and is played and stopped on its own:
+
+\inst1.ugen \foo
+
+A ugen can also be made of other ugens, or of itself, e.g.
+\ugen bar {\foo freeverb}, and added to with them, e.g.
+\bar.stack \foo.
+
+A ugen can have more than one tone generator, and a class
+can be stacked more than once, as in a stack (e.g. lowpass
+and lowpass2). It takes no number of notes, as it plays no
+notes. Made again with the same name, a ugen is replaced,
+keeps its amp and pan, and plays if the one it replaces
+played:
+
+\ugen foo {sine lowpass}
+
+Its name is letters, digits, and _, starting with a letter
+or _, as it is also a Python object, which a Python pane
+can call, e.g. foo.play().

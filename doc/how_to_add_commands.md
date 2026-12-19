@@ -180,7 +180,7 @@ If the instrument's state grows, add the field to `Instrument` (`src/instrument.
 Add the name to `Session::instrumentMethodNames()` (`src/session.cpp`). This list:
 
 - gives the methods to autocompletion, for instruments and groups;
-- keeps the stages of a Pyo stack (`\violin.stack ...`) from taking a method's name.
+- keeps the stages of a Pyo stack (`\violin.ugen ...`) from taking a method's name.
 
 ### 3. Colour it
 

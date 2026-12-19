@@ -1669,6 +1669,8 @@ Session::NameKind Session::nameKind(const std::string& name)
 	if (oscClients.find(name) != oscClients.end()) return NameKind::oscClient;
 	if (oscServers.find(name) != oscServers.end()) return NameKind::oscServer;
 	if (instGroups.find(name) != instGroups.end()) return NameKind::group;
+	if (ugens.find(name) != ugens.end()) return NameKind::ugen;
+	if (envelopes.find(name) != envelopes.end()) return NameKind::envelope;
 	return NameKind::none;
 }
 
@@ -1713,7 +1715,7 @@ std::string Session::nameTakenError(const std::string& name, NameKind kind)
 	static const std::map<NameKind, std::string> kindNames = {
 		{NameKind::variable, "a variable"}, {NameKind::instrument, "an instrument"}, {NameKind::loop, "a bar or loop"},
 		{NameKind::function, "a function"}, {NameKind::list, "a list"}, {NameKind::oscClient, "an OSC client"},
-		{NameKind::oscServer, "an OSC server"}, {NameKind::group, "a group"}
+		{NameKind::oscServer, "an OSC server"}, {NameKind::group, "a group"}, {NameKind::ugen, "a ugen"}, {NameKind::envelope, "an envelope"}
 	};
 	if (errorCause.empty()) errorCause = name.substr(1);
 	return name.substr(1) + " can't be the name of " + kindNames.at(kind) + ", " + name + " is " + kindNames.at(existing);
@@ -1850,7 +1852,8 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 	// and with nothing after it, stands for itself, as a variable stands for its value (see methodSpecs)
 	if (!cmdInput.isMainCmd && cmdInput.inputVec.size() == 1 && cmdInput.inputVec[0].find('.') == std::string::npos) {
 		NameKind kind = nameKind(name);
-		if (kind == NameKind::instrument || kind == NameKind::group || kind == NameKind::oscClient || kind == NameKind::oscServer) {
+		if (kind == NameKind::instrument || kind == NameKind::group || kind == NameKind::oscClient || kind == NameKind::oscServer ||
+				kind == NameKind::ugen || kind == NameKind::envelope) {
 			return genOutput(cmdInput.inputVec[0]);
 		}
 	}
@@ -1864,6 +1867,8 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 		case NameKind::oscClient: p = isOscClient(cmdInput.inputVec, lineNum, numLines); break;
 		case NameKind::oscServer: p = isOscServer(cmdInput.inputVec, lineNum, numLines); break;
 		case NameKind::group: p = isGroup(cmdInput.inputVec, lineNum, numLines); break;
+		case NameKind::ugen: p = isUgen(cmdInput.inputVec, cmdInput.isMainCmd, lineNum, numLines); break;
+		case NameKind::envelope: p = isEnvelope(cmdInput.inputVec); break;
 		case NameKind::none: break;
 	}
 	if (p.first) {
@@ -1931,6 +1936,8 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\tune", {&Session::cmdTune, {ArgsMode::values}}},
 		// commands that return values inside other commands
 		{"\\mtol", {&Session::cmdMtol, {ArgsMode::values}}},
+		{"\\ltom", {&Session::cmdLtom, {ArgsMode::values}}},
+		{"\\round", {&Session::cmdRound, {ArgsMode::values}}},
 		{"\\rand", {&Session::cmdRandom, {ArgsMode::values}}},
 		{"\\random", {&Session::cmdRandom, {ArgsMode::values}}},
 		{"\\barnum", {&Session::cmdBarnum, {ArgsMode::values, true}}},
@@ -1969,6 +1976,8 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\osc", {&Session::cmdOsc, {ArgsMode::values}}},
 		{"\\oscclient", {&Session::cmdOsc, {ArgsMode::values}}},
 		{"\\oscserver", {&Session::cmdOscserver, {ArgsMode::values}}},
+		{"\\ugen", {&Session::cmdUgen, {ArgsMode::values}}},
+		{"\\env", {&Session::cmdEnv, {ArgsMode::values}}},
 		{"\\fromosc", {&Session::cmdFromosc, {ArgsMode::values}}},
 		{"\\sendkeys", {&Session::cmdSendkeys, {ArgsMode::values}}},
 		{"\\sendlines", {&Session::cmdSendlines, {ArgsMode::values}}},
@@ -3338,6 +3347,291 @@ CmdOutput Session::cmdOscserver(CmdInput& cmdInput, int lineNum, int numLines)
 }
 
 //--------------------------------------------------------------
+CmdOutput Session::cmdUgen(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \ugen name {sineloop lowpass}: a stack of classes of Pyo, as \instname.stack makes, which no instrument plays
+	// it is made stopped, \name.play starts it and \name.stop releases it, and \name.sineloop feedback 0.5 sets its stages
+	// made again with the same name, it is replaced, and plays if the one it replaces played
+	const std::string example = "e.g. \\ugen foo {sineloop lowpass}";
+	if (cmdInput.inputVec.size() < 2) {
+		return genError("\\ugen takes a name and the classes of Pyo of its stack, " + example);
+	}
+	const std::string& plainName = cmdInput.inputVec[1];
+	// its name is the name of a Python object too (see _LiveLilyUgen)
+	bool identifier = (!plainName.empty() && !std::isdigit((unsigned char)plainName[0]) &&
+			std::all_of(plainName.begin(), plainName.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '_'; }));
+	if (!identifier) {
+		return genErrorAt(plainName, plainName + " can't be the name of a ugen, which is letters, digits, and _, starting with a letter or _");
+	}
+	std::string ugenName = "\\" + plainName;
+	if (isReservedName(ugenName)) {
+		return genErrorAt(plainName, plainName + " can't be the name of a ugen, " + ugenName + " is a command");
+	}
+	std::string taken = nameTakenError(ugenName, NameKind::ugen);
+	if (!taken.empty()) return genError(taken);
+	std::vector<std::string> classes = {cmdInput.inputVec.begin() + 2, cmdInput.inputVec.end()};
+	if (classes.size() >= 2 && classes.front() == "{" && classes.back() == "}") classes = {classes.begin() + 1, classes.end() - 1};
+	if (classes.empty()) {
+		return genError("\\ugen takes the classes of Pyo of its stack after its name, " + example);
+	}
+	// the one it replaces is silenced and removed, and its amplitude, where it plays, and whether it plays go to the new one
+	Ugen ugen;
+	auto existing = ugens.find(ugenName);
+	bool wasPlaying = false;
+	if (existing != ugens.end()) {
+		wasPlaying = existing->second.playing;
+		ugen.amp = existing->second.amp;
+		ugen.pan = existing->second.pan;
+	}
+	// the classes are checked, and the ugens among them copied (e.g. \ugen bar {\foo freeverb}), before the one it replaces is removed
+	// so that it can be made from itself (e.g. \ugen foo {\foo freeverb})
+	ResolvedStages resolved;
+	CmdOutput checked = checkUgenClasses(classes, resolved);
+	if (checked.errorCode == 3) return checked;
+#ifndef USEPYO
+	return genError("\\ugen needs Python and pyo, which this LiveLily is built without");
+#else
+	initPyo();
+	if (!pyoSet) return genError("pyo couldn't start");
+	if (existing != ugens.end()) {
+		sharedData.pyo.eval("_livelily_ugen_remove_('" + plainName + "')");
+		ugens.erase(existing);
+	}
+	CmdOutput built = addResolvedStages(plainName, ugen.stages, resolved, 1, true);
+	if (built.errorCode == 3) {
+		sharedData.pyo.eval("_livelily_ugen_remove_('" + plainName + "')");
+		return built;
+	}
+	if (ugen.amp != 0.5) sharedData.pyo.eval("_livelily_ugen_amp_('" + plainName + "', " + std::to_string(ugen.amp) + ")");
+	if (ugen.pan != 0) sharedData.pyo.eval("_livelily_stack_pan_('" + plainName + "', " + std::to_string(ugen.pan) + ")");
+	if (wasPlaying) {
+		std::string answer = sharedData.pyo.eval("_livelily_ugen_play_('" + plainName + "', True)");
+		if (startsWith(answer, "error: ")) return genError("play: " + answer.substr(7));
+		ugen.playing = true;
+	}
+	ugens[ugenName] = ugen;
+	commandsMap[livelily][plainName[0]][ugenName] = Colors::lightSeaGreen;
+	if (std::find(keywords.begin(), keywords.end(), ugenName) == keywords.end()) keywords.push_back(ugenName);
+	return built;
+#endif
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::checkUgenClasses(const std::vector<std::string>& classes, ResolvedStages& resolved)
+{
+	// a ugen plays no notes, so it takes no number of notes, as a stack does
+	if (!classes.empty() && (isNumber(classes.back()) || isFloat(classes.back()))) {
+		return genErrorAt(classes.back(), classes.back() + ": a ugen plays no notes, so it takes no number of notes, e.g. \\ugen foo {sineloop lowpass}");
+	}
+	CmdOutput checked = resolveStackClasses(classes, resolved);
+	if (checked.errorCode == 3) return checked;
+	if (resolved.classes.empty()) return genError("a ugen takes the names of classes of Pyo, or of ugens, e.g. sineloop lowpass");
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdEnv(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \env name adsr, or \env name {adsr 15 30 65 90}: an envelope, a Pyo object of its name (see _LiveLilyEnv in pyo_classes.cpp)
+	// with its breakpoints (see checkEnvelopeShape()), or the default ones of its kind
+	// made again with the same name, it is replaced and keeps its duration, and the Pyo objects that took the one it replaces keep it
+	const std::string example = "e.g. \\env foo {adsr 15 30 65 90}, or \\env foo adsr 15 30 65 90";
+	if (cmdInput.inputVec.size() < 3) {
+		return genError("\\env takes a name, the kind of the envelope, and its breakpoints (or the default ones of its kind), " + example);
+	}
+	const std::string& plainName = cmdInput.inputVec[1];
+	// its name is the name of a Python object too
+	bool identifier = (!plainName.empty() && !std::isdigit((unsigned char)plainName[0]) &&
+			std::all_of(plainName.begin(), plainName.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '_'; }));
+	if (!identifier) {
+		return genErrorAt(plainName, plainName + " can't be the name of an envelope, which is letters, digits, and _, starting with a letter or _");
+	}
+	std::string envName = "\\" + plainName;
+	if (isReservedName(envName)) {
+		return genErrorAt(plainName, plainName + " can't be the name of an envelope, " + envName + " is a command");
+	}
+	std::string taken = nameTakenError(envName, NameKind::envelope);
+	if (!taken.empty()) return genError(taken);
+	// the kind and the breakpoints, all in curly brackets or none of them
+	std::vector<std::string> args;
+	CmdOutput written = envelopeArgs(cmdInput.inputVec, 2, example, args);
+	if (written.errorCode == 3) return written;
+	if (args.empty()) return genError("\\env takes the kind of the envelope after its name, " + example);
+	Envelope envelope;
+	envelope.kind = args[0];
+	envelope.points = {args.begin() + 1, args.end()};
+	CmdOutput checked = checkEnvelopeShape(envelope.kind, envelope.points);
+	if (checked.errorCode == 3) return checked;
+	auto existing = envelopes.find(envName);
+	if (existing != envelopes.end()) {
+		envelope.dur = existing->second.dur;
+		envelope.low = existing->second.low;
+		envelope.high = existing->second.high;
+	}
+#ifndef USEPYO
+	return genError("\\env needs Python and pyo, which this LiveLily is built without");
+#else
+	if (!readyPyoHelpers()) return genError("pyo couldn't start");
+	std::string list;
+	for (const std::string& p : envelope.points) list += (list.empty() ? "" : ", ") + p;
+	std::string answer = sharedData.pyo.eval("_livelily_env_('" + plainName + "', '" + envelope.kind + "', [" + list + "], " + std::to_string(envelope.dur / 1000.0) + ")");
+	if (startsWith(answer, "error: ")) return genError("\\env: " + answer.substr(7));
+	// the range of the one it replaces
+	if (envelope.low != "0" || envelope.high != "1") {
+		sharedData.pyo.eval("_livelily_env_call_('" + plainName + "', 'setRange', " + envelope.low + ", " + envelope.high + ")");
+	}
+	envelopes[envName] = envelope;
+	commandsMap[livelily][plainName[0]][envName] = Colors::lightSeaGreen;
+	if (std::find(keywords.begin(), keywords.end(), envName) == keywords.end()) keywords.push_back(envName);
+	return CmdOutput();
+#endif
+}
+
+//--------------------------------------------------------------
+std::pair<bool, CmdOutput> Session::isEnvelope(std::vector<std::string>& commands)
+{
+	// \foo.shape {15 30 65 90}, \foo.dur 2, \foo.play, and \foo.stop, of an envelope (see cmdEnv())
+	size_t dot = commands[0].find('.');
+	std::string envName = commands[0].substr(0, dot);
+	auto it = envelopes.find(envName);
+	if (it == envelopes.end()) return std::make_pair(false, CmdOutput());
+	Envelope& envelope = it->second;
+	std::string plainName = envName.substr(1);
+	const std::string methods = "dur, play, range, shape, stop";
+	if (dot == std::string::npos) {
+		return std::make_pair(true, genError(envName + " takes a method, " + methods + ", e.g. " + envName + ".play"));
+	}
+	std::string method = commands[0].substr(dot + 1);
+	std::vector<std::string> args;
+	CmdOutput written = envelopeArgs(commands, 1, "e.g. " + envName + ".shape {15 30 65 90}", args);
+	if (written.errorCode == 3) return std::make_pair(true, written);
+	std::string call;
+	if (method == "play" || method == "stop") {
+		if (!args.empty()) return std::make_pair(true, genErrorAt(args[0], method + " takes no arguments"));
+		call = "_livelily_env_call_('" + plainName + "', '" + method + "')";
+	}
+	else if (method == "dur") {
+		// its duration in milliseconds, which its breakpoints are percentages of (the copies that instruments play last as their notes)
+		if (args.size() != 1) return std::make_pair(true, genError("dur takes one argument, the duration of the envelope in milliseconds, e.g. " + envName + ".dur 2000"));
+		if ((!isNumber(args[0]) && !isFloat(args[0])) || std::stod(args[0]) <= 0) {
+			return std::make_pair(true, genErrorAt(args[0], "the duration of an envelope is a number of milliseconds greater than 0, not " + args[0]));
+		}
+		envelope.dur = std::stod(args[0]);
+		call = "_livelily_env_call_('" + plainName + "', 'setDur', " + std::to_string(envelope.dur / 1000.0) + ")";
+	}
+	else if (method == "range") {
+		// the values its shape goes between, a value from 0 to 1 going from the first to the second (e.g. 200 to 2000 Hz)
+		if (args.size() != 2) return std::make_pair(true, genError("range takes two arguments, the values the envelope goes from and to, e.g. " + envName + ".range 200 2000"));
+		for (const std::string& arg : args) {
+			if (!isNumber(arg) && !isFloat(arg)) return std::make_pair(true, genErrorAt(arg, "the range of an envelope is two numbers, not " + arg));
+		}
+		call = "_livelily_env_call_('" + plainName + "', 'setRange', " + args[0] + ", " + args[1] + ")";
+		envelope.low = args[0];
+		envelope.high = args[1];
+	}
+	else if (method == "shape") {
+		// the breakpoints of its kind, which can be written first (e.g. \foo.shape {adsr 15 30 65 90}), but can't change
+		if (!args.empty() && !isNumber(args[0]) && !isFloat(args[0])) {
+			if (args[0] != envelope.kind) {
+				return std::make_pair(true, genErrorAt(args[0], envName + " is " + envelope.kind + ", and another kind is made with \\env, e.g. \\env " + plainName + " " + args[0]));
+			}
+			args.erase(args.begin());
+		}
+		if (args.empty()) return std::make_pair(true, genError("shape takes the breakpoints of " + envelope.kind + ", e.g. " + envName + ".shape {15 30 65 90}"));
+		std::vector<std::string> points = args;
+		CmdOutput checked = checkEnvelopeShape(envelope.kind, points);
+		if (checked.errorCode == 3) return std::make_pair(true, checked);
+		std::string list;
+		for (const std::string& p : points) list += (list.empty() ? "" : ", ") + p;
+		call = "_livelily_env_call_('" + plainName + "', 'setShape', [" + list + "])";
+		envelope.points = points;
+	}
+	else {
+		return std::make_pair(true, genErrorAt(method, method + ": unknown method of " + envName + ", its methods are " + methods));
+	}
+#ifdef USEPYO
+	std::string answer = sharedData.pyo.eval(call);
+	if (startsWith(answer, "error: ")) return std::make_pair(true, genError(method + ": " + answer.substr(7)));
+#endif
+	return std::make_pair(true, CmdOutput());
+}
+
+//--------------------------------------------------------------
+std::pair<bool, CmdOutput> Session::isUgen(std::vector<std::string>& commands, bool isMainCmd, int lineNum, int numLines)
+{
+	// \foo.play, \foo.stop, \foo.amp, \foo.pan, \foo.stack, and \foo.stagename attribute value, of a ugen (see cmdUgen())
+	(void)lineNum;
+	(void)numLines;
+	size_t dot = commands[0].find('.');
+	std::string ugenName = commands[0].substr(0, dot);
+	auto it = ugens.find(ugenName);
+	if (it == ugens.end()) return std::make_pair(false, CmdOutput());
+	Ugen& ugen = it->second;
+	std::string plainName = ugenName.substr(1);
+	std::string stageNames;
+	for (const Instrument::PyoStage& stage : ugen.stages) stageNames += ", " + stage.name;
+	const std::string ugenMethods = "amp, pan, play, stack, stop";
+	if (dot == std::string::npos) {
+		(void)isMainCmd;
+		return std::make_pair(true, genError(ugenName + " takes a method, " + ugenMethods + stageNames + ", e.g. " + ugenName + ".play"));
+	}
+	std::string method = commands[0].substr(dot + 1);
+	std::vector<std::string> args = {commands.begin() + 1, commands.end()};
+	if (method == "play" || method == "stop") {
+		if (!args.empty()) return std::make_pair(true, genErrorAt(args[0], method + " takes no arguments"));
+#ifdef USEPYO
+		std::string answer = sharedData.pyo.eval("_livelily_ugen_play_('" + plainName + "', " + (method == "play" ? "True" : "False") + ")");
+		if (startsWith(answer, "error: ")) return std::make_pair(true, genError(method + ": " + answer.substr(7)));
+#endif
+		ugen.playing = (method == "play");
+		return std::make_pair(true, CmdOutput());
+	}
+	// the arguments can be in curly brackets, as any arguments
+	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
+	if (method == "amp") {
+		// the amplitude of its tone generators, from 0 to 1 (0.5 by default)
+		if (args.size() != 1) return std::make_pair(true, genError("amp takes one argument, the amplitude of the tone generators from 0 to 1, e.g. " + ugenName + ".amp 0.3"));
+		if (!isNumber(args[0]) && !isFloat(args[0])) return std::make_pair(true, genErrorAt(args[0], "the amplitude must be a number from 0 to 1, not " + args[0]));
+		double amp = std::stod(args[0]);
+		if (amp < 0 || amp > 1) return std::make_pair(true, genErrorAt(args[0], "the amplitude must be from 0 to 1, not " + args[0]));
+#ifdef USEPYO
+		std::string answer = sharedData.pyo.eval("_livelily_ugen_amp_('" + plainName + "', " + args[0] + ")");
+		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("amp: " + answer.substr(7)));
+#endif
+		ugen.amp = amp;
+		return std::make_pair(true, CmdOutput());
+	}
+	if (method == "pan") {
+		// where it plays, as \instname.pan (see outputDestination())
+		if (args.size() != 1) return std::make_pair(true, genError("pan takes one argument, left, right, center, or a channel of the output from 1"));
+		std::pair<int, std::string> destination = outputDestination(args[0]);
+		if (!destination.second.empty()) return std::make_pair(true, genErrorAt(args[0], "pan: " + destination.second));
+#ifdef USEPYO
+		std::string answer = sharedData.pyo.eval("_livelily_stack_pan_('" + plainName + "', " + std::to_string(destination.first) + ")");
+		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("pan: " + answer.substr(7)));
+#endif
+		ugen.pan = destination.first;
+		return std::make_pair(true, CmdOutput());
+	}
+	if (method == "stack") {
+		// more classes, after the ones it has, which play at once if it plays
+		if (args.empty()) return std::make_pair(true, genError("stack takes the classes of Pyo to add to " + ugenName + ", e.g. " + ugenName + ".stack freeverb"));
+		ResolvedStages resolved;
+		CmdOutput checked = checkUgenClasses(args, resolved);
+		if (checked.errorCode == 3) return std::make_pair(true, checked);
+#ifndef USEPYO
+		return std::make_pair(true, genError("\\ugen needs Python and pyo, which this LiveLily is built without"));
+#else
+		return std::make_pair(true, addResolvedStages(plainName, ugen.stages, resolved, 1, true));
+#endif
+	}
+	for (const Instrument::PyoStage& stage : ugen.stages) {
+		if (stage.name == method) return std::make_pair(true, setStackStage(plainName, ugen.stages, method, args, false));
+	}
+	return std::make_pair(true, genErrorAt(method, method + ": unknown method of " + ugenName + ", its methods are " + ugenMethods + stageNames));
+}
+
+//--------------------------------------------------------------
 // \return ends the function whose body it is in, and gives the value of the function, its arguments (evaluated), or nothing
 // e.g. \function double { \return $1 $1 } makes \print \double 7 print 7 7
 CmdOutput Session::cmdReturn(CmdInput& cmdInput, int lineNum, int numLines)
@@ -4154,6 +4448,62 @@ CmdOutput Session::cmdMtol(CmdInput& cmdInput, int lineNum, int numLines)
 	if (octave > 0) note += std::string(octave, '\'');
 	else if (octave < 0) note += std::string(-octave, ',');
 	return genOutput(note);
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdLtom(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \ltom c' converts a note of LiveLily to a MIDI note number (60), the inverse of \mtol
+	// a note is its letter, its accidentals (is, es, ih, eh, which can be combined, e.g. isih), and its octave marks (' or ,)
+	// a quarter tone gives half a MIDI note (e.g. cih' is 60.5)
+	if (cmdInput.inputVec.size() != 2) {
+		return genError(cmdInput.inputVec[0] + " takes one argument, a note, e.g. c'");
+	}
+	// a note in double quotes too, as a variable holds it (e.g. \var n "c'")
+	std::string arg = cmdInput.inputVec[1];
+	if (arg.size() > 1 && arg.front() == '"' && arg.back() == '"') arg = arg.substr(1, arg.size()-2);
+	static const std::map<char, int> noteSemitones = {{'c', 0}, {'d', 2}, {'e', 4}, {'f', 5}, {'g', 7}, {'a', 9}, {'b', 11}};
+	if (arg.empty() || noteSemitones.find(arg[0]) == noteSemitones.end()) {
+		return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[0] + " takes a note, e.g. c', not " + cmdInput.inputVec[1]);
+	}
+	// in quarter tones, from c without octave marks (MIDI note 48)
+	int quarterTones = noteSemitones.at(arg[0]) * 2;
+	size_t ndx = 1;
+	while (ndx + 1 < arg.size() && (arg[ndx] == 'i' || arg[ndx] == 'e') && (arg[ndx+1] == 's' || arg[ndx+1] == 'h')) {
+		int step = (arg[ndx+1] == 's' ? 2 : 1);
+		quarterTones += (arg[ndx] == 'i' ? step : -step);
+		ndx += 2;
+	}
+	// the octave marks are all ' or all ,
+	if (ndx < arg.size() && (arg[ndx] == '\'' || arg[ndx] == ',')) {
+		char mark = arg[ndx];
+		while (ndx < arg.size() && arg[ndx] == mark) {
+			quarterTones += (mark == '\'' ? 24 : -24);
+			ndx++;
+		}
+	}
+	if (ndx != arg.size()) {
+		return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[0] + " takes a note, its accidentals (is, es, ih, eh), and its octave marks, e.g. cis', not " + cmdInput.inputVec[1]);
+	}
+	double midi = 48 + quarterTones / 2.0;
+	if (midi < 0 || midi > 127) {
+		return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[0] + ": " + cmdInput.inputVec[1] + " is not in the range of MIDI notes, from 0 to 127");
+	}
+	return genOutput(formatNumber(midi, quarterTones % 2 != 0));
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdRound(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \round 2.6 gives the nearest whole number (3), and a half away from 0 (2.5 gives 3, and -2.5 gives -3)
+	if (cmdInput.inputVec.size() != 2) {
+		return genError(cmdInput.inputVec[0] + " takes one argument, a number");
+	}
+	const std::string& arg = cmdInput.inputVec[1];
+	if (!isNumber(arg) && !isFloat(arg)) {
+		return genErrorAt(arg, cmdInput.inputVec[0] + " takes a number, not " + arg);
+	}
+	return genOutput(std::to_string(std::llround(std::stod(arg))));
 }
 
 //--------------------------------------------------------------
@@ -8029,15 +8379,18 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					}
 					return std::make_pair(instrumentExists, setPan(lastInstrumentIndex, commands[2]));
 				}
-				else if (commands[1].compare("stack") == 0) {
-					// classes of Pyo (pyo_classes.cpp) in the stack of the instrument, which the sequencer sends its notes to (see Session::stackPyo())
+				else if (commands[1].compare("stack") == 0 || commands[1].compare("ugen") == 0) {
+					// classes of Pyo (pyo_classes.cpp), or ugens, in the stack of the instrument, which the sequencer sends its notes to
+					// ugen makes the stack, and stack adds to it (see Session::stackPyo())
+					bool make = (commands[1] == "ugen");
 					if (!hasDot) {
-						return std::make_pair(instrumentExists, genError("\"stack\" is a method, must be concatenated to instrument name with a dot"));
+						return std::make_pair(instrumentExists, genError("\"" + commands[1] + "\" is a method, must be concatenated to instrument name with a dot"));
 					}
 					if (commands.size() < 3) {
-						return std::make_pair(instrumentExists, genError("\"stack\" takes the names of classes of Pyo, and the most notes it plays at once, e.g. sineloop lowpass 3"));
+						return std::make_pair(instrumentExists, genError("\"" + commands[1] + "\" takes the names of classes of Pyo, or of ugens, and the most notes it plays at once, e.g. " +
+								(make ? "sineloop lowpass 3" : "freeverb")));
 					}
-					return std::make_pair(instrumentExists, stackPyo(lastInstrumentIndex, {commands.begin() + 2, commands.end()}));
+					return std::make_pair(instrumentExists, stackPyo(lastInstrumentIndex, {commands.begin() + 2, commands.end()}, make));
 				}
 				else if (commands[1].compare("note") == 0) {
 					// the MIDI note a rhythmic instrument plays, instead of the one of its staff, e.g. 42 for a closed hi-hat

@@ -647,6 +647,16 @@ void Sequencer::startAccentDrop(Instrument& inst, float from, float to)
 }
 
 //--------------------------------------------------------------
+int64_t Sequencer::noteSoundMs(Instrument& inst, int bar, int noteNdx)
+{
+	// how long a note sounds, its duration at the tempo of its bar, shortened by its articulation (e.g. a staccato)
+	int articulation = (inst.articulations.count(bar) && noteNdx < (int)inst.articulations[bar].size() && !inst.articulations[bar][noteNdx].empty() ?
+			inst.articulations[bar][noteNdx][0] : 0);
+	if (articulation < 0 || articulation > 7) articulation = 0;
+	return (int64_t)((double)inst.durs[bar][noteNdx] * sharedData->tempo[bar] * inst.durPercentages[articulation]);
+}
+
+//--------------------------------------------------------------
 void Sequencer::startTrill(Instrument& inst, int bar, int noteNdx, int velocity)
 {
 	// a trill alternates the notes of a note (or chord) with their trill notes, at the speed of \trill.speed, starting and ending
@@ -695,12 +705,9 @@ void Sequencer::startTrill(Instrument& inst, int bar, int noteNdx, int velocity)
 		inst.trillMainFreqs.push_back(midiToFreq(notes[j]));
 		inst.trillUpperFreqs.push_back(midiToFreq(notes[j] + interval));
 	}
-	int articulation = (inst.articulations.count(bar) && noteNdx < (int)inst.articulations[bar].size() && !inst.articulations[bar][noteNdx].empty() ?
-			inst.articulations[bar][noteNdx][0] : 0);
-	if (articulation < 0 || articulation > 7) articulation = 0;
 	// the trill goes by the time of the score, so its speed follows the tempo of a performer the score follows
 	int64_t now = scoreMillis();
-	int64_t soundMs = (int64_t)((double)inst.durs[bar][noteNdx] * sharedData->tempo[bar] * inst.durPercentages[articulation]);
+	int64_t soundMs = noteSoundMs(inst, bar, noteNdx);
 	inst.trillStepMs = std::max((int64_t)10, (int64_t)std::lround(1000.0 / std::max(1.0f, sharedData->trillSpeed)));
 	inst.trillNextMs = now + inst.trillStepMs;
 	inst.trillEndMs = now + soundMs;
@@ -1170,6 +1177,11 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 								std::string pyoStr = instMapIt->second.getName();
 								pyoStr += (".setAmp(" + std::to_string(amp) + ")");
 								execPyo(pyoStr);
+								// the envelopes its attributes follow start with the note, and last as long as it sounds (see \env)
+								if (instMapIt->second.pyoEnvelopes) {
+									double seconds = (double)noteSoundMs(instMapIt->second, bar, instMapIt->second.getBarDataCounter()) / 1000.0;
+									execPyo(instMapIt->second.getName() + ".triggerEnvs(" + std::to_string(std::max(0.001, seconds)) + ")");
+								}
 								if (hasArticulation(instMapIt->second, bar, instMapIt->second.getBarDataCounter(), 2)) {
 									startTrill(instMapIt->second, bar, instMapIt->second.getBarDataCounter(), dynamics.second);
 								}

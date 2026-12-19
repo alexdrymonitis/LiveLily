@@ -93,7 +93,7 @@ When another project includes LiveLily (LiveLily-part does, with `FetchContent` 
 libraries are built. The programs find LiveLily's resources from their own path (see `src/paths.h`).
 
 The code compiled without Python is guarded by `#ifdef USEPYO`. A LiveLily built without it gives an error for the
-commands that need Python (e.g. `\instname.stack`).
+commands that need Python (e.g. `\instname.ugen`).
 
 ## Architecture
 
@@ -395,10 +395,15 @@ for every buffer.
 - **Python panes** (`\python`) run Python code in the interpreter. Their output can type into a pane (`\pystr`).
 - **`\instname.sendto python`** sends an instrument's notes to a Python object named after it, as `setFreq()` and
   `setAmp()`.
-- **Stacks** (`\instname.stack`) are made of the classes of `pyo_classes.cpp`: tone generators, filters and effects,
-  written with pyo's `@pyoObj` decorator. A stack is a Python object (`_LiveLilyStack`, in `pyoStackHelpers`), which
-  mixes its generators, routes them through its filters and effects, and plays into the `Mixer` of all the stacks.
-  The attributes of every stage can be set with numbers or expressions of the note (`Session::setPyoStage()`).
+- **Stacks** (`\instname.ugen` makes one, `\instname.stack` adds to it) are made of the classes of `pyo_classes.cpp`:
+  tone generators, filters and effects, written with pyo's `@pyoObj` decorator. A stack is a Python object
+  (`_LiveLilyStack`, in `pyoStackHelpers`), which mixes its generators, routes them through its filters and effects, and
+  plays into the `Mixer` of all the stacks. The attributes of every stage can be set with numbers or expressions of the
+  note (`Session::setPyoStage()`, which calls `Session::setStackStage()`).
+- **Ugens** (`\ugen name {classes}`) are stacks that no instrument plays (`_LiveLilyUgen`, a subclass of `_LiveLilyStack`),
+  made stopped, with `play`, `stop`, `amp`, `pan`, `stack`, and the attributes of their stages (`Session::isUgen()`).
+  The name of a ugen among classes stands for its classes (`Session::resolveStackClasses()`), which are copied with the
+  numbers their attributes are set to (kept in `Instrument::PyoStage::values`), e.g. `\violin.ugen \foo`.
 
 ## Tests
 

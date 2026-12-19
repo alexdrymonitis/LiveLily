@@ -1,0 +1,18 @@
+\round gives the whole number nearest to a number. It takes
+one argument, a number:
+
+\print \round 2.4
+
+prints 2. A half is rounded away from 0, so 2.5 gives 3, and
+-2.5 gives -3. A whole number stays as it is.
+
+An argument that is not a number gives an error.
+
+The argument can be a variable, or the value of another
+command in curly brackets:
+
+\var x 61.7
+\print \round \x
+\print \mtol {\round \x}
+
+print 62 and d'.
