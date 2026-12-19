@@ -1698,7 +1698,8 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 		// instruments take melodic lines (inside bars, which are not evaluated, see parseCommand()) and methods with values, and their
 		// stacks take the names of classes of Pyo as lists (see stackPyo()); their methods are instrumentMethodNames()
 		{NameKind::instrument, "an instrument", true, {},
-			{{"", standsForItself}, {"*", {A::values}}, {"ugen", {A::values, false, false, false, S::list}}, {"stack", {A::values, false, false, false, S::list}}}, false,
+			{{"", standsForItself}, {"*", {A::values}}, {"ugen", {A::values, false, false, false, S::list}}, {"stack", {A::values, false, false, false, S::list}},
+			 {"bendrange", {A::values, false, false, false, S::list}}}, false,
 			[](Session& s, const std::string& n) { return s.sharedData.instrumentIndexes.count(n) > 0; },
 			[](Session& s, CmdInput& in, int l, int n) { return s.isInstrument(in.inputVec, l, n); }, nullptr},
 		// a bar or loop name gives its bars, and with an instrument after a dot, the line of that instrument, and it takes no arguments
@@ -8705,6 +8706,8 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					sharedData.instruments[lastInstrumentIndex].setSoundFontChannel(channel);
 					// its level, if it was set before it loaded a SoundFont (see \instname.level)
 					if (sharedData.instruments[lastInstrumentIndex].level >= 0) sharedData.soundFonts.setLevel(channel, sharedData.instruments[lastInstrumentIndex].level);
+					// and its bend range (see \instname.bendrange)
+					sharedData.soundFonts.setBendRange(channel, sharedData.instruments[lastInstrumentIndex].bendRange);
 					// the instrument sends MIDI, which the sequencer sends to its SoundFont instead of a MIDI port
 					sharedData.instruments[lastInstrumentIndex].setMidi(true);
 					sharedData.instruments[lastInstrumentIndex].setSendMIDI(true);
@@ -8837,6 +8840,33 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					else {
 						return std::make_pair(instrumentExists, genError("unknown argument to \"cursor\""));
 					}
+				}
+				else if (commands[1].compare("bendrange") == 0) {
+					// the pitch bend range of its MIDI channels, from as many semitones down as up (e.g. {-24 24}), as MIDI bends the same
+					// both ways, which its bends are made for, and its MIDI port or SoundFont is set to (12 by default)
+					// without an argument, it gives the range
+					Instrument& inst = sharedData.instruments[lastInstrumentIndex];
+					const std::string example = "e.g. \\" + inst.getName() + ".bendrange {-24 24}";
+					if (commands.size() == 2) return std::make_pair(instrumentExists, genOutput({std::to_string(-inst.bendRange), std::to_string(inst.bendRange)}));
+					if (commands.size() != 4) {
+						return std::make_pair(instrumentExists, genError("\"bendrange\" takes the lowest and the highest bend in semitones, " + example));
+					}
+					for (size_t i = 2; i < 4; i++) {
+						if (!isNumber(commands[i])) return std::make_pair(instrumentExists, genErrorAt(commands[i], "the bend range is whole semitones, not " + commands[i] + ", " + example));
+					}
+					int low = std::stoi(commands[2]), high = std::stoi(commands[3]);
+					if (low != -high) {
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], "MIDI bends as many semitones down as up, so the range is from -" +
+								commands[3] + " to " + commands[3] + ", not from " + commands[2] + ", " + example));
+					}
+					if (high < 1 || high > 127) {
+						return std::make_pair(instrumentExists, genErrorAt(commands[3], "the bend range is from 1 to 127 semitones up and down, not " + commands[3]));
+					}
+					inst.bendRange = high;
+					if (inst.getSoundFontChannel() >= 0) sharedData.soundFonts.setBendRange(inst.getSoundFontChannel(), high);
+					// a MIDI port is sent the range before the next bend
+					sequencer.resetBendRanges();
+					return std::make_pair(instrumentExists, CmdOutput());
 				}
 				else if (commands[1].compare("level") == 0) {
 					// the level of the instrument, MIDI controller 7 (the volume of its channel), from 0 to 127, of its SoundFont, or sent

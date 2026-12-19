@@ -300,6 +300,8 @@ class Instrument
 		// the voice of every MIDI note that is on, so that its note off goes to the same channel, more than one for a note that plays on
 		// more than one channel (e.g. a note and the quarter tone above it in a cluster, see Sequencer::chordVoices())
 		std::multimap<int, int> midiNoteVoices;
+		// the pitch bend range of its MIDI channels, in semitones up and down (see \instname.bendrange), which its bends are made for
+		int bendRange = 12;
 		// the MIDI note a rhythmic instrument plays (\instname.note), instead of the one of its staff (59), -1 for that one
 		// e.g. 42 for a closed hi-hat of a General MIDI drum kit, so that several rhythmic instruments can play one kit
 		int rhythmNote = -1;

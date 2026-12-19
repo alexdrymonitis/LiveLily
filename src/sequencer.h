@@ -213,6 +213,10 @@ class Sequencer
 		int64_t noteSoundMs(Instrument& inst, int bar, int noteNdx);
 		// the MIDI ports and channels whose pitch bend range has been set in this playback (see midiPitchBend())
 		std::set<std::pair<int, int>> bendRangeSent;
+	public:
+		// when the bend range of an instrument changes (see \instname.bendrange)
+		void resetBendRanges();
+	private:
 		std::mutex bendRangeMutex;
 		void stopTrill(Instrument& inst);
 		void runArticulations(int instNdx);

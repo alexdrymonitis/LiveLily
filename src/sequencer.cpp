@@ -157,6 +157,14 @@ int Sequencer::midiVoiceChannel(Instrument& inst, int voice)
 }
 
 //--------------------------------------------------------------
+void Sequencer::resetBendRanges()
+{
+	// the MIDI channels are set to the bend range of their instrument again before their next bend (see midiPitchBend())
+	std::lock_guard<std::mutex> lock(bendRangeMutex);
+	bendRangeSent.clear();
+}
+
+//--------------------------------------------------------------
 std::vector<int> Sequencer::chordVoices(Instrument& inst, int bar, int noteNdx)
 {
 	// the voice of every note of a chord of a MIDI instrument whose notes bend differently, by their bends (e.g. the semitones and the
@@ -197,7 +205,7 @@ void Sequencer::sendChordBends(Instrument& inst, int bar, int noteNdx)
 		if ((size_t)voices[i] < sent.size() && sent[voices[i]]) continue;
 		if ((size_t)voices[i] >= sent.size()) sent.resize(voices[i] + 1, false);
 		sent[voices[i]] = true;
-		int value = (int)std::lround(std::clamp((notes[i] - (float)midiNotes[i]) * 8192.0f / 12.0f, -8192.0f, 8191.0f));
+		int value = (int)std::lround(std::clamp((notes[i] - (float)midiNotes[i]) * 8192.0f / (float)inst.bendRange, -8192.0f, 8191.0f));
 		if (voices[i] == 0) {
 			if (value == inst.lastPitchBendSent) continue;
 			inst.lastPitchBendSent = value;
@@ -247,7 +255,8 @@ void Sequencer::midiNoteOff(Instrument& inst, int note)
 void Sequencer::midiPitchBend(Instrument& inst, int value, int voice)
 {
 	int channel = midiVoiceChannel(inst, voice);
-	// a MIDI channel bends over 12 semitones up and down, as LiveLily's bends are made for (see sendGlissando()), which it is set to
+	// a MIDI channel bends over the bend range of its instrument, 12 semitones up and down by default (see \instname.bendrange), as its
+	// bends are made for (see sendGlissando()), which it is set to
 	// before its first bend of a playback, with the pitch bend sensitivity (RPN 0), as a synthesizer bends over 2 semitones by default
 	// (SoundFonts are set to it when their programs are selected, see SoundFontPlayer::selectProgram())
 	bool setRange = false;
@@ -257,7 +266,7 @@ void Sequencer::midiPitchBend(Instrument& inst, int value, int voice)
 		setRange = bendRangeSent.insert({inst.getMidiPort(), channel}).second;
 	}
 	if (setRange) {
-		static const int rpn[][2] = {{101, 0}, {100, 0}, {6, 12}, {38, 0}, {101, 127}, {100, 127}};
+		const int rpn[][2] = {{101, 0}, {100, 0}, {6, inst.bendRange}, {38, 0}, {101, 127}, {100, 127}};
 		for (const auto& cc : rpn) {
 			if (logged(midiText(inst, "control change " + std::to_string(cc[0]), channel, cc[1]))) continue;
 			midi->controlChange(inst.getMidiPort(), channel, cc[0], cc[1]);
@@ -909,7 +918,7 @@ void Sequencer::startGlissando(int instNdx, int bar, int barDataCounter)
 		// the bends of the start, before the notes start
 		sendGlissando(instNdx, 0);
 		// the quarter tone of the first note is part of the bend above, so it is not sent again before the notes start (see update())
-		inst.lastPitchBendSent = (int)std::lround(std::clamp((inst.glissStart[0] - inst.glissMidiNotes[0]) * 8192.0f / 12.0f, -8192.0f, 8191.0f));
+		inst.lastPitchBendSent = (int)std::lround(std::clamp((inst.glissStart[0] - inst.glissMidiNotes[0]) * 8192.0f / (float)inst.bendRange, -8192.0f, 8191.0f));
 	}
 }
 
@@ -921,8 +930,9 @@ void Sequencer::sendGlissando(int instNdx, float progress)
 		for (size_t i = 0; i < inst.glissStart.size(); i++) {
 			float pitch = inst.glissStart[i] + ((inst.glissEnd[i] - inst.glissStart[i]) * progress);
 			// the bend is relative to the MIDI note that is played, and it can't go further than 12 semitones
-			float bend = std::clamp(pitch - (float)inst.glissMidiNotes[i], -12.0f, 12.0f);
-			midiPitchBend(inst, (int)std::lround(std::clamp(bend * 8192.0f / 12.0f, -8192.0f, 8191.0f)), inst.glissVoices[i]);
+			float range = (float)inst.bendRange;
+			float bend = std::clamp(pitch - (float)inst.glissMidiNotes[i], -range, range);
+			midiPitchBend(inst, (int)std::lround(std::clamp(bend * 8192.0f / range, -8192.0f, 8191.0f)), inst.glissVoices[i]);
 		}
 		return;
 	}
@@ -1356,7 +1366,8 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 								sendChordBends(instMapIt->second, bar, instMapIt->second.getBarDataCounter());
 							}
 							else if (instMapIt->second.isMidi() && instMapIt->second.glissandi.at(bar).at(instMapIt->second.getBarDataCounter()) != 1) {
-								int pitchBend = instMapIt->second.getPitchBendVal(bar);
+								// the bend of a quarter tone is stored for a range of 12 semitones (see parseMelodicLine()), and sent for the range of the instrument
+								int pitchBend = (int)std::lround((double)instMapIt->second.getPitchBendVal(bar) * 12.0 / instMapIt->second.bendRange);
 								if (pitchBend != instMapIt->second.lastPitchBendSent) {
 									midiPitchBend(instMapIt->second, pitchBend);
 									instMapIt->second.lastPitchBendSent = pitchBend;

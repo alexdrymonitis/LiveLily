@@ -105,8 +105,9 @@ bool SoundFontPlayer::selectProgram(int channel, const ChannelProgram& program)
 	if (fluid_synth_program_select((fluid_synth_t*)synth, channel, program.soundFontId, program.bank, program.preset) == FLUID_FAILED) {
 		return false;
 	}
-	// LiveLily sends glissandi and quarter tones as pitch bends over 12 semitones up and down, but SoundFonts bend 2 semitones by default
-	fluid_synth_pitch_wheel_sens((fluid_synth_t*)synth, channel, 12);
+	// LiveLily sends glissandi and quarter tones as pitch bends over the bend range of the instrument, 12 semitones up and down by default
+	// (see \instname.bendrange), but SoundFonts bend 2 semitones by default
+	fluid_synth_pitch_wheel_sens((fluid_synth_t*)synth, channel, program.bendRange);
 	// the level of the instrument, on every channel it gets (see setLevel())
 	if (program.level >= 0) fluid_synth_cc((fluid_synth_t*)synth, channel, 7, program.level);
 	return true;
@@ -384,6 +385,25 @@ bool SoundFontPlayer::setLevel(int handle, int level)
 	if (voices != voiceHandles.end()) handles.insert(handles.end(), voices->second.begin(), voices->second.end());
 	for (int h : handles) {
 		if (channelOf[h] >= 0) fluid_synth_cc((fluid_synth_t*)synth, channelOf[h], 7, program->second.level);
+	}
+	return true;
+}
+
+//--------------------------------------------------------------
+bool SoundFontPlayer::setBendRange(int handle, int semitones)
+{
+	std::lock_guard<std::mutex> channels(channelMutex);
+	std::lock_guard<std::mutex> lock(synthMutex);
+	auto program = programs.find(handle);
+	if (program == programs.end()) return false;
+	program->second.bendRange = semitones;
+	if (!synth) return true;
+	// on the channel of the instrument and of its voices
+	std::vector<int> handles = {handle};
+	auto voices = voiceHandles.find(handle);
+	if (voices != voiceHandles.end()) handles.insert(handles.end(), voices->second.begin(), voices->second.end());
+	for (int h : handles) {
+		if (channelOf[h] >= 0) fluid_synth_pitch_wheel_sens((fluid_synth_t*)synth, channelOf[h], semitones);
 	}
 	return true;
 }

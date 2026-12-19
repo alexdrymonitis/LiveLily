@@ -351,6 +351,18 @@ Run alone, \inst1.level gives the level. A level set before
 the instrument loads a SoundFont or gets a stack applies to
 them, and it stays if it loads another SoundFont.
 
+An instrument that plays to a MIDI port or a SoundFont
+plays its glissandi and quarter tones with pitch bends,
+over 12 semitones down and up by default. bendrange sets
+the range, as many semitones down as up, as MIDI bends:
+
+\inst1.bendrange {-24 24}
+
+Its bends are made for the range, its SoundFont is set to
+it, and a MIDI port gets it (as RPN 0) before the next bend
+of a channel. A glissando wider than the range stops at
+its end. Run alone, \inst1.bendrange gives the range.
+
 Tone generators, and their attributes:
 
 blit        freq, harms (band-limited impulse train)
