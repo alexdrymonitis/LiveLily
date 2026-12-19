@@ -297,6 +297,8 @@ class Session
 		std::vector<std::string> envelopesIn(const std::string& token);
 		// whether a token is an envelope, or arithmetic of envelopes and numbers only
 		bool isEnvelopeExpression(const std::string& token);
+		// whether a token is the note (of an instrument, in an attribute of its stack), or arithmetic of the note and numbers only
+		static bool isNoteExpression(const std::string& token);
 		// the breakpoints of a kind of envelope checked, or its default ones if there are none, or an error
 		// and of the tables made of pairs (cos and curve, see \table), with table
 		CmdOutput checkEnvelopeShape(const std::string& kind, std::vector<std::string>& points, bool table = false);

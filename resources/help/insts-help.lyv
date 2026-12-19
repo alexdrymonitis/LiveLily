@@ -283,15 +283,18 @@ stage, the attribute, and its value:
 
 \inst1.lowpass freq {800}
 
-The value can also be an expression of the frequency of
-the note, so that the attribute follows the notes:
+The value can also be note, the frequency of the note, so
+that the attribute follows the notes, alone or in
+arithmetic with \mult, \div, \add, and \sub (see \help
+\arithmetic), e.g. twice the frequency of the note:
 
-\inst1.lowpass freq {note * 2}
+\inst1.lowpass freq {\mult note 2}
 
-An expression can have numbers, the word note, + - * /,
-and parentheses. The value can also be an envelope (see
-\help \env), which every note starts, lasting as long as
-the note sounds. Setting the attribute to a number again
+and \add 100 \mult note 2 is 100 Hz above twice the
+frequency of the note. The value can also be an envelope
+(see \help \env), which every note starts, lasting as long
+as the note sounds. The note and envelopes can't be in the
+same arithmetic. Setting the attribute to a number again
 stops it from following the notes. A single value can be
 written without the curly brackets (e.g. freq 800), and
 the attribute and its value can be in the brackets
@@ -377,7 +380,7 @@ variations, from 0 to 1. To set it from the notes, give it
 an expression that turns the frequency of a note into a
 value from 0 to 1, e.g. up to the highest C of the piano:
 
-\inst1.chenlee pitch {note / 4186}
+\inst1.chenlee pitch {\div note 4186}
 
 samp plays a sound file from its start with every note.
 Its file is given right after it, when it is stacked:
@@ -416,7 +419,7 @@ bal is the balance of the dry and the processed sound,
 from 0 (dry) to 1. The resonators
 (waveguide, allpasswg) can be tuned to the notes:
 
-\inst1.waveguide freq {note}
+\inst1.waveguide freq note
 
 convolve takes the impulse response it convolves with as a
 sound file, given right after it, like samp:
@@ -434,7 +437,7 @@ that follows the notes, a delay, and a reverb:
 
 \insts.init synth
 \synth.ugen {supersaw moog delay freeverb 3}
-\synth.moog freq {note * 4}
+\synth.moog freq {\mult note 4}
 \synth.moog res {0.4}
 \synth.delay delay {0.375}
 \synth.delay feedback {0.4}

@@ -195,7 +195,7 @@ with Python and Pyo, an instrument can also play its own
 sound, made of a tone generator, filters, and effects:
 
 \cello.ugen {sineloop lowpass}
-\cello.lowpass freq {note * 3}
+\cello.lowpass freq {\mult note 3}
 
 \help \insts lists the tone generators, filters, and
 effects, with more examples.

@@ -31,7 +31,10 @@ is an error.
 With an envelope among its values (see \help \env), \add,
 \sub, \mult, and \div give the arithmetic of the envelope,
 e.g. \mult \foo 8 gives (\foo*8), which an attribute of a
-ugen or of the stack of an instrument can follow.
+ugen or of the stack of an instrument can follow. So do
+they with note, the frequency of the note of an instrument,
+e.g. \mult note 2 gives (note*2), which an attribute of the
+stack of an instrument can follow (see \help \insts).
 
 A variable does the same with its methods, \x.add,
 \x.sub, \x.mul, \x.div, and \x.mod, which give it the

@@ -6340,18 +6340,26 @@ CmdOutput Session::cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines)
 	// arithmetic of envelopes (see \env) gives an expression, e.g. \mult \myenv 8 gives (\myenv*8), which an attribute of a stage of a
 	// stack can follow (see setStackStage()), as the envelopes are Pyo objects, not numbers; its values are envelopes, such expressions,
 	// and numbers, in brackets, so that \add 200 {\mult \myenv 1800} gives (200+(\myenv*1800))
-	bool envelopeArithmetic = false;
+	// and so does arithmetic of the note (the frequency of the note of an instrument, e.g. \mult note 2 gives (note*2)), which an attribute
+	// of a stage of the stack of an instrument follows (an envelope and the note can't be in the same arithmetic)
+	bool envelopeArithmetic = false, noteArithmetic = false;
 	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) {
 		if (isEnvelopeExpression(cmdInput.inputVec[i])) envelopeArithmetic = true;
+		if (isNoteExpression(cmdInput.inputVec[i])) noteArithmetic = true;
 	}
-	if (envelopeArithmetic) {
-		if (operation == 4) return genError(command + " takes numbers, and arithmetic of envelopes is \\mult, \\div, \\add, and \\sub");
+	if (envelopeArithmetic && noteArithmetic) {
+		return genError(command + ": the note and envelopes can't be in the same arithmetic");
+	}
+	if (envelopeArithmetic || noteArithmetic) {
+		const std::string what = (noteArithmetic ? "the note" : "envelopes");
+		if (operation == 4) return genError(command + " takes numbers, and arithmetic of " + what + " is \\mult, \\div, \\add, and \\sub");
 		static const char symbols[] = {'*', '/', '+', '-'};
 		std::string expression = "(";
 		for (size_t i = 1; i < cmdInput.inputVec.size(); i++) {
 			const std::string& value = cmdInput.inputVec[i];
-			if (!isEnvelopeExpression(value) && !isNumber(value) && !isFloat(value)) {
-				return genErrorAt(value, command + ": " + value + " is not a number, nor an envelope, in arithmetic of envelopes");
+			bool operand = (noteArithmetic ? isNoteExpression(value) : isEnvelopeExpression(value));
+			if (!operand && !isNumber(value) && !isFloat(value)) {
+				return genErrorAt(value, command + ": " + value + " is not a number, nor " + (noteArithmetic ? "the note" : "an envelope") + ", in arithmetic of " + what);
 			}
 			if (i > 1) expression += symbols[operation];
 			expression += value;

@@ -48,7 +48,7 @@ class ChenLeeSynth:
 	def setFreq(self, freq):
 		# chaotic attractors have no frequency, and their pitch (0 to 1) is the speed of their variations, which a frequency
 		# would set to its highest, and which would replace the pitch set by hand (e.g. \instname.chenlee pitch 0.2) at every note
-		# so the notes give only the rhythm and the dynamics, and an expression of the note sets the pitch from them (e.g. pitch {note / 4186})
+		# so the notes give only the rhythm and the dynamics, and arithmetic of the note sets the pitch from them (e.g. pitch {\div note 4186})
 		pass
 	def setAmp(self, amp):
 		if amp > 0:
@@ -140,7 +140,7 @@ class LorenzSynth:
 	def setFreq(self, freq):
 		# chaotic attractors have no frequency, and their pitch (0 to 1) is the speed of their variations, which a frequency
 		# would set to its highest, and which would replace the pitch set by hand (e.g. \instname.chenlee pitch 0.2) at every note
-		# so the notes give only the rhythm and the dynamics, and an expression of the note sets the pitch from them (e.g. pitch {note / 4186})
+		# so the notes give only the rhythm and the dynamics, and arithmetic of the note sets the pitch from them (e.g. pitch {\div note 4186})
 		pass
 	def setAmp(self, amp):
 		if amp > 0:
@@ -217,7 +217,7 @@ class RosslerSynth:
 	def setFreq(self, freq):
 		# chaotic attractors have no frequency, and their pitch (0 to 1) is the speed of their variations, which a frequency
 		# would set to its highest, and which would replace the pitch set by hand (e.g. \instname.chenlee pitch 0.2) at every note
-		# so the notes give only the rhythm and the dynamics, and an expression of the note sets the pitch from them (e.g. pitch {note / 4186})
+		# so the notes give only the rhythm and the dynamics, and arithmetic of the note sets the pitch from them (e.g. pitch {\div note 4186})
 		pass
 	def setAmp(self, amp):
 		if amp > 0:
@@ -415,7 +415,7 @@ class WGVerbEffect:
 // goes into the Mixer of all the stacks, under the name of the instrument, which plays to the outputs of the audio (limited by LiveLily)
 // (_livelily_outs_, which LiveLily sets): from both speakers at equal power, or from one of them (see \instname.pan)
 // the sequencer calls setFreq(), setAmp(), and play() (for rhythm staffs) on it, as on an object of \instname.sendto python
-// which it passes to the generators, and sets the attributes that follow the note (e.g. \instname.lowpass freq note/2)
+// which it passes to the generators, and sets the attributes that follow the note (e.g. \instname.lowpass freq {\div note 2})
 // the attributes of a stage are those of the object its class returns (e.g. the ButLP of LowpassFilter), which can be set
 // with a number, except those connected to another Pyo object (e.g. mul, connected to an envelope, and input), apart from the controls
 // that @pyoObj makes of the parameters of build() (e.g. freq, a Sig), which are set like the others
@@ -646,7 +646,7 @@ class _LiveLilyStack:
 			self.mono = None
 
 	def followNote(self, name, attr, expression):
-		# an expression of the note's frequency (e.g. note/2), which LiveLily has checked has only numbers, note, and arithmetic
+		# arithmetic of the note's frequency (e.g. \div note 2 is (note/2)), which LiveLily has checked has only numbers, note, and arithmetic
 		self.envs.pop((name, attr), None)
 		code = compile(expression, "<livelily>", "eval")
 		self.follow[(name, attr)] = lambda note, code=code: eval(code, {"__builtins__": {}}, {"note": note})

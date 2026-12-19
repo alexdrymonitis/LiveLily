@@ -239,6 +239,25 @@ std::vector<std::string> Session::envelopesIn(const std::string& token)
 }
 
 //--------------------------------------------------------------
+bool Session::isNoteExpression(const std::string& token)
+{
+	// the note (the frequency of the note an instrument plays), or arithmetic of the note and numbers (see cmdArithmetic())
+	// with only the word note, numbers, + - * /, and brackets, so that it can't run any other Python
+	if (token == "note") return true;
+	if (token.size() < 3 || token.front() != '(' || token.back() != ')') return false;
+	if (token.find_first_not_of("note0123456789.()+-*/") != std::string::npos) return false;
+	// every letter is of the word note
+	bool hasNote = false;
+	for (size_t i = 0; i < token.size(); i++) {
+		if (!std::isalpha((unsigned char)token[i])) continue;
+		if (token.compare(i, 4, "note") != 0) return false;
+		hasNote = true;
+		i += 3;
+	}
+	return hasNote;
+}
+
+//--------------------------------------------------------------
 bool Session::isEnvelopeExpression(const std::string& token)
 {
 	// an envelope, or arithmetic of envelopes and numbers (see cmdArithmetic()), with only the names of envelopes, numbers, + - * /,
@@ -736,36 +755,31 @@ CmdOutput Session::setStackStage(const std::string& name, std::vector<Instrument
 			return genErrorAt(args[i], attribute + " takes an envelope alone, or in arithmetic in curly brackets, e.g. {\\mult \\myenv 8}");
 		}
 	}
-	// a value of more than one token is an expression of the note written with spaces (e.g. note / 2), which is joined
-	// and anything else is more than one value (e.g. two numbers), which would be joined into another number
-	std::string value;
-	for (size_t i = 1; i < args.size(); i++) value += args[i];
-	// a ugen plays no notes, so its values are numbers (see \ugen)
-	if (!followsNotes && (args.size() > 2 || (!isNumber(value) && !isFloat(value)))) {
+	// one value: a number, or the note (see below), as an argument of LiveLily, so arithmetic is written with \mult, \div, \add, and \sub
+	// (e.g. {\mult note 2}), and a value written as more than one token (e.g. note / 2) is an error
+	const std::string example = (followsNotes ? "e.g. " + attribute + " {\\mult note 2}" : "e.g. " + attribute + " {\\mult \\myenv 8}");
+	const std::string kinds = (followsNotes ? "a number, note, an envelope, or arithmetic of them" : "a number, an envelope, or arithmetic of envelopes");
+	if (args.size() > 2) {
 		std::string written;
 		for (size_t i = 1; i < args.size(); i++) written += (i > 1 ? " " : "") + args[i];
-		return genErrorAt(args.size() > 2 ? attribute : value, attribute + " takes one value, a number or an envelope (see \\env), not " + written);
+		return genErrorAt(attribute, attribute + " takes one value, " + kinds + ", not " + written + ", " + example);
 	}
-	if (args.size() > 2 && value.find("note") == std::string::npos) {
-		return genErrorAt(attribute, attribute + " takes one value, a number, or an expression of the note (e.g. note / 2), in curly brackets if it has spaces");
-	}
+	const std::string& value = args[1];
+	// a value of arithmetic (e.g. (note*2) of \mult note 2) is not written as it is, so its error is of the attribute
+	const std::string& cause = (startsWith(value, "(") ? attribute : value);
 	std::string call;
 	if (isNumber(value) || isFloat(value)) {
 		call = "_livelily_stack_set_('" + name + "', '" + stageName + "', '" + attribute + "', " + value + ")";
 	}
-	else {
-		// an expression of the frequency of the note, with numbers, note, + - * /, and brackets only, so that it can't run any other Python
-		static const std::regex allowed("[0-9a-z.+\\-*/() ]+"), word("[a-z]+");
-		bool valid = std::regex_match(value, allowed);
-		bool hasNote = false;
-		for (std::sregex_iterator it(value.begin(), value.end(), word), end; valid && it != end; ++it) {
-			if (it->str() != "note") valid = false;
-			else hasNote = true;
-		}
-		if (!valid || !hasNote) {
-			return genErrorAt(value, value + ": the value of " + attribute + " must be a number, an expression of the note (e.g. note/2), or an envelope (see \\env)");
+	else if (isNoteExpression(value)) {
+		// the frequency of the note, alone or in arithmetic (e.g. \mult note 2 gives (note*2), see cmdArithmetic()), which a ugen doesn't have
+		if (!followsNotes) {
+			return genErrorAt(cause, attribute + ": a ugen plays no notes, so its values are numbers, envelopes, or arithmetic of envelopes, not " + value);
 		}
 		call = "_livelily_stack_follow_('" + name + "', '" + stageName + "', '" + attribute + "', '" + value + "')";
+	}
+	else {
+		return genErrorAt(cause, attribute + " takes " + kinds + ", not " + value + ", " + example);
 	}
 	std::string answer = sharedData.pyo.eval(call);
 	if (startsWith(answer, "error: ")) return genError(stageName + " " + attribute + ": " + answer.substr(7));
