@@ -1717,8 +1717,9 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 			[](Session& s, CmdInput& in, int l, int n) { return s.isFunction(in.inputVec, l, n); }, nullptr},
 		// an item of a list takes no arguments, traverse runs its lines later, and append, insert, index, and remove take their values
 		// evaluated, but for the names of bars, loops, functions, and lists, which are kept as they are written (see listMethod())
-		{NameKind::list, "a list", false, {"append", "index", "insert", "remove", "traverse"},
-			{{"", takesNone}, {"*", takesNone}, {"traverse", {A::raw}}, {"append", {A::raw}}, {"insert", {A::raw}}, {"index", {A::raw}}, {"remove", {A::raw}}}, false,
+		{NameKind::list, "a list", false, {"append", "clear", "index", "insert", "len", "remove", "traverse"},
+			{{"", takesNone}, {"*", takesNone}, {"traverse", {A::raw}}, {"append", {A::raw}}, {"insert", {A::raw}}, {"index", {A::raw}}, {"remove", {A::raw}},
+			 {"clear", takesNone}, {"len", takesNone}}, false,
 			[](Session& s, const std::string& n) { return s.listIndexes.count(n) > 0; },
 			[](Session& s, CmdInput& in, int l, int n) { return s.isList(in.inputVec, l, n); }, nullptr},
 		{NameKind::oscClient, "an OSC client", true, {"send", "setup"},
@@ -5054,12 +5055,25 @@ CmdOutput Session::cmdList(CmdInput& cmdInput, int lineNum, int numLines)
 	if (listIndexes.find(listName) != listIndexes.end()) {
 		return genError("list already exists");
 	}
-	storingList = true;
+	// without curly brackets, the items are the values of what is written (e.g. \list l \bars, the names of the bars, or \list l \other,
+	// the items of another list, see listValues()), and in curly brackets they are as they are written
+	std::vector<std::string> values;
+	bool fromValues = (cmdInput.inputVec[2] != "{");
+	if (fromValues) {
+		CmdOutput evaluated = listValues({cmdInput.inputVec.begin() + 2, cmdInput.inputVec.end()}, true, values, lineNum, numLines);
+		if (evaluated.errorCode == 3) return evaluated;
+	}
 	// the next index after the highest one (listIndexes is ordered by the names, so its last item is not the one with the highest index)
 	lastListIndex = 0;
 	for (const auto& list : listIndexes) lastListIndex = std::max(lastListIndex, list.second + 1);
 	listIndexes[listName] = lastListIndex;
 	commandsMap[livelily][listName.substr(1)[0]][listName] = Colors::lightSeaGreen;
+	if (fromValues) {
+		listMap[lastListIndex] = std::list<std::string>(values.begin(), values.end());
+		keywords.push_back(listName);
+		return CmdOutput();
+	}
+	storingList = true;
 	std::string restOfCommand = genStrFromVec({cmdInput.inputVec.begin()+2, cmdInput.inputVec.end()});
 	std::pair<int, std::string> error = parseString(restOfCommand, lineNum, numLines);
 	if (error.first == 3) {
@@ -6242,8 +6256,15 @@ CmdOutput Session::cmdAccoffset(CmdInput& cmdInput, int lineNum, int numLines)
 //--------------------------------------------------------------
 CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 {
-	// \help alone opens the tutorial (resources/help/tutorial-help.lyv), which the welcome text of LiveLily points to
-	if (cmdInput.inputVec.size() == 1) cmdInput.inputVec.push_back("tutorial");
+	// \help alone opens the help of LiveLily (resources/help/help.lyv), which the welcome text of LiveLily points to
+	// (the help of \help itself is \help \help, help-help.lyv, and tutorial-help.lyv is kept for a tutorial to come)
+	if (cmdInput.inputVec.size() == 1) {
+		std::filesystem::path helpFile = Paths::find(allSearchPaths(), std::filesystem::path("help") / "help.lyv");
+		if (helpFile.empty() || !frontend->openHelp(whichPane, helpFile.string(), 0)) {
+			return genError("couldn't find the help of LiveLily (help.lyv)");
+		}
+		return CmdOutput();
+	}
 	int newPane = 0;
 	if (cmdInput.inputVec.size() > 2 && (cmdInput.inputVec[2].compare("vert") == 0 || cmdInput.inputVec[2].compare("horz") == 0)) {
 		if (cmdInput.inputVec[2].compare("vert") == 0) {
@@ -9737,7 +9758,7 @@ std::pair<bool, CmdOutput> Session::isList(std::vector<std::string>& originalCom
 			if (commands.size() < 2) {
 				return std::make_pair(listExists, cmdOutput);
 			}
-			if (hasDot && (commands[1] == "append" || commands[1] == "insert" || commands[1] == "index" || commands[1] == "remove")) {
+			if (hasDot && (commands[1] == "append" || commands[1] == "insert" || commands[1] == "index" || commands[1] == "remove" || commands[1] == "clear" || commands[1] == "len")) {
 				return std::make_pair(listExists, listMethod(listName, commands[1], {commands.begin() + 2, commands.end()}, lineNum, numLines));
 			}
 			if (commands[1].compare("traverse") == 0) {
@@ -9797,18 +9818,11 @@ std::pair<bool, CmdOutput> Session::isList(std::vector<std::string>& originalCom
 }
 
 //--------------------------------------------------------------
-CmdOutput Session::listMethod(const std::string& listName, const std::string& method, std::vector<std::string> args, int lineNum, int numLines)
+CmdOutput Session::listValues(std::vector<std::string> args, bool spliceLists, std::vector<std::string>& values, int lineNum, int numLines)
 {
-	// \l.append x (one or more items at the end), \l.insert x y (items y at index x, from 1, the last index + 1 at the end),
-	// \l.index y (the index of the first item y, from 1, or 0 if the list has none), and \l.remove y (the first item y)
-	// the values are evaluated (e.g. \l.append \add \x 1 appends a number), but a name of a bar, a loop, a function, or a list stays
-	// as it is written (e.g. \l.append \b8 appends the bar, not its notes), as the items of \list are
-	std::list<std::string>& items = listMap[listIndexes.at(listName)];
-	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
-	const std::string usage = (method == "insert" ? listName + ".insert takes an index and the items to insert at it, e.g. " + listName + ".insert 2 foo" :
-			listName + "." + method + " takes " + (method == "append" ? "the items to append" : "an item") + ", e.g. " + listName + "." + method + " foo");
-	if (args.empty() || (method == "insert" && args.size() < 2)) return genError(usage);
-	// the names that stay as they are written, in place of which a placeholder goes through the evaluation
+	// the values of the items of a list (see listMethod() and cmdList()): evaluated (e.g. \add \x 1 is a number, and \bars gives the
+	// names of the bars, each one an item), but a name of a bar, a loop, or a function stays as it is written, as the items of \list are,
+	// and a name of a list gives its items with spliceLists (or stays as it is written)
 	std::vector<std::string> names;
 	for (std::string& arg : args) {
 		NameKind kind = nameKind(arg);
@@ -9819,10 +9833,54 @@ CmdOutput Session::listMethod(const std::string& listName, const std::string& me
 	}
 	CmdOutput evaluated = evalArgs(args, lineNum, numLines);
 	if (evaluated.errorCode == 3) return evaluated;
-	std::vector<std::string> values = evaluated.outputVec;
-	for (std::string& value : values) {
-		if (value.size() > 1 && value[0] == '\x01') value = names.at(std::stoul(value.substr(1)));
+	values.clear();
+	for (const std::string& value : evaluated.outputVec) {
+		if (value.size() > 1 && value[0] == '\x01') {
+			const std::string& name = names.at(std::stoul(value.substr(1)));
+			auto list = listIndexes.find(name);
+			if (spliceLists && list != listIndexes.end()) {
+				const std::list<std::string>& listItems = listMap[list->second];
+				values.insert(values.end(), listItems.begin(), listItems.end());
+			}
+			else {
+				values.push_back(name);
+			}
+		}
+		else {
+			values.push_back(value);
+		}
 	}
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::listMethod(const std::string& listName, const std::string& method, std::vector<std::string> args, int lineNum, int numLines)
+{
+	// \l.append x (one or more items at the end), \l.insert x y (items y at index x, from 1, the last index + 1 at the end),
+	// \l.index y (the index of the first item y, from 1, or 0 if the list has none), and \l.remove y (the first item y)
+	// and \l.clear (no items); the values are evaluated (e.g. \l.append \add \x 1 appends a number, and \l.append \bars the names of the
+	// bars), but a name of a bar, a loop, or a function stays as it is written (e.g. \l.append \b8 appends the bar, not its notes), as the
+	// items of \list are, and a name of a list gives its items to append and insert (see listValues())
+	std::list<std::string>& items = listMap[listIndexes.at(listName)];
+	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
+	// len gives the number of items
+	if (method == "len") {
+		if (!args.empty()) return genErrorAt(args[0], "len takes no arguments");
+		return genOutput(std::to_string(items.size()));
+	}
+	// clear empties the list
+	if (method == "clear") {
+		if (!args.empty()) return genErrorAt(args[0], "clear takes no arguments");
+		items.clear();
+		return CmdOutput();
+	}
+	const std::string usage = (method == "insert" ? listName + ".insert takes an index and the items to insert at it, e.g. " + listName + ".insert 2 foo" :
+			listName + "." + method + " takes " + (method == "append" ? "the items to append" : "an item") + ", e.g. " + listName + "." + method + " foo");
+	if (args.empty() || (method == "insert" && args.size() < 2)) return genError(usage);
+	// append and insert add the items of a list (e.g. \l.append \other), and the others look for the name of the list
+	std::vector<std::string> values;
+	CmdOutput evaluated = listValues(args, method == "append" || method == "insert", values, lineNum, numLines);
+	if (evaluated.errorCode == 3) return evaluated;
 	if (method == "append") {
 		items.insert(items.end(), values.begin(), values.end());
 		return CmdOutput();

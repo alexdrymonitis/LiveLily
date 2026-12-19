@@ -646,6 +646,9 @@ class Session
 		std::pair<bool, CmdOutput> isBarLoop(std::vector<std::string>& commands, bool isMainCmd, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isFunction(std::vector<std::string>& commands, int lineNum, int numLines);
 		// the append, insert, index, and remove methods of a list (see isList())
+		// the values of the items of a list, evaluated, with the names of bars, loops, and functions as they are written, and the items of the
+		// lists named, with spliceLists (see cmdList() and listMethod())
+		CmdOutput listValues(std::vector<std::string> args, bool spliceLists, std::vector<std::string>& values, int lineNum, int numLines);
 		CmdOutput listMethod(const std::string& listName, const std::string& method, std::vector<std::string> args, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isList(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<int, std::string> listItemExists(long listItemNdx, const std::string& listName);

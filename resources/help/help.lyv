@@ -9,9 +9,9 @@ MIDI to other programs and hardware, plays them with
 SoundFonts or Pyo, or sends parts of the score to
 performers, who read them in LiveLily-part.
 
-This tutorial is a pane like any other: you can run its
+This help is a pane like any other: you can run its
 examples right here. Your own text is not lost, close the
-tutorial to get it back (see Help files, below).
+help to get it back (see Help files, below).
 
 
 Running code
@@ -93,14 +93,14 @@ command, and run the line:
 \help \insts
 
 The help file replaces the text of the pane, like this
-tutorial. Close it with Ctrl+W followed by q in normal
+help. Close it with Ctrl+W followed by q in normal
 mode (or Ctrl+W alone in insert mode, or :q), and the
 pane gets its text back. To open it in a new pane
 instead, add vert or horz:
 
 \help \bar vert
 
-Running \help alone opens this tutorial. Good help files
+Running \help alone opens this help. Good help files
 to start with: \insts, \bar, \loop, \score, \editor.
 
 Help files are text files, and they can be edited and

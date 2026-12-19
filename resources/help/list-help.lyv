@@ -12,6 +12,13 @@ be written in more lines:
     g' bes'
 }
 
+Without curly brackets, the items are what a command gives,
+e.g. the names of all the bars, each one an item, or the
+items of another list, copied:
+
+\list allbars \bars
+\list copy \name
+
 An item is retrieved with its index (1-based), after a dot.
 When used as an argument to another command, it is replaced
 by the item, so the line below prints e':
@@ -45,9 +52,17 @@ have:
 \name.remove foo
 
 Their values are evaluated (e.g. \name.append \add \x 1
-appends a number), but the names of bars, loops, functions,
-and lists are kept as they are written, as in the list
-itself (e.g. \name.append \b8 appends the name of the bar).
+appends a number, and \name.append \bars the names of the
+bars), but the names of bars, loops, and functions are kept
+as they are written, as in the list itself (e.g.
+\name.append \b8 appends the name of the bar). append and
+insert add the items of a list (e.g. \name.append \copy).
+
+clear removes all the items of a list, and len gives the
+number of its items:
+
+\name.clear
+\print \name.len
 
 Errors worth knowing: indexes start at 1, an index greater
 than the number of items is out of range, a list name

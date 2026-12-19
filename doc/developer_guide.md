@@ -561,5 +561,5 @@ explained before a snapshot is saved again.
 | Path | Contents |
 | --- | --- |
 | `fonts/` | Bravura (the music font, SMuFL), Liberation Serif (the text of the score), and DroidSansMono (the editor), with their licenses |
-| `help/` | the help files, `name-help.lyv` for `\help \name`, and `tutorial-help.lyv`, which `\help` alone opens |
+| `help/` | the help files, `name-help.lyv` for `\help \name`, and `help.lyv`, which `\help` alone opens |
 | `livelily_logo.png` | the logo |

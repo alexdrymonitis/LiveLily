@@ -130,7 +130,7 @@ void App::setup(int width, int height, bool testModeOn, const std::string& resou
 	noIndentCheck[Session::python].push_back("if");
 
 	// LiveLily starts with an empty pane, as no file is opened when it starts, so it welcomes the user for ten seconds
-	// (Esc hides it before), and points to the tutorial (see \help), but not in test mode, whose screen the snapshots compare
+	// (Esc hides it before), and points to the help of LiveLily (see \help), but not in test mode, whose screen the snapshots compare
 	if (!testMode) workspace.showTimedMessage("Welcome to LiveLily! type \\help and press Ctrl+Enter for help", 10000);
 }
 

@@ -8,7 +8,7 @@ pane. Your text is not lost: close the help file with
 Ctrl+W followed by q (Ctrl+W alone in insert mode, or
 :q) and the pane gets its text back. A help file can be
 edited and saved like any file, which changes the help of
-LiveLily itself (see the tutorial, \help alone, for this).
+LiveLily itself (see \help alone for this).
 
 To open the help file in a new pane instead, add vert or
 horz as a second argument:
@@ -24,8 +24,6 @@ If no help file exists for the command, you get the error
 "couldn't find help file for" followed by the command,
 and the new pane, if any, is closed.
 
-Run alone, \help opens the tutorial of LiveLily, which
-tells how to run code and how to write a score, with
-examples to run. It is also opened with:
-
-\help tutorial
+Run alone, \help opens the help of LiveLily, which tells
+how to run code and how to write a score, with examples to
+run.
