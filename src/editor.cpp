@@ -1626,6 +1626,25 @@ float Editor::getFrameYOffset()
 }
 
 //--------------------------------------------------------------
+void Editor::placeCursorAtColumn(int column)
+{
+	// the cursor on a character of its line (in normal mode not after the last one), and the line scrolled only as far as the width
+	// of the pane needs to show it
+	auto line = allLines.find(cursorLineIndex);
+	if (line == allLines.end()) return;
+	int length = (int)line->second.str.size();
+	column = std::max(0, std::min(column, (inserting ? length : std::max(0, length - 1))));
+	if (column <= maxCharactersPerString) {
+		line->second.startPos = 0;
+		cursorPos = column;
+	}
+	else {
+		line->second.startPos = column - maxCharactersPerString;
+		cursorPos = maxCharactersPerString;
+	}
+}
+
+//--------------------------------------------------------------
 void Editor::setNarrow(bool narrowBool)
 {
 	if (narrowBool && !narrow) {
@@ -1661,17 +1680,13 @@ void Editor::setMaxCharactersPerString()
 	if (wrapLines) maxCharactersPerString = 1000000;
 	// a narrowed pane keeps its lines from their first character (see setNarrow())
 	if (maxCharactersPerString != oldMaxCharactersPerString) {
+		// the cursor stays on the character of its line it was on, and its line scrolls only as far as the new width needs to show it
+		// (e.g. a pane that gets narrower with :vs, or wider again), in normal mode on a character, and not after the last one
+		auto line = allLines.find(cursorLineIndex);
+		int column = (line != allLines.end() ? line->second.startPos + cursorPos : cursorPos);
 		if (!narrow) setStringsStartPos();
 		oldMaxCharactersPerString = maxCharactersPerString;
-		// in normal mode, the cursor stays on a character, and not after the last one, when its line scrolls to the new width
-		// (e.g. a pane that gets narrower with :vs, with the cursor at the end of a long line)
-		auto line = allLines.find(cursorLineIndex);
-		if (!narrow && !inserting && line != allLines.end()) {
-			int length = (int)line->second.str.size();
-			if (cursorPos > maxCursorPos()) cursorPos = maxCursorPos();
-			if (length > 0 && cursorPos + line->second.startPos >= length && cursorPos > 0) cursorPos = length - 1 - line->second.startPos;
-			if (cursorPos < 0) cursorPos = 0;
-		}
+		if (!narrow) placeCursorAtColumn(column);
 	}
 	if (narrow) {
 		for (auto& l : allLines) l.second.startPos = 0;
@@ -1679,12 +1694,9 @@ void Editor::setMaxCharactersPerString()
 	if (restoreAfterNarrow) {
 		// the cursor where it was before the pane was narrowed, in its line, if the cursor is still in the line it was
 		restoreAfterNarrow = false;
-		auto line = allLines.find(cursorLineIndex);
-		if (line != allLines.end() && cursorLineIndex == narrowCursorLine) {
-			line->second.startPos = narrowStartPos;
-			cursorPos = std::min(narrowCursorPos, maxCursorPos());
+		if (cursorLineIndex == narrowCursorLine) {
+			placeCursorAtColumn(narrowStartPos + narrowCursorPos);
 			arrowCursorPos = narrowArrowCursorPos;
-			if (!inserting && cursorPos == maxCursorPos() && cursorPos > 0) cursorPos--;
 		}
 	}
 }

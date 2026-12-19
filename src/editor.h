@@ -193,6 +193,8 @@ class Editor
 		// a pane narrowed by another one that has all the width (Ctrl+w |, see Workspace::layoutMaximized()) shows the first character of
 		// every line, so its lines don't scroll to the cursor, and its cursor and scrolling come back when it is wide again
 		void setNarrow(bool narrowBool);
+		// the cursor on a column of its line, which scrolls only as far as the width of the pane needs to show it
+		void placeCursorAtColumn(int column);
 		int getCursorScreenX() { return cursorScreenX; }
 		int getCursorScreenY() { return cursorScreenY; }
 		void setFrameXOffset(float xOffset);
