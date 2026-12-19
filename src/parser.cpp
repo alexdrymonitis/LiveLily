@@ -2152,7 +2152,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\ott", {&Session::cmdOttava, {ArgsMode::values}}},
 		{"\\tuplet", {&Session::cmdTuplet, {ArgsMode::values}}},
 		{"\\tup", {&Session::cmdTuplet, {ArgsMode::values}}},
-		{"\\cluster", {&Session::cmdCluster, {ArgsMode::values}}},
+		{"\\cluster", {&Session::cmdCluster, {ArgsMode::values}, true}},
 		// commands of playback and state, with instrument names, or values
 		{"\\mute", {&Session::cmdMute, {ArgsMode::values}}},
 		{"\\all", {&Session::cmdAll, {ArgsMode::values, false, true}}},
@@ -2587,6 +2587,20 @@ CmdOutput Session::cmdOttava(CmdInput& cmdInput, int lineNum, int numLines)
 CmdOutput Session::cmdCluster(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	CmdOutput cmdOutput = CmdOutput();
+	// \cluster.microtones on fills the clusters of the bars defined after it with quarter tones, and off (the default) with semitones
+	// and \cluster.microtones alone gives the setting
+	const std::string& command = cmdInput.inputVec[0];
+	if (command.find('.') != std::string::npos) {
+		std::string method = command.substr(command.find('.') + 1);
+		if (method != "microtones") return genErrorAt(method, method + ": unknown method of \\cluster, its method is microtones");
+		if (cmdInput.inputVec.size() == 1) return genOutput(clusterMicrotones ? "on" : "off");
+		const std::string& arg = cmdInput.inputVec[1];
+		if (cmdInput.inputVec.size() > 2) return genErrorAt(cmdInput.inputVec[2], "microtones takes one argument, on or off");
+		if (arg == "on" || arg == "1") clusterMicrotones = true;
+		else if (arg == "off" || arg == "0") clusterMicrotones = false;
+		else return genErrorAt(arg, "microtones takes on or off, not " + arg);
+		return cmdOutput;
+	}
 	if (cmdInput.isMainCmd) {
 		return genError("stray cluster");
 	}
@@ -8250,11 +8264,26 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 	}
 
 	// check if a chord is a cluster and insert all intermediate notes
+	// in semitones, or in quarter tones with \cluster.microtones on, which sound with the MIDI note below them, bent up a quarter tone
+	// (see Sequencer::sendChordBends()), and the notes of Pyo and OSC as they are
 	for (size_t i = 0; i < tokens.size(); i++) {
 		if (isCluster.at(i)) {
 			// clusters are defined by two notes only
 			// if more have been provided by the user, this error has already been checked
 			// in the parseCommands() function
+			if (clusterMicrotones) {
+				float from = notesData[i][0], to = notesData[i][1];
+				float step = (to >= from ? 0.5f : -0.5f);
+				// the notes between the two ends, on the quarter tones (the ends can be quarter tones themselves, e.g. cih')
+				float first = (step > 0 ? std::floor(from * 2.0f) / 2.0f + step : std::ceil(from * 2.0f) / 2.0f + step);
+				size_t at = 1;
+				for (float note = first; (step > 0 ? note < to : note > to); note += step) {
+					notesData.at(i).insert(notesData.at(i).begin() + at, note);
+					midiNotesData.at(i).insert(midiNotesData.at(i).begin() + at, (int)std::floor(note));
+					at++;
+				}
+				continue;
+			}
 			int noteDiff = midiNotesData[i][1] - midiNotesData[i][0];
 			if (noteDiff > 0) noteDiff--;
 			else noteDiff++;

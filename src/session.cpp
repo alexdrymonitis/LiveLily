@@ -431,6 +431,7 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 		{"\\python", {"send"}},
 		{"\\clicktrack", {"pan", "tune", "volume"}},
 		{"\\sndfont", {"gain"}},
+		{"\\cluster", {"microtones"}},
 		{"\\maestro", {"levareaddr", "mainaddr", "toggleaddr", "valndx", "valthresh"}},
 		{"\\notedur", {"normal", "portato", "staccatissimo", "staccato", "tenuto"}},
 		{"\\trill", {"speed", "to"}}

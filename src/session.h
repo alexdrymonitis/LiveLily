@@ -499,6 +499,8 @@ class Session
 			double fromLow, fromHigh, toLow, toHigh;
 		};
 		std::map<std::string, Mapping> mappings;
+		// whether the clusters of the bars defined from then on are filled with quarter tones (see \cluster.microtones)
+		bool clusterMicrotones = false;
 		std::pair<bool, CmdOutput> isMapping(std::vector<std::string>& commands);
 		// writes bars to a MusicXML or MIDI file (\barname.export, \loopname.export, and \score.export, see ScoreExporter)
 		// with the arguments of the method (the format and the path, if any), and the name of the file if there is no path

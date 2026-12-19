@@ -17,3 +17,16 @@ Inside a bar definition, it looks like this:
     \time 4/4
     \inst \cluster {<c' c''>4 <d' g'>} fis'2
 }
+
+The notes between the two notes of a cluster are its
+semitones. With \cluster.microtones on, the clusters of
+the bars defined from then on have the quarter tones
+between them too, until \cluster.microtones off:
+
+\cluster.microtones on
+
+The stacks of Pyo play the quarter tones as they are, and
+MIDI and SoundFont instruments play them on the channel
+after the one of the instrument, bent a quarter tone up, as
+any chord whose notes bend differently (e.g. <c' eih'>).
+\cluster.microtones alone gives the setting, on or off.

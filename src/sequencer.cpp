@@ -157,9 +157,59 @@ int Sequencer::midiVoiceChannel(Instrument& inst, int voice)
 }
 
 //--------------------------------------------------------------
+std::vector<int> Sequencer::chordVoices(Instrument& inst, int bar, int noteNdx)
+{
+	// the voice of every note of a chord of a MIDI instrument whose notes bend differently, by their bends (e.g. the semitones and the
+	// quarter tones of a cluster with \cluster.microtones on), the notes that don't bend on the channel of the instrument (voice 0),
+	// and the others on a channel for each bend, from voice 1; empty for a chord whose notes bend the same, or with a glissando
+	std::vector<int> voices;
+	if (!inst.isMidi() || !inst.notes.count(bar) || noteNdx >= (int)inst.notes.at(bar).size() || !inst.midiNotes.count(bar)) return voices;
+	if (inst.glissandi.count(bar) && noteNdx < (int)inst.glissandi.at(bar).size() && inst.glissandi.at(bar).at(noteNdx) == 1) return voices;
+	const std::vector<float>& notes = inst.notes.at(bar).at(noteNdx);
+	const std::vector<int>& midiNotes = inst.midiNotes.at(bar).at(noteNdx);
+	if (notes.size() < 2 || midiNotes.size() != notes.size()) return voices;
+	std::vector<float> bends;
+	for (size_t i = 0; i < notes.size(); i++) {
+		float bend = notes[i] - (float)midiNotes[i];
+		auto found = std::find(bends.begin(), bends.end(), bend);
+		if (found == bends.end()) bends.push_back(bend);
+	}
+	if (bends.size() < 2) return voices;
+	// no bend first, so that it is voice 0
+	std::stable_partition(bends.begin(), bends.end(), [](float b) { return b == 0.0f; });
+	if (bends[0] != 0.0f) bends.insert(bends.begin(), 0.0f);
+	for (size_t i = 0; i < notes.size(); i++) {
+		float bend = notes[i] - (float)midiNotes[i];
+		voices.push_back((int)(std::find(bends.begin(), bends.end(), bend) - bends.begin()));
+	}
+	return voices;
+}
+
+//--------------------------------------------------------------
+void Sequencer::sendChordBends(Instrument& inst, int bar, int noteNdx)
+{
+	// the bend of every channel of a chord whose notes bend differently (see chordVoices()), over 12 semitones up and down
+	std::vector<int> voices = chordVoices(inst, bar, noteNdx);
+	const std::vector<float>& notes = inst.notes.at(bar).at(noteNdx);
+	const std::vector<int>& midiNotes = inst.midiNotes.at(bar).at(noteNdx);
+	std::vector<bool> sent;
+	for (size_t i = 0; i < voices.size(); i++) {
+		if ((size_t)voices[i] < sent.size() && sent[voices[i]]) continue;
+		if ((size_t)voices[i] >= sent.size()) sent.resize(voices[i] + 1, false);
+		sent[voices[i]] = true;
+		int value = (int)std::lround(std::clamp((notes[i] - (float)midiNotes[i]) * 8192.0f / 12.0f, -8192.0f, 8191.0f));
+		if (voices[i] == 0) {
+			if (value == inst.lastPitchBendSent) continue;
+			inst.lastPitchBendSent = value;
+		}
+		midiPitchBend(inst, value, voices[i]);
+	}
+}
+
+//--------------------------------------------------------------
 void Sequencer::midiNoteOn(Instrument& inst, int note, int velocity, int voice)
 {
-	inst.midiNoteVoices[note] = voice;
+	inst.midiNoteVoices.insert({note, voice});
 	// a rhythmic instrument plays the note set with \instname.note, if it has one
 	int sent = (inst.isRhythm() && inst.rhythmNote >= 0 ? inst.rhythmNote : note);
 	inst.midiSentNotes[note] = sent;
@@ -197,6 +247,22 @@ void Sequencer::midiNoteOff(Instrument& inst, int note)
 void Sequencer::midiPitchBend(Instrument& inst, int value, int voice)
 {
 	int channel = midiVoiceChannel(inst, voice);
+	// a MIDI channel bends over 12 semitones up and down, as LiveLily's bends are made for (see sendGlissando()), which it is set to
+	// before its first bend of a playback, with the pitch bend sensitivity (RPN 0), as a synthesizer bends over 2 semitones by default
+	// (SoundFonts are set to it when their programs are selected, see SoundFontPlayer::selectProgram())
+	bool setRange = false;
+	if (inst.getSoundFontChannel() < 0) {
+		// the sequencer thread bends, and the main thread too when it silences an instrument (see silenceInstrument())
+		std::lock_guard<std::mutex> lock(bendRangeMutex);
+		setRange = bendRangeSent.insert({inst.getMidiPort(), channel}).second;
+	}
+	if (setRange) {
+		static const int rpn[][2] = {{101, 0}, {100, 0}, {6, 12}, {38, 0}, {101, 127}, {100, 127}};
+		for (const auto& cc : rpn) {
+			if (logged(midiText(inst, "control change " + std::to_string(cc[0]), channel, cc[1]))) continue;
+			midi->controlChange(inst.getMidiPort(), channel, cc[0], cc[1]);
+		}
+	}
 	if (logged(midiText(inst, "pitch bend", channel, value))) return;
 	if (inst.getSoundFontChannel() >= 0) sharedData->soundFonts.pitchBend(channel, value);
 	else midi->pitchBend(inst.getMidiPort(), channel, value);
@@ -317,6 +383,12 @@ void Sequencer::start()
 	mustStop = false;
 	runSequencer = true;
 	sequencerRunning = false;
+	// the pitch bend range of the MIDI channels is set again before their first bend (see midiPitchBend()), e.g. of a synthesizer
+	// that was restarted
+	{
+		std::lock_guard<std::mutex> lock(bendRangeMutex);
+		bendRangeSent.clear();
+	}
 	startThread();
 }
 
@@ -1278,7 +1350,12 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 							}
 							// quarter tones are played with a pitch bend, sent when it changes, before the note on messages
 							// a note with a glissando has its bends from startGlissando(), which include its quarter tones
-							if (instMapIt->second.isMidi() && instMapIt->second.glissandi.at(bar).at(instMapIt->second.getBarDataCounter()) != 1) {
+							// and a chord whose notes bend differently (e.g. a cluster with quarter tones) plays each bend on a channel of its own
+							std::vector<int> chordVoicesOfNotes = chordVoices(instMapIt->second, bar, instMapIt->second.getBarDataCounter());
+							if (!chordVoicesOfNotes.empty()) {
+								sendChordBends(instMapIt->second, bar, instMapIt->second.getBarDataCounter());
+							}
+							else if (instMapIt->second.isMidi() && instMapIt->second.glissandi.at(bar).at(instMapIt->second.getBarDataCounter()) != 1) {
 								int pitchBend = instMapIt->second.getPitchBendVal(bar);
 								if (pitchBend != instMapIt->second.lastPitchBendSent) {
 									midiPitchBend(instMapIt->second, pitchBend);
@@ -1310,7 +1387,7 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 								instMapIt->second.midiNotes[bar][instMapIt->second.barDataCounter].size() > 1;
 							sameNoteNdx = 0;
 							for (auto it = instMapIt->second.midiNotes[bar][instMapIt->second.barDataCounter].begin(); it != instMapIt->second.midiNotes[bar][instMapIt->second.barDataCounter].end(); ++it) {
-								int voice = (chordGlissando ? sameNoteNdx : 0);
+								int voice = (chordGlissando ? sameNoteNdx : (sameNoteNdx < (int)chordVoicesOfNotes.size() ? chordVoicesOfNotes[sameNoteNdx] : 0));
 								bool held = heldFromPrev[sameNoteNdx];
 								if ((!isNoteSame[sameNoteNdx++] && !held) || sequencerStart) {
 									midiNoteOn(instMapIt->second, *it, noteVel, voice);

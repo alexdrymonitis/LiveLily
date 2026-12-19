@@ -206,8 +206,14 @@ class Sequencer
 		bool hasArticulation(Instrument& inst, int bar, int noteNdx, int articulation);
 		void startAccentDrop(Instrument& inst, float from, float to);
 		void startTrill(Instrument& inst, int bar, int noteNdx, int velocity);
+		// the voices of the notes of a chord whose notes bend differently, by their bends (e.g. a cluster with quarter tones), and their bends
+		std::vector<int> chordVoices(Instrument& inst, int bar, int noteNdx);
+		void sendChordBends(Instrument& inst, int bar, int noteNdx);
 		// how long a note sounds, in milliseconds, its duration at the tempo of its bar shortened by its articulation
 		int64_t noteSoundMs(Instrument& inst, int bar, int noteNdx);
+		// the MIDI ports and channels whose pitch bend range has been set in this playback (see midiPitchBend())
+		std::set<std::pair<int, int>> bendRangeSent;
+		std::mutex bendRangeMutex;
 		void stopTrill(Instrument& inst);
 		void runArticulations(int instNdx);
 		// sends the dynamic of an instrument during a crescendo or diminuendo
