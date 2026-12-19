@@ -151,8 +151,10 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['r']["right"] = Colors::skyBlue;
 	commandsMap[livelily]['c']["center"] = Colors::skyBlue;
 #ifdef USEPYO
-	// the classes of Pyo that \instname.stack takes, as its arguments
+	// the classes of Pyo that \instname.ugen, \instname.stack, and \ugen take, as their arguments
 	for (const auto& pyoClass : pyoClasses) commandsMap[livelily][pyoClass.first[0]][pyoClass.first] = Colors::skyBlue;
+	// the kinds of tables that \table takes (see Session::cmdTable())
+	for (const char* kind : {"cos", "curve", "hann", "new"}) commandsMap[livelily][kind[0]][kind] = Colors::skyBlue;
 #endif
 	commandsMap[livelily]['b']["beatcolor"] = Colors::violet;
 	commandsMap[livelily]['b']["brightness"] = Colors::violet;

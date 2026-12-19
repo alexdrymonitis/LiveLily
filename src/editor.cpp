@@ -4552,8 +4552,13 @@ void Editor::closeHelpFile()
 	fileLoaded = tempFileLoaded;
 	fileEdited = tempFileEdited;
 	cursorLineIndex = tempCursorLineIndex;
-	cursorPos = tempCursorPos;
 	lineCount = (int)allLines.size();
+	// the cursor where it was, in its line, and on its last character in normal mode, as the help was usually called in insert mode
+	// with the cursor after the last character, where normal mode can't have it (as when insert mode ends, see setInserting())
+	if (allLines.find(cursorLineIndex) == allLines.end()) cursorLineIndex = std::max(0, std::min(cursorLineIndex, lineCount - 1));
+	cursorPos = std::min(tempCursorPos, maxCursorPos());
+	if (!inserting && cursorPos == maxCursorPos() && cursorPos > 0) cursorPos--;
+	arrowCursorPos = cursorPos;
 	// the line that was executed (e.g. by \help or help()), if it is still there, without creating it
 	auto executedIt = allLines.find(tempExecutingLine);
 	if (executedIt != allLines.end()) {
