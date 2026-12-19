@@ -461,6 +461,7 @@ std::vector<std::string> Workspace::getMethodCompletions(const std::string& name
 	if (has(session.oscClients)) return nameMethods.at(Session::NameKind::oscClient);
 	if (has(session.oscServers)) return nameMethods.at(Session::NameKind::oscServer);
 	if (has(session.envelopes)) return nameMethods.at(Session::NameKind::envelope);
+	if (has(session.tables)) return nameMethods.at(Session::NameKind::table);
 	// a ugen takes play and stop, and the stages of its stack
 	auto ugen = session.ugens.find("\\" + plainName);
 	if (ugen != session.ugens.end()) {

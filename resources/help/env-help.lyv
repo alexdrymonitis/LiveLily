@@ -27,9 +27,10 @@ of the release:
 The ahdsr above rises until 10%, holds until 20%, falls
 until 30% to 70% of the amplitude, and releases from 90%.
 
-linenv and expenv take pairs of a percentage of the
-duration and a value, from 0% to 100%, which linenv joins
-with straight lines, and expenv with exponential curves:
+linenv, expenv, and logenv take pairs of a percentage of
+the duration and a value, from 0% to 100%, which linenv
+joins with straight lines, expenv with exponential curves,
+and logenv with logarithmic ones:
 
 \env foo {linenv 0 0 10 0.2 50 1 80 0.75 100 0}
 
@@ -67,9 +68,9 @@ envelopes too. A chord shares one copy.
 
 The values of an envelope are those of its shape, from 0 to
 1 for adsr, ahdsr, hadsr, and hahdsr, and the values of the
-pairs of linenv and expenv. range sets the values it goes
-between instead, so that 0 becomes the first and 1 the
-second, e.g. a filter from 200 to 2000 Hz:
+pairs of linenv, expenv, and logenv. range sets the values
+it goes between instead, so that 0 becomes the first and 1
+the second, e.g. a filter from 200 to 2000 Hz:
 
 \foo.range 200 2000
 \inst1.lowpass freq \foo

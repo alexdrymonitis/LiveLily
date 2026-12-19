@@ -758,8 +758,8 @@ def _livelily_ugen_play_(name, play):
 
 class _LiveLilyEnv(PyoObject):
 	# an envelope of \env, a Pyo object that other Pyo objects can take (e.g. Sine(mul=myenv)), which lasts dur seconds from play()
-	# adsr is an Adsr, and the others a table read by a TrigEnv: ahdsr, hadsr, and hahdsr are made of a LinTable, and linenv and expenv
-	# of a LinTable and an ExpTable; the breakpoints are percentages of dur (see shapePoints()), and of the amplitude for the sustain
+	# adsr is an Adsr, and the others a table read by a TrigEnv: ahdsr, hadsr, and hahdsr are made of a LinTable, and linenv, expenv, and
+	# logenv of a LinTable, an ExpTable, and a LogTable; the breakpoints are percentages of dur (see shapePoints()), and of the amplitude for the sustain
 	# a new shape (setShape()) and duration (setDur()) change the objects it has, so that the objects that take it follow it
 	SIZE = 8192
 
@@ -778,7 +778,7 @@ class _LiveLilyEnv(PyoObject):
 		else:
 			self._trig = Trig()
 			self._trig.stop()
-			table = (ExpTable if kind == "expenv" else LinTable)
+			table = {"expenv": ExpTable, "logenv": LogTable}.get(kind, LinTable)
 			self._table = table(self.tablePoints(), size=self.SIZE)
 			self._env = TrigEnv(self._trig, self._table, dur=dur)
 		self._base_objs = self._env.getBaseObjects()
@@ -858,6 +858,73 @@ def _livelily_env_(name, kind, points, dur):
 	try:
 		globals()[name] = _LiveLilyEnv(kind, points, dur)
 		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+# the tables of \table, Pyo tables named after them: cos and curve made of pairs of a percentage of the table and a value (as linenv),
+# hann a Hann window, and new an empty table of a length in seconds, which records the output of a ugen (see _livelily_table_rec_())
+_LIVELILY_TABLE_SIZE_ = 8192
+_livelily_recs_ = {}
+
+def _livelily_table_pairs_(points):
+	return [(int(round(points[i] / 100.0 * (_LIVELILY_TABLE_SIZE_ - 1))), float(points[i + 1])) for i in range(0, len(points), 2)]
+
+def _livelily_table_(name, kind, points, length):
+	try:
+		if kind == "new":
+			table = NewTable(length)
+		elif kind == "hann":
+			table = HannTable(size=_LIVELILY_TABLE_SIZE_)
+		elif kind == "cos":
+			table = CosTable(_livelily_table_pairs_(points), size=_LIVELILY_TABLE_SIZE_)
+		else:
+			table = CurveTable(_livelily_table_pairs_(points), size=_LIVELILY_TABLE_SIZE_)
+		old = _livelily_recs_.pop(name, None)
+		if old is not None:
+			old.stop()
+		globals()[name] = table
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_table_shape_(name, points):
+	try:
+		globals()[name].replace(_livelily_table_pairs_(points))
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_table_call_(name, method, *args):
+	try:
+		getattr(globals()[name], method)(*args)
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_table_rec_(name, ugen):
+	# the output of a ugen (before where it plays from and its level), from now until the table is full
+	try:
+		source = globals()[ugen].mono
+		if source is None:
+			return "error: " + ugen + " has no output"
+		old = _livelily_recs_.pop(name, None)
+		if old is not None:
+			old.stop()
+		rec = TableRec(source, globals()[name])
+		rec.play()
+		_livelily_recs_[name] = rec
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_table_get_(name, percentage):
+	# the value at a percentage of the table, from 0 (its first sample) to 100 (its last)
+	try:
+		table = globals()[name]
+		size = table.getSize()
+		if isinstance(size, list):
+			size = size[0]
+		return repr(float(table.get(int(round(percentage / 100.0 * (size - 1))))))
 	except Exception as e:
 		return "error: " + str(e)
 

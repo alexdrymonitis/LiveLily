@@ -1,0 +1,55 @@
+\table makes a table, a Pyo table that holds values, e.g. a
+waveform, which can be read in LiveLily, and which Pyo
+objects can read in a Python pane. This needs a LiveLily
+built with Python and pyo. It takes a name and the kind of
+the table, with what it is made of, all in curly brackets,
+or all without them:
+
+\table foo {cos 0 0 50 1 100 0}
+\table foo cos 0 0 50 1 100 0
+
+cos and curve take pairs of a percentage of the table and a
+value, from 0% to 100%, as linenv does (see \help \env),
+which cos joins with cosine curves, and curve with curves
+whose tension and bias can be set (0 by default):
+
+\table bar {curve 0 0 25 1 75 -1 100 0}
+\bar.tension 0.5
+\bar.bias 0.2
+
+hann is a Hann window, from 0 to 1 and back to 0, and takes
+nothing else:
+
+\table win hann
+
+new is an empty table, which records a waveform, of a
+length in milliseconds (one second by default):
+
+\table wave new 500
+
+The pairs of cos and curve are set again with shape, and
+the length of new with dur:
+
+\foo.shape 0 1 100 0
+\wave.dur 1000
+
+rec records the output of a ugen (see \help \ugen) into a
+new table, from then until the table is full, while the
+ugen plays (a ugen that doesn't play records silence):
+
+\ugen osc {sineloop lowpass}
+\osc.play
+\wave.rec \osc
+
+get gives the value at a percentage of a table, from 0 (its
+first value) to 100 (its last), e.g. to turn a waveform into
+notes:
+
+\print \wave.get 25
+\var x \wave.get 50
+
+Made again with the same name, a table is replaced. Its name
+is letters, digits, and _, starting with a letter or _, as
+it is also a Python object, e.g. in a Python pane:
+
+a = Osc(foo, freq=220, mul=0.2).out()

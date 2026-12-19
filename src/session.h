@@ -144,7 +144,7 @@ class Session
 		};
 		static const std::map<std::string, CommandEntry>& commandTable();
 		// the names defined in a session, whose methods have signatures of their own
-		enum class NameKind { none, loop, list, function, variable, instrument, oscClient, oscServer, group, ugen, envelope };
+		enum class NameKind { none, loop, list, function, variable, instrument, oscClient, oscServer, group, ugen, envelope, table };
 		// the methods of names defined in a session, by the kind of the name and the method, "" for no method, and "*" for any other method
 		// e.g. \myloop.goto \1, \mylist.traverse { \print $ }, and \myfunc.bind 2, whose lines a function stores
 		const std::map<std::pair<NameKind, std::string>, CommandSpec> methodSpecs = {
@@ -179,7 +179,9 @@ class Session
 			{{NameKind::ugen, ""}, {ArgsMode::values, false, true}},
 			// an envelope's shape and dur take numbers, and play and stop take nothing
 			{{NameKind::envelope, "*"}, {ArgsMode::values}}, {{NameKind::envelope, "play"}, {ArgsMode::values, true}},
-			{{NameKind::envelope, "stop"}, {ArgsMode::values, true}}, {{NameKind::envelope, ""}, {ArgsMode::values, false, true}}
+			{{NameKind::envelope, "stop"}, {ArgsMode::values, true}}, {{NameKind::envelope, ""}, {ArgsMode::values, false, true}},
+			// a table's methods take values, and get gives one (e.g. \print \mytable.get 50)
+			{{NameKind::table, "*"}, {ArgsMode::values}}, {{NameKind::table, ""}, {ArgsMode::values, false, true}}
 		};
 		// the methods of commands whose arguments differ from those of their command (see commandTable()), by the command with its method
 		// e.g. \score.seqstep takes no arguments, so inside a line a command after it is not its argument
@@ -294,7 +296,16 @@ class Session
 		CmdOutput envelopeArgs(const std::vector<std::string>& tokens, size_t first, const std::string& example, std::vector<std::string>& args);
 		std::map<std::string, Envelope> envelopes;
 		// the breakpoints of a kind of envelope checked, or its default ones if there are none, or an error
-		CmdOutput checkEnvelopeShape(const std::string& kind, std::vector<std::string>& points);
+		// and of the tables made of pairs (cos and curve, see \table), with table
+		CmdOutput checkEnvelopeShape(const std::string& kind, std::vector<std::string>& points, bool table = false);
+		// \table name {cos 0 0 50 1 100 0}: a Pyo table of a kind (cos, curve, hann, new), named after it (see _livelily_table_() in
+		// pyo_classes.cpp), with the pairs of cos and curve, the tension and bias of curve, and the length of new in milliseconds
+		struct Table {
+			std::string kind;
+			std::vector<std::string> points;
+			double dur = 1000;
+		};
+		std::map<std::string, Table> tables;
 		// starts pyo and runs the Python code of the stacks, ugens, and envelopes once (see pyoStackHelpers), or false if pyo can't start
 		bool readyPyoHelpers();
 		// \instname.pan left|right|center: the speakers the stack of the instrument plays from, in the Mixer of the stacks
@@ -459,6 +470,7 @@ class Session
 		CmdOutput cmdOscserver(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdUgen(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdEnv(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdTable(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdReturn(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdNuminsts(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdBarnum(CmdInput& cmdInput, int lineNum, int numLines);
@@ -619,6 +631,7 @@ class Session
 		std::pair<bool, CmdOutput> isOscClient(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isUgen(std::vector<std::string>& commands, bool isMainCmd, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isEnvelope(std::vector<std::string>& commands);
+		std::pair<bool, CmdOutput> isTable(std::vector<std::string>& commands);
 		std::pair<bool, CmdOutput> isOscServer(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isGroup(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isVariable(std::vector<std::string>& commands, bool isMainCmd, int lineNum, int numLines);

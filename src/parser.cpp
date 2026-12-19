@@ -1671,6 +1671,7 @@ Session::NameKind Session::nameKind(const std::string& name)
 	if (instGroups.find(name) != instGroups.end()) return NameKind::group;
 	if (ugens.find(name) != ugens.end()) return NameKind::ugen;
 	if (envelopes.find(name) != envelopes.end()) return NameKind::envelope;
+	if (tables.find(name) != tables.end()) return NameKind::table;
 	return NameKind::none;
 }
 
@@ -1715,7 +1716,7 @@ std::string Session::nameTakenError(const std::string& name, NameKind kind)
 	static const std::map<NameKind, std::string> kindNames = {
 		{NameKind::variable, "a variable"}, {NameKind::instrument, "an instrument"}, {NameKind::loop, "a bar or loop"},
 		{NameKind::function, "a function"}, {NameKind::list, "a list"}, {NameKind::oscClient, "an OSC client"},
-		{NameKind::oscServer, "an OSC server"}, {NameKind::group, "a group"}, {NameKind::ugen, "a ugen"}, {NameKind::envelope, "an envelope"}
+		{NameKind::oscServer, "an OSC server"}, {NameKind::group, "a group"}, {NameKind::ugen, "a ugen"}, {NameKind::envelope, "an envelope"}, {NameKind::table, "a table"}
 	};
 	if (errorCause.empty()) errorCause = name.substr(1);
 	return name.substr(1) + " can't be the name of " + kindNames.at(kind) + ", " + name + " is " + kindNames.at(existing);
@@ -1853,7 +1854,7 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 	if (!cmdInput.isMainCmd && cmdInput.inputVec.size() == 1 && cmdInput.inputVec[0].find('.') == std::string::npos) {
 		NameKind kind = nameKind(name);
 		if (kind == NameKind::instrument || kind == NameKind::group || kind == NameKind::oscClient || kind == NameKind::oscServer ||
-				kind == NameKind::ugen || kind == NameKind::envelope) {
+				kind == NameKind::ugen || kind == NameKind::envelope || kind == NameKind::table) {
 			return genOutput(cmdInput.inputVec[0]);
 		}
 	}
@@ -1869,6 +1870,7 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 		case NameKind::group: p = isGroup(cmdInput.inputVec, lineNum, numLines); break;
 		case NameKind::ugen: p = isUgen(cmdInput.inputVec, cmdInput.isMainCmd, lineNum, numLines); break;
 		case NameKind::envelope: p = isEnvelope(cmdInput.inputVec); break;
+		case NameKind::table: p = isTable(cmdInput.inputVec); break;
 		case NameKind::none: break;
 	}
 	if (p.first) {
@@ -1978,6 +1980,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\oscserver", {&Session::cmdOscserver, {ArgsMode::values}}},
 		{"\\ugen", {&Session::cmdUgen, {ArgsMode::values}}},
 		{"\\env", {&Session::cmdEnv, {ArgsMode::values}}},
+		{"\\table", {&Session::cmdTable, {ArgsMode::values}}},
 		{"\\fromosc", {&Session::cmdFromosc, {ArgsMode::values}}},
 		{"\\sendkeys", {&Session::cmdSendkeys, {ArgsMode::values}}},
 		{"\\sendlines", {&Session::cmdSendlines, {ArgsMode::values}}},
@@ -3485,6 +3488,157 @@ CmdOutput Session::cmdEnv(CmdInput& cmdInput, int lineNum, int numLines)
 	if (std::find(keywords.begin(), keywords.end(), envName) == keywords.end()) keywords.push_back(envName);
 	return CmdOutput();
 #endif
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdTable(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \table name {cos 0 0 50 1 100 0}, \table name curve 0 0 50 1 100 0, \table name hann, or \table name new 2000 (milliseconds)
+	// a Pyo table of its name (see _livelily_table_() in pyo_classes.cpp), made again with the same name, it is replaced
+	const std::string example = "e.g. \\table foo {cos 0 0 50 1 100 0}, or \\table foo new 2000";
+	if (cmdInput.inputVec.size() < 3) {
+		return genError("\\table takes a name, the kind of the table, and what it is made of, " + example);
+	}
+	const std::string& plainName = cmdInput.inputVec[1];
+	// its name is the name of a Python object too
+	bool identifier = (!plainName.empty() && !std::isdigit((unsigned char)plainName[0]) &&
+			std::all_of(plainName.begin(), plainName.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '_'; }));
+	if (!identifier) {
+		return genErrorAt(plainName, plainName + " can't be the name of a table, which is letters, digits, and _, starting with a letter or _");
+	}
+	std::string tableName = "\\" + plainName;
+	if (isReservedName(tableName)) {
+		return genErrorAt(plainName, plainName + " can't be the name of a table, " + tableName + " is a command");
+	}
+	std::string taken = nameTakenError(tableName, NameKind::table);
+	if (!taken.empty()) return genError(taken);
+	std::vector<std::string> args;
+	CmdOutput written = envelopeArgs(cmdInput.inputVec, 2, example, args);
+	if (written.errorCode == 3) return written;
+	if (args.empty()) return genError("\\table takes the kind of the table after its name, " + example);
+	Table table;
+	table.kind = args[0];
+	std::vector<std::string> rest = {args.begin() + 1, args.end()};
+	if (table.kind == "hann") {
+		if (!rest.empty()) return genErrorAt(rest[0], "hann takes no arguments, it is a Hann window");
+	}
+	else if (table.kind == "new") {
+		// its length in milliseconds, one second by default
+		if (rest.size() > 1) return genErrorAt(rest[1], "new takes one argument, the length of the table in milliseconds, e.g. \\table " + plainName + " new 2000");
+		if (!rest.empty()) {
+			if ((!isNumber(rest[0]) && !isFloat(rest[0])) || std::stod(rest[0]) <= 0) {
+				return genErrorAt(rest[0], "the length of a table is a number of milliseconds greater than 0, not " + rest[0]);
+			}
+			table.dur = std::stod(rest[0]);
+		}
+	}
+	else {
+		table.points = rest;
+		CmdOutput checked = checkEnvelopeShape(table.kind, table.points, true);
+		if (checked.errorCode == 3) return checked;
+	}
+#ifndef USEPYO
+	return genError("\\table needs Python and pyo, which this LiveLily is built without");
+#else
+	if (!readyPyoHelpers()) return genError("pyo couldn't start");
+	std::string list;
+	for (const std::string& p : table.points) list += (list.empty() ? "" : ", ") + p;
+	std::string answer = sharedData.pyo.eval("_livelily_table_('" + plainName + "', '" + table.kind + "', [" + list + "], " + std::to_string(table.dur / 1000.0) + ")");
+	if (startsWith(answer, "error: ")) return genError("\\table: " + answer.substr(7));
+	tables[tableName] = table;
+	commandsMap[livelily][plainName[0]][tableName] = Colors::lightSeaGreen;
+	if (std::find(keywords.begin(), keywords.end(), tableName) == keywords.end()) keywords.push_back(tableName);
+	return CmdOutput();
+#endif
+}
+
+//--------------------------------------------------------------
+std::pair<bool, CmdOutput> Session::isTable(std::vector<std::string>& commands)
+{
+	// \foo.get 50, \foo.shape {0 0 50 1 100 0}, \foo.tension 0.5, \foo.bias 0.5, \foo.dur 2000, and \foo.rec \myugen, of a table (see cmdTable())
+	size_t dot = commands[0].find('.');
+	std::string tableName = commands[0].substr(0, dot);
+	auto it = tables.find(tableName);
+	if (it == tables.end()) return std::make_pair(false, CmdOutput());
+	Table& table = it->second;
+	std::string plainName = tableName.substr(1);
+	// the methods of its kind
+	std::string methods = "get";
+	if (table.kind == "cos") methods += ", shape";
+	else if (table.kind == "curve") methods += ", bias, shape, tension";
+	else if (table.kind == "new") methods += ", dur, rec";
+	if (dot == std::string::npos) {
+		return std::make_pair(true, genError(tableName + " takes a method, " + methods + ", e.g. " + tableName + ".get 50"));
+	}
+	std::string method = commands[0].substr(dot + 1);
+	std::vector<std::string> args;
+	CmdOutput written = envelopeArgs(commands, 1, "e.g. " + tableName + ".shape {0 0 50 1 100 0}", args);
+	if (written.errorCode == 3) return std::make_pair(true, written);
+	auto has = [&](const std::string& m) { return (", " + methods + ",").find(", " + m + ",") != std::string::npos; };
+	if (!has(method)) {
+		return std::make_pair(true, genErrorAt(method, method + ": unknown method of " + tableName + ", a table of kind " + table.kind + ", its methods are " + methods));
+	}
+	auto isValue = [&](const std::string& token) { return isNumber(token) || isFloat(token); };
+	std::string call;
+	if (method == "get") {
+		// the value at a percentage of the table, from 0 to 100
+		if (args.size() != 1) return std::make_pair(true, genError("get takes one argument, a percentage of the table from 0 to 100, e.g. " + tableName + ".get 50"));
+		if (!isValue(args[0]) || std::stod(args[0]) < 0 || std::stod(args[0]) > 100) {
+			return std::make_pair(true, genErrorAt(args[0], "get takes a percentage of the table from 0 to 100, not " + args[0]));
+		}
+#ifdef USEPYO
+		std::string answer = sharedData.pyo.eval("_livelily_table_get_('" + plainName + "', " + args[0] + ")");
+		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("get: " + answer.substr(7)));
+		return std::make_pair(true, genOutput(formatNumber(std::stod(answer), true)));
+#else
+		return std::make_pair(true, genError("get needs Python and pyo, which this LiveLily is built without"));
+#endif
+	}
+	else if (method == "shape") {
+		if (!args.empty() && args[0] == table.kind) args.erase(args.begin());
+		if (args.empty()) return std::make_pair(true, genError("shape takes the pairs of " + table.kind + ", e.g. " + tableName + ".shape {0 0 50 1 100 0}"));
+		std::vector<std::string> points = args;
+		CmdOutput checked = checkEnvelopeShape(table.kind, points, true);
+		if (checked.errorCode == 3) return std::make_pair(true, checked);
+		std::string list;
+		for (const std::string& p : points) list += (list.empty() ? "" : ", ") + p;
+		call = "_livelily_table_shape_('" + plainName + "', [" + list + "])";
+		table.points = points;
+	}
+	else if (method == "tension" || method == "bias") {
+		// of the curves between the points of curve (see CurveTable of pyo)
+		if (args.size() != 1 || !isValue(args[0])) {
+			return std::make_pair(true, genError(method + " takes one argument, a number, e.g. " + tableName + "." + method + " 0.5"));
+		}
+		call = "_livelily_table_call_('" + plainName + "', '" + (method == "tension" ? "setTension" : "setBias") + "', " + args[0] + ")";
+	}
+	else if (method == "dur") {
+		if (args.size() != 1) return std::make_pair(true, genError("dur takes one argument, the length of the table in milliseconds, e.g. " + tableName + ".dur 2000"));
+		if (!isValue(args[0]) || std::stod(args[0]) <= 0) {
+			return std::make_pair(true, genErrorAt(args[0], "the length of a table is a number of milliseconds greater than 0, not " + args[0]));
+		}
+		table.dur = std::stod(args[0]);
+		call = "_livelily_table_call_('" + plainName + "', 'setLength', " + std::to_string(table.dur / 1000.0) + ")";
+	}
+	else if (method == "rec") {
+		// the output of a ugen, from now until the table is full, which the ugen plays meanwhile
+		if (args.size() != 1) return std::make_pair(true, genError("rec takes one argument, the ugen to record, e.g. " + tableName + ".rec \\myugen"));
+		auto ugen = ugens.find(args[0]);
+		if (ugen == ugens.end()) return std::make_pair(true, genErrorAt(args[0], args[0] + " is not a ugen, rec records the output of a ugen (see \\ugen)"));
+#ifdef USEPYO
+		std::string answer = sharedData.pyo.eval("_livelily_table_rec_('" + plainName + "', '" + args[0].substr(1) + "')");
+		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("rec: " + answer.substr(7)));
+#endif
+		if (!ugen->second.playing) {
+			return std::make_pair(true, genWarning(args[0] + " doesn't play, so " + tableName + " records silence, see " + args[0] + ".play"));
+		}
+		return std::make_pair(true, CmdOutput());
+	}
+#ifdef USEPYO
+	std::string answer = sharedData.pyo.eval(call);
+	if (startsWith(answer, "error: ")) return std::make_pair(true, genError(method + ": " + answer.substr(7)));
+#endif
+	return std::make_pair(true, CmdOutput());
 }
 
 //--------------------------------------------------------------

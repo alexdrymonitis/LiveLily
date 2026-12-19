@@ -230,6 +230,11 @@ void Session::clearUgens()
 #endif
 	}
 	envelopes.clear();
+	for (const auto& table : tables) {
+		{ auto keywordIt = std::find(keywords.begin(), keywords.end(), table.first); if (keywordIt != keywords.end()) keywords.erase(keywordIt); }
+		commandsMap[livelily][table.first[1]].erase(table.first);
+	}
+	tables.clear();
 }
 
 //--------------------------------------------------------------
@@ -270,7 +275,7 @@ bool Session::readyPyoHelpers()
 }
 
 //--------------------------------------------------------------
-CmdOutput Session::checkEnvelopeShape(const std::string& kind, std::vector<std::string>& points)
+CmdOutput Session::checkEnvelopeShape(const std::string& kind, std::vector<std::string>& points, bool table)
 {
 	// the breakpoints are percentages of the duration, in order, and the sustain a percentage of the amplitude
 	// e.g. adsr {15 30 65 90}: the attack until 15%, the decay until 30%, a sustain of 65%, and the release from 90% to the end
@@ -281,11 +286,17 @@ CmdOutput Session::checkEnvelopeShape(const std::string& kind, std::vector<std::
 		{"hadsr", {{"10", "20", "30", "70", "90"}, "the end of the hold, of the attack, of the decay, the sustain level, and the start of the release"}},
 		{"hahdsr", {{"10", "20", "30", "40", "70", "90"}, "the end of the first hold, of the attack, of the second hold, of the decay, the sustain level, and the start of the release"}},
 		{"linenv", {{"0", "0", "10", "1", "100", "0"}, "pairs of a percentage of the duration and a value, from 0 to 100"}},
-		{"expenv", {{"0", "0", "10", "1", "100", "0"}, "pairs of a percentage of the duration and a value, from 0 to 100"}}
+		{"expenv", {{"0", "0", "10", "1", "100", "0"}, "pairs of a percentage of the duration and a value, from 0 to 100"}},
+		{"logenv", {{"0", "0", "10", "1", "100", "0"}, "pairs of a percentage of the duration and a value, from 0 to 100"}},
+		// the tables made of pairs (see \table)
+		{"cos", {{"0", "0", "50", "1", "100", "0"}, "pairs of a percentage of the table and a value, from 0 to 100"}},
+		{"curve", {{"0", "0", "50", "1", "100", "0"}, "pairs of a percentage of the table and a value, from 0 to 100"}}
 	};
 	auto shape = shapes.find(kind);
-	if (shape == shapes.end()) {
-		return genErrorAt(kind, kind + ": unknown kind of envelope, the kinds are adsr, ahdsr, hadsr, hahdsr, linenv, and expenv");
+	bool tableKind = (kind == "cos" || kind == "curve");
+	if (shape == shapes.end() || tableKind != table) {
+		if (table) return genErrorAt(kind, kind + ": unknown kind of table, the kinds are cos, curve, hann, and new");
+		return genErrorAt(kind, kind + ": unknown kind of envelope, the kinds are adsr, ahdsr, hadsr, hahdsr, linenv, expenv, and logenv");
 	}
 	if (points.empty()) {
 		points = shape->second.first;
@@ -297,7 +308,7 @@ CmdOutput Session::checkEnvelopeShape(const std::string& kind, std::vector<std::
 	for (const std::string& p : points) {
 		if (!isNumber(p) && !isFloat(p)) return genErrorAt(p, "the breakpoints of " + kind + " are numbers, not " + p + ", e.g. " + example);
 	}
-	bool pairs = (kind == "linenv" || kind == "expenv");
+	bool pairs = (kind == "linenv" || kind == "expenv" || kind == "logenv" || tableKind);
 	if (pairs) {
 		if (points.size() < 4 || points.size() % 2 != 0) {
 			return genError(kind + " takes " + shape->second.second + ", at least two pairs, e.g. " + example);
@@ -426,6 +437,7 @@ const std::map<Session::NameKind, std::vector<std::string>>& Session::nameMethod
 		// and the stages of its stack (see Workspace::getMethodCompletions())
 		{NameKind::ugen, {"amp", "pan", "play", "stack", "stop"}},
 		{NameKind::envelope, {"dur", "play", "range", "shape", "stop"}},
+		{NameKind::table, {"bias", "dur", "get", "rec", "shape", "tension"}},
 		{NameKind::variable, {"add", "div", "mod", "mul", "set", "sub", "val"}}
 	};
 	return names;
