@@ -1765,8 +1765,9 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 			}},
 		// a table's methods take values, get gives one (e.g. \print \mytable.get 50), shape is a list, and bars takes the names of bars and
 		// loops as they are written, as goto does, which would otherwise give their notes (the methods of each kind are in isTable())
-		{NameKind::table, "a table", true, {"bars", "bias", "cycles", "dur", "get", "rec", "shape", "tension"},
-			{{"", standsForItself}, {"*", {A::values}}, {"shape", {A::values, false, false, false, S::list}}, {"bars", {A::raw, false, false, false, S::list}}}, true,
+		{NameKind::table, "a table", true, {"bars", "bias", "cycles", "dur", "get", "len", "rec", "shape", "tension"},
+			{{"", standsForItself}, {"*", {A::values}}, {"shape", {A::values, false, false, false, S::list}}, {"bars", {A::raw, false, false, false, S::list}},
+			 {"len", takesNone}}, true,
 			[](Session& s, const std::string& n) { return s.tables.count(n) > 0; },
 			[](Session& s, CmdInput& in, int, int) { return s.isTable(in.inputVec); },
 			[](Session& s) {
@@ -3743,7 +3744,7 @@ std::pair<bool, CmdOutput> Session::isTable(std::vector<std::string>& commands)
 	// the methods of its kind
 	// the methods of its kind, of the methods of tables (see nameKinds())
 	static const std::map<std::string, std::set<std::string>> kindMethods = {
-		{"cos", {"get", "shape"}}, {"curve", {"bias", "get", "shape", "tension"}}, {"hann", {"get"}}, {"new", {"bars", "cycles", "dur", "get", "rec"}}
+		{"cos", {"get", "len", "shape"}}, {"curve", {"bias", "get", "len", "shape", "tension"}}, {"hann", {"get", "len"}}, {"new", {"bars", "cycles", "dur", "get", "len", "rec"}}
 	};
 	std::string methods;
 	for (const std::string& m : nameKindEntry(NameKind::table)->methods) {
@@ -3762,6 +3763,17 @@ std::pair<bool, CmdOutput> Session::isTable(std::vector<std::string>& commands)
 	}
 	auto isValue = [&](const std::string& token) { return isNumber(token) || isFloat(token); };
 	std::string call;
+	if (method == "len") {
+		// the number of values of the table (e.g. 8192 of cos, or the samples of the length of new at the sample rate of pyo)
+		if (!args.empty()) return std::make_pair(true, genErrorAt(args[0], "len takes no arguments"));
+#ifdef USEPYO
+		std::string answer = sharedData.pyo.eval("_livelily_table_len_('" + plainName + "')");
+		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("len: " + answer.substr(7)));
+		return std::make_pair(true, genOutput(answer));
+#else
+		return std::make_pair(true, genError("len needs Python and pyo, which this LiveLily is built without"));
+#endif
+	}
 	if (method == "get") {
 		// the value at a percentage of the table, from 0 to 100
 		if (args.size() != 1) return std::make_pair(true, genError("get takes one argument, a percentage of the table from 0 to 100, e.g. " + tableName + ".get 50"));

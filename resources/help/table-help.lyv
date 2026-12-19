@@ -70,6 +70,12 @@ notes:
 \print \wave.get 50
 \var x \wave.get 50
 
+len gives the number of values of a table, 8192 for cos,
+curve, and hann, and for new, the samples of its length,
+at the sample rate of the audio:
+
+\print \wave.len
+
 Made again with the same name, a table is replaced. Its name
 is letters, digits, and _, starting with a letter or _, as
 it is also a Python object, e.g. in a Python pane:

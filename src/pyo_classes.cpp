@@ -1006,6 +1006,16 @@ def _livelily_table_length_(name, seconds):
 	except Exception as e:
 		return "error: " + str(e)
 
+def _livelily_table_len_(name):
+	# the number of values of a table (of its first channel)
+	try:
+		size = globals()[name].getSize()
+		if isinstance(size, list):
+			size = size[0]
+		return str(int(size))
+	except Exception as e:
+		return "error: " + str(e)
+
 def _livelily_table_get_(name, percentage):
 	# the value at a percentage of the table, from 0 (its first sample) to 100 (its last)
 	try:
