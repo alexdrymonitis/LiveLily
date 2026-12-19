@@ -1715,9 +1715,10 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 			{{"", {A::values}}, {"*", {A::raw}}, {"bind", {A::values}}}, false,
 			[](Session& s, const std::string& n) { return s.functionIndexes.count(n) > 0; },
 			[](Session& s, CmdInput& in, int l, int n) { return s.isFunction(in.inputVec, l, n); }, nullptr},
-		// an item of a list takes no arguments, and traverse runs its lines later
-		{NameKind::list, "a list", false, {"traverse"},
-			{{"", takesNone}, {"*", takesNone}, {"traverse", {A::raw}}}, false,
+		// an item of a list takes no arguments, traverse runs its lines later, and append, insert, index, and remove take their values
+		// evaluated, but for the names of bars, loops, functions, and lists, which are kept as they are written (see listMethod())
+		{NameKind::list, "a list", false, {"append", "index", "insert", "remove", "traverse"},
+			{{"", takesNone}, {"*", takesNone}, {"traverse", {A::raw}}, {"append", {A::raw}}, {"insert", {A::raw}}, {"index", {A::raw}}, {"remove", {A::raw}}}, false,
 			[](Session& s, const std::string& n) { return s.listIndexes.count(n) > 0; },
 			[](Session& s, CmdInput& in, int l, int n) { return s.isList(in.inputVec, l, n); }, nullptr},
 		{NameKind::oscClient, "an OSC client", true, {"send", "setup"},
@@ -9724,6 +9725,9 @@ std::pair<bool, CmdOutput> Session::isList(std::vector<std::string>& originalCom
 			if (commands.size() < 2) {
 				return std::make_pair(listExists, cmdOutput);
 			}
+			if (hasDot && (commands[1] == "append" || commands[1] == "insert" || commands[1] == "index" || commands[1] == "remove")) {
+				return std::make_pair(listExists, listMethod(listName, commands[1], {commands.begin() + 2, commands.end()}, lineNum, numLines));
+			}
 			if (commands[1].compare("traverse") == 0) {
 				if (!hasDot) {
 					return std::make_pair(listExists, genError("methods must be concatenated to the list name with a dot"));
@@ -9778,6 +9782,58 @@ std::pair<bool, CmdOutput> Session::isList(std::vector<std::string>& originalCom
 		}
 	}
 	return std::make_pair(listExists, cmdOutput);
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::listMethod(const std::string& listName, const std::string& method, std::vector<std::string> args, int lineNum, int numLines)
+{
+	// \l.append x (one or more items at the end), \l.insert x y (items y at index x, from 1, the last index + 1 at the end),
+	// \l.index y (the index of the first item y, from 1, or 0 if the list has none), and \l.remove y (the first item y)
+	// the values are evaluated (e.g. \l.append \add \x 1 appends a number), but a name of a bar, a loop, a function, or a list stays
+	// as it is written (e.g. \l.append \b8 appends the bar, not its notes), as the items of \list are
+	std::list<std::string>& items = listMap[listIndexes.at(listName)];
+	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
+	const std::string usage = (method == "insert" ? listName + ".insert takes an index and the items to insert at it, e.g. " + listName + ".insert 2 foo" :
+			listName + "." + method + " takes " + (method == "append" ? "the items to append" : "an item") + ", e.g. " + listName + "." + method + " foo");
+	if (args.empty() || (method == "insert" && args.size() < 2)) return genError(usage);
+	// the names that stay as they are written, in place of which a placeholder goes through the evaluation
+	std::vector<std::string> names;
+	for (std::string& arg : args) {
+		NameKind kind = nameKind(arg);
+		if (arg.find('.') == std::string::npos && (kind == NameKind::loop || kind == NameKind::function || kind == NameKind::list)) {
+			names.push_back(arg);
+			arg = "\x01" + std::to_string(names.size() - 1);
+		}
+	}
+	CmdOutput evaluated = evalArgs(args, lineNum, numLines);
+	if (evaluated.errorCode == 3) return evaluated;
+	std::vector<std::string> values = evaluated.outputVec;
+	for (std::string& value : values) {
+		if (value.size() > 1 && value[0] == '\x01') value = names.at(std::stoul(value.substr(1)));
+	}
+	if (method == "append") {
+		items.insert(items.end(), values.begin(), values.end());
+		return CmdOutput();
+	}
+	if (method == "insert") {
+		if (values.size() < 2) return genError(usage);
+		if (!isNumber(values[0])) return genErrorAt(values[0], "the index of insert is a whole number, from 1, not " + values[0]);
+		long index = std::stol(values[0]);
+		if (index < 1 || index > (long)items.size() + 1) {
+			return genErrorAt(values[0], "the index of insert is from 1 to " + std::to_string(items.size() + 1) + " (the end of " + listName + "), not " + values[0]);
+		}
+		items.insert(std::next(items.begin(), index - 1), values.begin() + 1, values.end());
+		return CmdOutput();
+	}
+	if (values.size() != 1) return genError(usage);
+	auto found = std::find(items.begin(), items.end(), values[0]);
+	if (method == "index") {
+		return genOutput(found == items.end() ? "0" : std::to_string(std::distance(items.begin(), found) + 1));
+	}
+	// remove
+	if (found == items.end()) return genErrorAt(args[0], listName + " has no item " + values[0]);
+	items.erase(found);
+	return CmdOutput();
 }
 
 //--------------------------------------------------------------

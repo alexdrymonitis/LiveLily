@@ -816,6 +816,9 @@ def _livelily_ugen_freq_(name):
 				if not hasattr(s["inner"], "freq"):
 					return "error: " + s["name"] + " has no frequency"
 				freq = s["inner"].freq
+				# a frequency that hasn't been set is the control of its class, a Sig of its default value (e.g. 440)
+				if isinstance(freq, Sig):
+					freq = freq.value
 				if isinstance(freq, (list, tuple)):
 					freq = freq[0]
 				if isinstance(freq, (int, float)) and freq > 0:

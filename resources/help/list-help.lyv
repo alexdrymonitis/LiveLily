@@ -29,6 +29,26 @@ the item:
 Inside a string, the item is written {$}, as in an f-string
 of Python, e.g. \print "item {$}".
 
+append adds one or more items at the end of a list, and
+insert adds items at an index, from 1 to the index after the
+last item (the end of the list):
+
+\name.append 5
+\name.insert 2 foo
+
+index gives the index of the first item that is equal to a
+value, or 0 if the list has none, and remove removes the
+first item that is equal to a value, which the list must
+have:
+
+\print \name.index foo
+\name.remove foo
+
+Their values are evaluated (e.g. \name.append \add \x 1
+appends a number), but the names of bars, loops, functions,
+and lists are kept as they are written, as in the list
+itself (e.g. \name.append \b8 appends the name of the bar).
+
 Errors worth knowing: indexes start at 1, an index greater
 than the number of items is out of range, a list name
 can't be redefined, and it can't be the name of a LiveLily

@@ -645,6 +645,8 @@ class Session
 		std::pair<bool, CmdOutput> isInstrument(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isBarLoop(std::vector<std::string>& commands, bool isMainCmd, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isFunction(std::vector<std::string>& commands, int lineNum, int numLines);
+		// the append, insert, index, and remove methods of a list (see isList())
+		CmdOutput listMethod(const std::string& listName, const std::string& method, std::vector<std::string> args, int lineNum, int numLines);
 		std::pair<bool, CmdOutput> isList(std::vector<std::string>& commands, int lineNum, int numLines);
 		std::pair<int, std::string> listItemExists(long listItemNdx, const std::string& listName);
 		std::pair<bool, CmdOutput> isOscClient(std::vector<std::string>& commands, int lineNum, int numLines);
