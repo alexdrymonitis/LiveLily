@@ -151,6 +151,8 @@ void App::update()
 	workspace.applyPendingTracebacks();
 	// the bars defined again while they played, which the sequencer has copied from their next versions (see SharedData::BarSwap)
 	session.finishBarSwaps();
+	// the recording of \score.record ends when the sequencer has stopped
+	session.updateRecording();
 	// the welcome text disappears after its time (see Workspace::showTimedMessage())
 	workspace.updateTimedMessage();
 	workspace.updateTerminals();
@@ -1114,6 +1116,8 @@ void App::onAudioOut(float* out, int numFrames, int numChannels, int sampleRate)
 		}
 		lastVolume = volume;
 	}
+	// the recording of \score.record gets all that plays, as it reaches the speakers (see recorder.h)
+	session.recorder.push(out, numFrames, numChannels);
 	// the oscilloscope shows all that plays (see \score.show scope)
 	if (showScope) {
 		std::lock_guard<std::mutex> lock(scopeMutex);

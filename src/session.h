@@ -1,6 +1,7 @@
 #ifndef SESSION_H
 #define SESSION_H
 
+#include "recorder.h"
 #include <cstdint>
 #include <list>
 #include <memory>
@@ -501,6 +502,11 @@ class Session
 		std::map<std::string, Mapping> mappings;
 		// whether the clusters of the bars defined from then on are filled with quarter tones (see \cluster.microtones)
 		bool clusterMicrotones = false;
+		// \score.record "file.wav": the recording of all that reaches the speakers, from \score.play until the sequencer stops
+		// (see recorder.h, and App::onAudioOut(), which gives it the output)
+		AudioRecorder recorder;
+		// stops the recording once the sequencer has stopped, every frame (see App::update())
+		void updateRecording();
 		std::pair<bool, CmdOutput> isMapping(std::vector<std::string>& commands);
 		// writes bars to a MusicXML or MIDI file (\barname.export, \loopname.export, and \score.export, see ScoreExporter)
 		// with the arguments of the method (the format and the path, if any), and the name of the file if there is no path
@@ -565,7 +571,7 @@ class Session
 		// whether a value holds, as the condition of \if: unless it is 0 or empty
 		bool valueHolds(const std::string& value);
 		// \barname.insert \inst notes: the bar defined again from its text, with the melodic line of an instrument it has no line of
-		CmdOutput addLineToBar(const std::string& barName, const std::vector<std::string>& args, int lineNum, int numLines);
+		CmdOutput addLineToBar(const std::string& barName, const std::vector<std::string>& args, int lineNum, int numLines, bool change = false);
 		// a text with \n as new lines and \t as tabs, unless they start a command or a name (e.g. \time), for \editor.type and \eval
 		std::string expandEscapes(const std::string& text);
 		// how deep the lines that run are in code that is not in a pane (of \eval, or an imported file), which no line of a pane shows

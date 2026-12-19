@@ -1703,9 +1703,9 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 			[](Session& s, const std::string& n) { return s.sharedData.instrumentIndexes.count(n) > 0; },
 			[](Session& s, CmdInput& in, int l, int n) { return s.isInstrument(in.inputVec, l, n); }, nullptr},
 		// a bar or loop name gives its bars, and with an instrument after a dot, the line of that instrument, and it takes no arguments
-		// goto and locate take a bar or loop name, check takes a number, and insert a melodic line as it is written (see addLineToBar())
-		{NameKind::loop, "a bar or loop", false, {"check", "export", "goto", "insert", "locate"},
-			{{"", takesNone}, {"*", takesNone}, {"goto", {A::raw}}, {"locate", {A::raw}}, {"check", {A::values}}, {"insert", {A::raw}}}, false,
+		// goto and locate take a bar or loop name, check takes a number, and insert and change a melodic line as it is written (see addLineToBar())
+		{NameKind::loop, "a bar or loop", false, {"change", "check", "export", "goto", "insert", "locate"},
+			{{"", takesNone}, {"*", takesNone}, {"goto", {A::raw}}, {"locate", {A::raw}}, {"check", {A::values}}, {"insert", {A::raw}}, {"change", {A::raw}}}, false,
 			[](Session& s, const std::string& n) { return s.sharedData.loopsIndexes.count(n) > 0; },
 			[](Session& s, CmdInput& in, int l, int n) { return s.isBarLoop(in.inputVec, in.isMainCmd, l, n); }, nullptr},
 		// a function called takes its arguments evaluated, as any command (e.g. \myfunc \random {1 4} gets a number, \myfunc \x the value
@@ -9314,13 +9314,14 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 				if (bars.empty()) return std::make_pair(barLoopExists, genErrorAt(barLoopName, barLoopName + " has no bars"));
 				return std::make_pair(barLoopExists, exportScore(bars, commands[0].substr(1), {commands.begin() + 2, commands.end()}));
 			}
-			// \barname.insert \inst c'4 d' e' f' inserts the melodic line of an instrument in a bar (see addLineToBar())
-			if (commands.size() > 1 && commands[1] == "insert" && hasDot) {
+			// \barname.insert \inst c'4 d' e' f' inserts the melodic line of an instrument in a bar, and \barname.change replaces the line
+			// it has (see addLineToBar())
+			if (commands.size() > 1 && (commands[1] == "insert" || commands[1] == "change") && hasDot) {
 				if (sharedData.barsIndexes.find(commands[0]) == sharedData.barsIndexes.end()) {
-					return std::make_pair(barLoopExists, genErrorAt(commands[0], "\"insert\" is a method of bars, and " + commands[0] + " is a loop"));
+					return std::make_pair(barLoopExists, genErrorAt(commands[0], "\"" + commands[1] + "\" is a method of bars, and " + commands[0] + " is a loop"));
 				}
 				if (!isMainCmd) return std::make_pair(barLoopExists, genError(originalCommands[0] + " must be at the start of a line"));
-				return std::make_pair(barLoopExists, addLineToBar(commands[0], {commands.begin() + 2, commands.end()}, lineNum, numLines));
+				return std::make_pair(barLoopExists, addLineToBar(commands[0], {commands.begin() + 2, commands.end()}, lineNum, numLines, commands[1] == "change"));
 			}
 			// goto and locate have raw arguments (see CommandSpec): they take a bar or loop name as it is written, or a value, which is evaluated here
 			// e.g. \myloop.goto \1, or \myloop.goto {\rand 1 4}
@@ -10561,13 +10562,15 @@ CmdOutput Session::runEvalCode(CmdInput& cmdInput, int lineNum, int numLines)
 }
 
 //--------------------------------------------------------------
-CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<std::string>& args, int lineNum, int numLines)
+CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<std::string>& args, int lineNum, int numLines, bool change)
 {
+	// insert adds the line of an instrument that the bar doesn't have, and change (\b1.change \vla c4 d e f) replaces the line it has
 	// the melodic line is written as in a bar, with its instrument, e.g. \b1.insert \vla c4 d e f, or is the string of a variable
 	// (e.g. \b1.insert \line), and the bar is defined again from its text with the line added, as if it were written in it
 	// so as a bar is defined again, also while the sequencer plays it (from the next time it starts), and an error in the line leaves
 	// the bar as it was
-	const std::string usage = barName + ".insert takes the melodic line of an instrument, e.g. " + barName + ".insert \\" +
+	const std::string method = (change ? ".change" : ".insert");
+	const std::string usage = barName + method + " takes the melodic line of an instrument, e.g. " + barName + method + " \\" +
 		(sharedData.instruments.empty() ? std::string("inst") : sharedData.instruments.begin()->second.getName()) + " c'4 d' e' f'";
 	if (args.empty()) return genError(usage);
 	std::string line;
@@ -10584,6 +10587,8 @@ CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<st
 	// the instrument of the line, which the bar must not have a line of already
 	std::string instName = line.substr(0, line.find_first_of(" \t."));
 	if (sharedData.instrumentIndexes.find(instName) == sharedData.instrumentIndexes.end()) return genError(usage);
+	// the instrument with its notes, as a line of an instrument without them would be left out of the bar
+	if (line.find_first_not_of(" \t", instName.size()) == std::string::npos) return genErrorAt(instName, usage);
 	// a bar that plays gets the line from the next time it starts, as \bar defines it (see cmdBar())
 	// (a bar that plays, with a next version that waits to be copied to it, gets the line in that version, see cmdBar())
 	auto textIt = sharedData.barLines.find(nextVersionName(barName));
@@ -10597,15 +10602,36 @@ CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<st
 	}
 	size_t closing = text.rfind('}');
 	if (closing == std::string::npos) return genError("bar " + barName.substr(1) + " has no text to add to");
-	for (const std::string& barLine : tokenizeString(text, "\n")) {
-		size_t first = barLine.find_first_not_of(" \t");
+	// the line of the instrument in the bar, which change replaces, and insert must not find
+	std::vector<std::string> barLines = tokenizeString(text, "\n");
+	int instLine = -1;
+	for (size_t i = 0; i < barLines.size(); i++) {
+		size_t first = barLines[i].find_first_not_of(" \t");
 		if (first == std::string::npos) continue;
-		std::string word = barLine.substr(first, barLine.find_first_of(" \t.", first) - first);
-		if (word == instName) return genErrorAt(instName, "bar " + barName.substr(1) + " has a line of " + instName + " already");
+		std::string word = barLines[i].substr(first, barLines[i].find_first_of(" \t.", first) - first);
+		if (word == instName) {
+			instLine = (int)i;
+			break;
+		}
 	}
-	text = text.substr(0, closing);
-	if (!text.empty() && text.back() != '\n') text += '\n';
-	text += "\t" + line + "\n}";
+	if (!change && instLine >= 0) {
+		return genErrorAt(instName, "bar " + barName.substr(1) + " has a line of " + instName + " already, which " + barName + ".change replaces");
+	}
+	if (change && instLine < 0) {
+		return genErrorAt(instName, "bar " + barName.substr(1) + " has no line of " + instName + ", which " + barName + ".insert adds");
+	}
+	if (change) {
+		// the line in its place, with the indentation it had
+		std::string& old = barLines[instLine];
+		old = old.substr(0, old.find_first_not_of(" \t")) + line;
+		text.clear();
+		for (size_t i = 0; i < barLines.size(); i++) text += (i > 0 ? "\n" : "") + barLines[i];
+	}
+	else {
+		text = text.substr(0, closing);
+		if (!text.empty() && text.back() != '\n') text += '\n';
+		text += "\t" + line + "\n}";
+	}
 	// the lines of the bar run at the line of the method, and are not lines of the pane (as those of \eval, see cmdEval())
 	struct OutsideGuard {
 		int& depth;
@@ -10622,7 +10648,7 @@ CmdOutput Session::addLineToBar(const std::string& barName, const std::vector<st
 		}
 		lines.push_back(std::make_pair(lineNum, withSpaces));
 	}
-	return runLines(lines, numLines, barName + ".insert");
+	return runLines(lines, numLines, barName + method);
 }
 
 //--------------------------------------------------------------

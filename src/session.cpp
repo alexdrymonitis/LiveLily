@@ -270,6 +270,14 @@ bool Session::isEnvelopeExpression(const std::string& token)
 }
 
 //--------------------------------------------------------------
+void Session::updateRecording()
+{
+	// the recording ends when the sequencer has stopped (after \score.stop, at the end of its bar, or \score.stopnow), but not
+	// between \score.play and the start of the sequencer (see App::update())
+	if (recorder.isRecording() && !startSequencer && !sequencer.isThreadRunning()) recorder.stop();
+}
+
+//--------------------------------------------------------------
 bool Session::readyPyoHelpers()
 {
 #ifndef USEPYO
@@ -423,7 +431,7 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 {
 	static const std::map<std::string, std::vector<std::string>> names = {
 		{"\\score", {"animation", "beatsin", "beattype", "colors", "composer", "correct", "finish", "follow", "hide", "movex", "movey",
-					 "export", "numbars", "play", "recenter", "reset", "seqres", "seqstep", "show", "speed", "stop", "stopnow", "unfollow",
+					 "export", "numbars", "play", "recenter", "record", "reset", "seqres", "seqstep", "show", "speed", "stop", "stopnow", "unfollow",
 					 "update", "volume", "view"}},
 		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "run", "type"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},
@@ -2460,6 +2468,12 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 			}
 			waitsForPerformer = true;
 		}
+		// a recording armed with \score.record starts with the playback, with the audio output running (see updateRecording())
+		if (recorder.isArmed() && !recorder.isRecording()) {
+			startSoundStream();
+			std::string error = recorder.start(soundStreamSet ? audioStream->sampleRate() : 0, outChannels);
+			if (!error.empty()) return genError("record: " + error);
+		}
 		startSequencer = true;
 		// ties at the end of bars that are followed by other notes are ignored
 		std::string warning = tieWarning(sharedData.loopIndex);
@@ -2472,6 +2486,32 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 			return genError("\"stop\" subcommand takes no arguments");
 		}
 		sequencer.stop();
+	}
+
+	else if (commands[0].compare("record") == 0) {
+		// \score.record "file.wav" records all that reaches the speakers from the next \score.play until the sequencer stops
+		// (\score.stop or \score.stopnow), once, so it is given again for the next recording; the path can start with ~, and
+		// a path that isn't full is relative to the folder of the file of the pane, or to the home folder if it has no file, as of \export
+		const std::string example = "e.g. \\score.record \"take1.wav\"";
+		if (commands.size() != 2) {
+			return genError("\"record\" takes the path of a WAV file in double quotes, " + example);
+		}
+		const std::string& arg = commands[1];
+		if (!isQuoted(arg)) return genErrorAt(arg, "record takes a string, the path of a WAV file in double quotes, not " + arg + ", " + example);
+		std::string path = arg.substr(1, arg.size() - 2);
+		if (path.empty()) return genErrorAt(arg, "record takes the path of a WAV file, " + example);
+		std::string extension = std::filesystem::path(path).extension().string();
+		std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+		if (extension != ".wav") return genErrorAt(arg, "record writes a WAV file, whose path ends with .wav, not " + path);
+		if (startsWith(path, "~")) path = homeDirectory() + path.substr(1);
+		else if (!std::filesystem::path(path).is_absolute()) {
+			std::string paneFile = frontend->paneFilePath(whichPane);
+			std::filesystem::path folder = (paneFile.empty() ? std::filesystem::path(homeDirectory()) : std::filesystem::path(paneFile).parent_path());
+			path = (folder / path).lexically_normal().string();
+		}
+		std::string error = recorder.arm(path);
+		if (!error.empty()) return genErrorAt(arg, "record: " + error);
+		return genNote("records to " + path + " from the next \\score.play until \\score.stop");
 	}
 
 	else if (commands[0].compare("stopnow") == 0) {

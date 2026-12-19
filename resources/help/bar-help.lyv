@@ -78,9 +78,16 @@ again, also while it plays:
 
 \name.insert \inst3 c'4 d' e' f'
 
+The change method replaces the line of an instrument that
+the bar has, in the same way:
+
+\name.change \inst1 g'1
+
 A line with an error leaves the bar as it was. The line
 can be the string of a variable (see \help \var), e.g.
 \name.insert \s, where \s holds "\inst3 c'4 d' e' f'".
+insert of an instrument that the bar has a line of, and
+change of one it has no line of, are errors.
 A bar name can't start with a backslash, and it can't be
 the name of a LiveLily command (e.g. \bar merge is an
 error, as \merge is a command). A bar can't copy itself.
