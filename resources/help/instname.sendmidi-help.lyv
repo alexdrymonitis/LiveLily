@@ -1,12 +1,11 @@
-\instname sendmidi makes an instrument that sends its notes
-via OSC send them as MIDI notes, instead of frequencies in
-Hz, and its dynamics as MIDI velocities. sendmidi is an
-argument, not a method, so it is written after the name of
-the instrument with a space, not a dot:
+\instname.sendmidi makes an instrument that sends its notes
+by OSC (see \help \instname.sendto) send MIDI note numbers,
+instead of frequencies in Hz, and its dynamics as MIDI
+velocities:
 
-\inst1 sendmidi
+\inst1.sendmidi
 
-It takes no further arguments, and \inst1.sendmidi, with a
+It takes no arguments, and \inst1 sendmidi, without the
 dot, is an error. An instrument that plays a SoundFont
 (see \help \instname.sndfont) sends MIDI already.
 

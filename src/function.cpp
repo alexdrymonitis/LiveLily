@@ -75,7 +75,8 @@ bool Function::getNameError()
 //--------------------------------------------------------------
 void Function::setArgument(std::string str)
 {
-	if (numArgs > 50) {
+	// up to 50 arguments, in arguments[0] to arguments[49], so the 51st is an error, and not written after them
+	if (numArgs >= 50) {
 		argErrorType = 1;
 		return;
 	}
@@ -102,7 +103,7 @@ int Function::getNumArgs()
 //--------------------------------------------------------------
 std::string Function::getArgument(int ndx)
 {
-	if (ndx >= 50) return "";
+	if (ndx < 0 || ndx >= 50) return "";
 	std::string str(arguments[ndx]);
 	return str;
 }

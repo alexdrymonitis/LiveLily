@@ -514,8 +514,11 @@ class Session
 		// \score.record "file.wav": the recording of all that reaches the speakers, from \score.play until the sequencer stops
 		// (see recorder.h, and App::onAudioOut(), which gives it the output)
 		AudioRecorder recorder;
-		// stops the recording once the sequencer has stopped, every frame (see App::update())
+		// stops the recording once the sequencer has stopped, and its tail has passed, every frame (see App::update())
 		void updateRecording();
+		// the milliseconds a recording goes on after the sequencer stops (\score.record "file.wav" tail 2000), and when it stops
+		long recordTailMs = 0;
+		uint64_t recordStopAtMs = 0;
 		std::pair<bool, CmdOutput> isMapping(std::vector<std::string>& commands);
 		// writes bars to a MusicXML or MIDI file (\barname.export, \loopname.export, and \score.export, see ScoreExporter)
 		// with the arguments of the method (the format and the path, if any), and the name of the file if there is no path

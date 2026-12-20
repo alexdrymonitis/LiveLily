@@ -5146,8 +5146,25 @@ std::pair<int, std::string> Editor::findErrorSpan(const std::string& text, const
 		std::string cause = hint.substr(1, second == std::string::npos ? std::string::npos : second - 1);
 		command = (second == std::string::npos ? std::string() : hint.substr(second + 1));
 		if (cause == "\x02") return std::make_pair(-1, std::string());
-		for (size_t at = text.find(cause); !cause.empty() && at != std::string::npos; at = text.find(cause, at + 1)) {
-			if (standsAlone(text, at, cause.size())) return std::make_pair((int)at, cause);
+		// the cause is usually written after the command that names it, as a whole token (bounded by spaces, brackets, or the ends
+		// of the line), so that e.g. \viola in \viola.ugen {\viola} is the second one, and a word that is written before, or that is
+		// part of a longer token, is found only if there is nothing better
+		auto wholeToken = [&text](size_t at, size_t length) {
+			auto bound = [](char c) { return isspace((unsigned char)c) || std::string("{}()<>[]").find(c) != std::string::npos; };
+			size_t after = at + length;
+			return (at == 0 || bound(text[at-1])) && (after >= text.size() || bound(text[after]));
+		};
+		size_t afterCommand = 0;
+		if (!command.empty()) {
+			int col = find(command, true);
+			if (col > -1) afterCommand = (size_t)col + command.size();
+		}
+		for (int pass = 0; pass < 4 && !cause.empty(); pass++) {
+			size_t from = (pass < 2 ? afterCommand : 0);
+			bool needsWhole = (pass == 0 || pass == 2);
+			for (size_t at = text.find(cause, from); at != std::string::npos; at = text.find(cause, at + 1)) {
+				if (standsAlone(text, at, cause.size()) && (!needsWhole || wholeToken(at, cause.size()))) return std::make_pair((int)at, cause);
+			}
 		}
 	}
 	// otherwise the command that gave the error (or the token of a melodic line)

@@ -20,4 +20,13 @@ output. A path without double quotes or without .wav
 gives an error, and so does \score.play if the audio
 output can't run.
 
+The recording ends as soon as the sequencer stops, which
+cuts what still sounds (e.g. a reverb). tail and a number
+of milliseconds after the path keep the recording that much
+longer after the sequencer stops:
+
+\score.record "take1.wav" tail 2000
+
+A \score.play during the tail goes on recording.
+
 See also \help \score.

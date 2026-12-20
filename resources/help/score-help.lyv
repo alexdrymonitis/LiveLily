@@ -272,6 +272,11 @@ file), as the path of export. A recording is made once,
 so to record again, \score.record is called again before
 the next \score.play. The file has 32-bit floats, at the
 sample rate and with the channels of the audio output.
+tail and a number of milliseconds after the path keep the
+recording that much longer after the sequencer stops, e.g.
+for a reverb to end:
+
+\score.record "take1.wav" tail 2000
 
 \score.volume sets the overall volume of everything
 LiveLily plays, from 0 (silent) to 1 (full, the default):

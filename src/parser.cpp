@@ -3670,6 +3670,7 @@ CmdOutput Session::cmdUgen(CmdInput& cmdInput, int lineNum, int numLines)
 	CmdOutput checked = checkUgenClasses(classes, resolved);
 	if (checked.errorCode == 3) return checked;
 #ifndef USEPYO
+	(void)wasPlaying;
 	return genError("\\ugen needs Python and pyo, which this LiveLily is built without");
 #else
 	initPyo();
@@ -8779,11 +8780,13 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 			lastInstrumentIndex = sharedData.instrumentIndexes[commands[0]];
 			if (commands.size() > 1) {
 				if (commands[1].compare("rhythm") == 0) {
-					if (hasDot) {
-						return std::make_pair(instrumentExists, genError("\"rhythm\" is an argument, not a method, should not be concatenated to instrument name with a dot"));
+					// \instname.rhythm makes the instrument a rhythm staff, a method as the others
+					if (!hasDot) {
+						return std::make_pair(instrumentExists, genError("\"rhythm\" is a method, must be concatenated to instrument name with a dot, e.g. " +
+								originalCommands[0] + ".rhythm"));
 					}
 					if (commands.size() > 2) {
-						return std::make_pair(instrumentExists, genError("\"rhythm\" argument takes no further arguments"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], "\"rhythm\" takes no arguments"));
 					}
 					sharedData.instruments[lastInstrumentIndex].setRhythm(true);
 					// its part draws a rhythm staff too, and reads its lines as durations (see sendRhythmToPart())
@@ -8817,11 +8820,13 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					}
 				}
 				else if (commands[1].compare("sendmidi") == 0) {
-					if (hasDot) {
-						return std::make_pair(instrumentExists, genError("\"sendmidi\" is an argument, not a method, should not be concatenated to instrument name with a dot"));
+					// \instname.sendmidi sends the notes of the instrument by OSC as MIDI notes, a method as the others
+					if (!hasDot) {
+						return std::make_pair(instrumentExists, genError("\"sendmidi\" is a method, must be concatenated to instrument name with a dot, e.g. " +
+								originalCommands[0] + ".sendmidi"));
 					}
 					if (commands.size() > 2) {
-						return std::make_pair(instrumentExists, genError("\"sendmidi\" takes no arguments"));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], "\"sendmidi\" takes no arguments"));
 					}
 					sharedData.instruments[lastInstrumentIndex].setSendMIDI(true);
 				}

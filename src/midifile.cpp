@@ -1144,7 +1144,7 @@ std::vector<std::string> MIDIFileLoader::load(const std::string& filePath)
 	// as a rhythm staff plays 59 otherwise (a staff of more drums plays them all as one)
 	for (const Staff& staff : staves) {
 		if (!staff.drums) continue;
-		lines.push_back("\\" + staff.name + " rhythm");
+		lines.push_back("\\" + staff.name + ".rhythm");
 		std::set<int> drumNotes;
 		for (const Note& n : staff.notes) drumNotes.insert(n.pitch);
 		if (drumNotes.size() == 1 && *drumNotes.begin() != 59) lines.push_back("\\" + staff.name + ".note " + std::to_string(*drumNotes.begin()));

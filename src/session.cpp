@@ -272,9 +272,19 @@ bool Session::isEnvelopeExpression(const std::string& token)
 //--------------------------------------------------------------
 void Session::updateRecording()
 {
-	// the recording ends when the sequencer has stopped (after \score.stop, at the end of its bar, or \score.stopnow), but not
-	// between \score.play and the start of the sequencer (see App::update())
-	if (recorder.isRecording() && !startSequencer && !sequencer.isThreadRunning()) recorder.stop();
+	// the recording ends when the sequencer has stopped (after \score.stop, at the end of its bar, or \score.stopnow), and its tail
+	// after it (see \score.record), but not between \score.play and the start of the sequencer (see App::update())
+	if (!recorder.isRecording()) return;
+	if (startSequencer || sequencer.isThreadRunning()) {
+		// playing again during the tail goes on recording
+		recordStopAtMs = 0;
+		return;
+	}
+	if (recordStopAtMs == 0) recordStopAtMs = Clock::millis() + (uint64_t)recordTailMs;
+	if (Clock::millis() >= recordStopAtMs) {
+		recorder.stop();
+		recordStopAtMs = 0;
+	}
 }
 
 //--------------------------------------------------------------
@@ -1929,9 +1939,9 @@ CmdOutput Session::functionFuncs(std::vector<std::string>& originalCommands)
 				if (sharedData.functions[lastFunctionIndex].getArgError() > 0) {
 					switch (sharedData.functions[lastFunctionIndex].getArgError()) {
 						case 1:
-							return genError("too many arguments");
+							return genErrorAt(commands[j], "setargs takes up to 50 arguments, and " + commands[j] + " is the 51st");
 						case 2:
-							return genError("argument size too big");
+							return genErrorAt(commands[j], "an argument of setargs is up to 20 characters, not " + commands[j]);
 						default:
 							return genError("something went wrong");
 					}
@@ -2492,9 +2502,18 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 		// \score.record "file.wav" records all that reaches the speakers from the next \score.play until the sequencer stops
 		// (\score.stop or \score.stopnow), once, so it is given again for the next recording; the path can start with ~, and
 		// a path that isn't full is relative to the folder of the file of the pane, or to the home folder if it has no file, as of \export
-		const std::string example = "e.g. \\score.record \"take1.wav\"";
-		if (commands.size() != 2) {
-			return genError("\"record\" takes the path of a WAV file in double quotes, " + example);
+		// tail and a number of milliseconds after it keep the recording that long after the sequencer stops (e.g. for a reverb to end)
+		const std::string example = "e.g. \\score.record \"take1.wav\", or \\score.record \"take1.wav\" tail 2000";
+		if (commands.size() != 2 && commands.size() != 4) {
+			return genError("\"record\" takes the path of a WAV file in double quotes, and optionally tail and milliseconds, " + example);
+		}
+		long tailMs = 0;
+		if (commands.size() == 4) {
+			if (commands[2] != "tail") return genErrorAt(commands[2], "record takes tail after the path of the file, not " + commands[2] + ", " + example);
+			if (!isNumber(commands[3]) || std::stol(commands[3]) < 0) {
+				return genErrorAt(commands[3], "the tail of a recording is a whole number of milliseconds, 0 or more, not " + commands[3]);
+			}
+			tailMs = std::stol(commands[3]);
 		}
 		const std::string& arg = commands[1];
 		if (!isQuoted(arg)) return genErrorAt(arg, "record takes a string, the path of a WAV file in double quotes, not " + arg + ", " + example);
@@ -2511,7 +2530,9 @@ CmdOutput Session::scoreCommands(std::vector<std::string>& originalCommands, int
 		}
 		std::string error = recorder.arm(path);
 		if (!error.empty()) return genErrorAt(arg, "record: " + error);
-		return genNote("records to " + path + " from the next \\score.play until \\score.stop");
+		recordTailMs = tailMs;
+		return genNote("records to " + path + " from the next \\score.play until \\score.stop" +
+				(tailMs > 0 ? ", and " + std::to_string(tailMs) + " milliseconds after it" : std::string()));
 	}
 
 	else if (commands[0].compare("stopnow") == 0) {

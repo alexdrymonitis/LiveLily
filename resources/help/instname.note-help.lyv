@@ -3,7 +3,7 @@ plays (see \help \instname.rhythm), which is 59 by default
 (the b of its staff), e.g. a sound of a drum kit. It takes
 a MIDI note from 0 to 127, or off for 59 again:
 
-\inst1 rhythm
+\inst1.rhythm
 \inst1.note 42
 
 \inst1.note off

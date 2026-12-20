@@ -22,7 +22,7 @@ arguments.
 
 To turn an instrument to a rhythmic one, call:
 
-\inst1 rhythm
+\inst1.rhythm
 
 This will change its staff to a one-liner where you can
 write rhythmic patterns.
@@ -91,9 +91,9 @@ for all of them (it is loaded once), and with MIDI, give
 them all the same port and channel:
 
 \insts.init hihat snare kick
-\hihat rhythm
-\snare rhythm
-\kick rhythm
+\hihat.rhythm
+\snare.rhythm
+\kick.rhythm
 \hihat.note 42
 \snare.note 38
 \kick.note 36

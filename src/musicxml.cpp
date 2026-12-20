@@ -1966,7 +1966,7 @@ void MusicXMLLoader::convert(const std::string& xml)
 	// after the staves with unpitched notes are made rhythm staves (see rhythmStaves)
 	for (int staff : rhythmStaves) {
 		if (insts.find(staff) == insts.end()) continue;
-		createNewLine("\\" + insts[staff].second.second + " rhythm", 0);
+		createNewLine("\\" + insts[staff].second.second + ".rhythm", 0);
 		cursorLineIndex++;
 	}
 	createNewLine("", 0);

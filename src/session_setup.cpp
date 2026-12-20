@@ -289,6 +289,8 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['n']["notes"] = Colors::skyBlue;
 	// the values true and false, which are 1 and 0 (see truthValue() in parser.cpp)
 	commandsMap[livelily]['t']["true"] = Colors::skyBlue;
+	// the tail of a recording (\score.record "take1.wav" tail 2000)
+	commandsMap[livelily]['t']["tail"] = Colors::skyBlue;
 	commandsMap[livelily]['f']["false"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["off"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["on"] = Colors::skyBlue;
@@ -314,7 +316,7 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['p']["polygon"] = Colors::skyBlue;
 	commandsMap[livelily]['p']["python"] = Colors::skyBlue;
 	commandsMap[livelily]['r']["reset"] = Colors::skyBlue;
-	commandsMap[livelily]['r']["rhythm"] = Colors::skyBlue;
+	commandsMap[livelily]['r']["rhythm"] = Colors::violet;
 	commandsMap[livelily]['s']["scope"] = Colors::skyBlue;
 	commandsMap[livelily]['t']["tempo"] = Colors::skyBlue;
 	commandsMap[livelily]['t']["treble"] = Colors::skyBlue;
