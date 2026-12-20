@@ -1,0 +1,19 @@
+\min gives the smaller of two numbers, or the smallest of
+more than two:
+
+\print \min 3 7
+
+prints 3. The value is given as it is written (e.g. \min 2
+2.5 gives 2), and true and false are 1 and 0.
+
+As the arithmetic (see \help \add), it takes everything
+written after it in a line, so its values can be variables,
+and it can give a value to a variable, or be in another
+command, where it takes its values in curly brackets, which
+end it:
+
+\var y \min \x 60
+\print \add \min {1 2} 3
+
+A value that is not a number, or fewer than two values, is
+an error. \max gives the other one.

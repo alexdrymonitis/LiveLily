@@ -1691,10 +1691,25 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 	static const std::vector<NameKindEntry> kinds = {
 		// a variable gives its value, and takes no arguments, other than an assignment or an operation (e.g. \x = 5, or \x += 2)
 		// and its set method takes its value as it is written, as \var does (see Session::variableValue())
+		// a variable that holds the name of a bar, a loop, a function, or a list (given with its backslash, e.g. \var x \1) stands for it with
+		// any method that is not a method of variables (e.g. \x.\inst1 is \1.\inst1, see resolveChain())
 		{NameKind::variable, "a variable", false, {"add", "div", "mod", "mul", "set", "sub", "val"},
 			{{"", takesNone}, {"*", {A::values}}, {"set", {A::raw}}}, false,
 			[](Session& s, const std::string& n) { return s.findVariable(n) != nullptr; },
-			[](Session& s, CmdInput& in, int l, int n) { return s.isVariable(in.inputVec, in.isMainCmd, l, n); }, nullptr},
+			[](Session& s, CmdInput& in, int l, int n) { return s.isVariable(in.inputVec, in.isMainCmd, l, n); }, nullptr,
+			[](Session& s, const std::string& name, const std::string& part, size_t) {
+				static const std::vector<std::string> own = {"add", "div", "mod", "mul", "set", "sub", "val"};
+				variable* var = s.findVariable(name);
+				if (var == nullptr || var->varType || var->isString || std::find(own.begin(), own.end(), part) != own.end()) {
+					return std::make_pair(0, std::string());
+				}
+				const std::string& named = var->varStr;
+				if (!startsWith(named, "\\") || named.find(' ') != std::string::npos) return std::make_pair(0, std::string());
+				NameKind kind = s.nameKind(named);
+				if (kind != NameKind::loop && kind != NameKind::function && kind != NameKind::list) return std::make_pair(0, std::string());
+				// the part is a method (or an index) of the name, which stays after it
+				return std::make_pair(1, named + "." + part);
+			}},
 		// instruments take melodic lines (inside bars, which are not evaluated, see parseCommand()) and methods with values, and their
 		// stacks take the names of classes of Pyo as lists (see stackPyo()); their methods are instrumentMethodNames()
 		{NameKind::instrument, "an instrument", true, {},
@@ -1721,7 +1736,32 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 			{{"", takesNone}, {"*", takesNone}, {"traverse", {A::raw}}, {"append", {A::raw}}, {"insert", {A::raw}}, {"index", {A::raw}}, {"remove", {A::raw}},
 			 {"clear", takesNone}, {"len", takesNone}}, false,
 			[](Session& s, const std::string& n) { return s.listIndexes.count(n) > 0; },
-			[](Session& s, CmdInput& in, int l, int n) { return s.isList(in.inputVec, l, n); }, nullptr},
+			[](Session& s, CmdInput& in, int l, int n) { return s.isList(in.inputVec, l, n); }, nullptr,
+			// an item of a list that is a name stands for it, with what follows its index (e.g. \waves.1.cycles is \wave1.cycles, where
+			// \waves.1 is \wave1), the index a number or a variable that holds one (e.g. \waves.\i.rec); \waves.1 alone is the item
+			[](Session& s, const std::string& name, const std::string& part, size_t numParts) {
+				if (numParts < 3) return std::make_pair(0, std::string());
+				std::string index = part;
+				if (startsWith(index, "\\")) {
+					variable* var = s.findVariable(index);
+					if (var == nullptr || var->varType || !s.isNumber(var->varStr)) {
+						return std::make_pair(3, "the index of " + name + " is a whole number, or a variable that holds one, not " + part);
+					}
+					index = var->varStr;
+				}
+				if (!s.isNumber(index)) return std::make_pair(3, "the index of " + name + " is a whole number, from 1, not " + part);
+				const std::list<std::string>& items = s.listMap[s.listIndexes.at(name)];
+				long n = std::stol(index);
+				if (n < 1 || n > (long)items.size()) {
+					return std::make_pair(3, name + " has " + std::to_string(items.size()) + (items.size() == 1 ? " item" : " items") + ", not " + index);
+				}
+				const std::string& item = *std::next(items.begin(), n - 1);
+				std::string itemName = item.substr(0, item.find('.'));
+				if (!startsWith(item, "\\") || s.nameKind(itemName) == NameKind::none) {
+					return std::make_pair(3, "item " + index + " of " + name + " is " + item + ", which is not a name, so it has no methods");
+				}
+				return std::make_pair(1, item);
+			}},
 		{NameKind::oscClient, "an OSC client", true, {"send", "setup"},
 			{{"", standsForItself}, {"*", {A::values}}}, false,
 			[](Session& s, const std::string& n) { return s.oscClients.count(n) > 0; },
@@ -1795,6 +1835,30 @@ const Session::NameKindEntry* Session::nameKindEntry(NameKind kind)
 		if (entry.kind == kind) return &entry;
 	}
 	return nullptr;
+}
+
+//--------------------------------------------------------------
+std::string Session::resolveChain(const std::string& token, std::string& error)
+{
+	// left to right, as far as the parts stand for names (a chain no deeper than the number of its parts)
+	error.clear();
+	std::string resolved = token;
+	for (int depth = 0; depth < 64; depth++) {
+		if (resolved.size() < 2 || resolved[0] != '\\' || resolved.find('.') == std::string::npos) break;
+		std::vector<std::string> parts = tokenizeString(resolved, ".");
+		if (parts.size() < 2) break;
+		const NameKindEntry* entry = nameKindEntry(nameKind(parts[0]));
+		if (entry == nullptr || entry->resolve == nullptr) break;
+		std::pair<int, std::string> step = entry->resolve(*this, parts[0], parts[1], parts.size());
+		if (step.first == 3) {
+			error = step.second;
+			return token;
+		}
+		if (step.first != 1) break;
+		resolved = step.second;
+		for (size_t i = 2; i < parts.size(); i++) resolved += "." + parts[i];
+	}
+	return resolved;
 }
 
 //--------------------------------------------------------------
@@ -1945,8 +2009,11 @@ bool Session::functionTakesArgs(const std::string& name)
 }
 
 //--------------------------------------------------------------
-Session::CommandSpec Session::commandSpec(const std::string& token)
+Session::CommandSpec Session::commandSpec(const std::string& written)
 {
+	// the signature of what a chain stands for (e.g. \waves.1.rec takes the arguments of \wave1.rec, see resolveChain())
+	std::string chainError;
+	const std::string token = resolveChain(written, chainError);
 	size_t dot = token.find('.');
 	std::string name = token.substr(0, dot);
 	std::string method = (dot == std::string::npos ? "" : token.substr(dot + 1));
@@ -2034,6 +2101,13 @@ CmdOutput Session::prepareArgs(CmdInput& cmdInput, int lineNum, int numLines)
 //--------------------------------------------------------------
 CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 {
+	// a chain of names stands for the name it leads to, e.g. \waves.1.rec for \wave1.rec (see resolveChain())
+	if (!cmdInput.inputVec.empty()) {
+		std::string chainError;
+		std::string resolved = resolveChain(cmdInput.inputVec[0], chainError);
+		if (!chainError.empty()) return genErrorAt(cmdInput.inputVec[0], chainError);
+		cmdInput.inputVec[0] = resolved;
+	}
 	// the arguments arrive prepared for the mode of the command (see CommandSpec), and the handlers of the commands follow
 	CmdOutput prepared = prepareArgs(cmdInput, lineNum, numLines);
 	if (prepared.errorCode == 3) return prepared;
@@ -2208,6 +2282,9 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\div", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\modulo", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
 		{"\\mod", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
+		// they take everything written after them in a line, or the items in the curly brackets after them, as the arithmetic
+		{"\\min", {&Session::cmdMinMax, {ArgsMode::values, false, false, true}}},
+		{"\\max", {&Session::cmdMinMax, {ArgsMode::values, false, false, true}}},
 		// the logic, and the bitwise operations, of everything written after them in a line, as the arithmetic (see cmdLogic())
 		// \arg x, the argument at an index, which $[x] is written as (see rewriteArgIndexes())
 		{"\\arg", {&Session::cmdArg, {ArgsMode::values}}},
@@ -6425,6 +6502,23 @@ CmdOutput Session::cmdGlobal(CmdInput& cmdInput, int lineNum, int numLines)
 }
 
 //--------------------------------------------------------------
+CmdOutput Session::cmdMinMax(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \min a b gives the smaller of two (or more) numbers, and \max a b the larger, as it is written (e.g. \max 2 2.5 gives 2.5)
+	const std::string& command = cmdInput.inputVec[0];
+	std::vector<std::string> values = {cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end()};
+	if (values.size() >= 2 && values.front() == "{" && values.back() == "}") values = {values.begin() + 1, values.end() - 1};
+	if (values.size() < 2) return genError(command + " takes two or more numbers, e.g. " + command + " 3 7");
+	size_t chosen = 0;
+	for (size_t i = 0; i < values.size(); i++) {
+		if (!isNumber(values[i]) && !isFloat(values[i])) return genErrorAt(values[i], command + " takes numbers, not " + values[i]);
+		double value = std::stod(values[i]), best = std::stod(values[chosen]);
+		if ((command == "\\min" && value < best) || (command == "\\max" && value > best)) chosen = i;
+	}
+	return genOutput(values[chosen]);
+}
+
+//--------------------------------------------------------------
 CmdOutput Session::cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	// \add a b, \subtract a b, \multiply a b (\mult), \divide a b (\div), each of two or more values, from left to right
@@ -10353,8 +10447,9 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 					// (e.g. of \var x 1, a number, also when a bar is named 1) is a value, which has no methods but those of variables
 					const std::string& named = (*varPtr).varStr;
 					NameKind namedKind = (startsWith(named, "\\") && named.find(' ') == std::string::npos ? nameKind(named) : NameKind::none);
+					// with a method, it stands for the name before it comes here (see resolveChain()), so here it stands for it only alone
 					bool withMethod = (hasDot && commands.size() > 1 && commands[1] != "val");
-					bool standsForName = (!(*varPtr).varType && (withMethod || !hasDot) && !(*varPtr).isString &&
+					bool standsForName = (!(*varPtr).varType && !hasDot && !(*varPtr).isString &&
 							(namedKind == NameKind::loop || namedKind == NameKind::function || namedKind == NameKind::list));
 					if (!standsForName && !(*varPtr).varType && withMethod) {
 						std::string plain = varName.substr(1);
@@ -10363,8 +10458,8 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 								plain + " \\1"));
 					}
 					if (standsForName) {
-						std::vector<std::string> v = {withMethod ? named + "." + commands[1] : named};
-						for (size_t i = (withMethod ? 2 : 1); i < commands.size(); i++) v.push_back(commands[i]);
+						std::vector<std::string> v = {named};
+						for (size_t i = 1; i < commands.size(); i++) v.push_back(commands[i]);
 						std::pair<bool, CmdOutput> p;
 						if (namedKind == NameKind::loop) p = isBarLoop(v, isMainCmd, lineNum, numLines);
 						else if (namedKind == NameKind::function) p = isFunction(v, lineNum, numLines);

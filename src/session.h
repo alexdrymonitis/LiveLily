@@ -164,6 +164,10 @@ class Session
 		// - has: whether a name is of the kind, in the order of nameKinds(), so that a name defined as more than one kind is the first one
 		// - dispatch: its handler, which returns whether it handled the name, and its output
 		// - clear: removes all the names of the kind when the session is cleared, if they aren't removed elsewhere (see clearNamedObjects())
+		// - resolve: whether a name with the part after its first dot stands for another name, with that part if it isn't used up
+		//   (e.g. \waves.1 is \wave1, an item of a list that is the name of a table, and \x.\inst1 is \1.\inst1, of a variable that
+		//   holds the name of a bar), see resolveChain(); it gives 1 and the name, 3 and an error, or 0 when it doesn't, and it gets
+		//   the number of the parts of the chain
 		struct NameKindEntry {
 			NameKind kind;
 			std::string article;
@@ -174,7 +178,12 @@ class Session
 			bool (*has)(Session& session, const std::string& name);
 			std::pair<bool, CmdOutput> (*dispatch)(Session& session, CmdInput& cmdInput, int lineNum, int numLines);
 			void (*clear)(Session& session);
+			std::pair<int, std::string> (*resolve)(Session& session, const std::string& name, const std::string& part, size_t numParts) = nullptr;
 		};
+		// a chain of names and methods, left to right (e.g. \waves.1.cycles, where \waves.1 stands for \wave1, is \wave1.cycles, and
+		// \outer.1.2.rec is \inner.2.rec and then \wave1.rec), as far as its parts stand for names (see NameKindEntry::resolve), with
+		// error an error of a part, which is left empty when there is none
+		std::string resolveChain(const std::string& token, std::string& error);
 		static const std::vector<NameKindEntry>& nameKinds();
 		static const NameKindEntry* nameKindEntry(NameKind kind);
 		// the methods of a kind, written for an error (e.g. "amp, pan, play"), with more names after them (e.g. the stages of a ugen)
@@ -592,6 +601,7 @@ class Session
 		std::set<std::string> importedFiles;
 		// \add, \subtract, \multiply (\mult), \divide (\div), and \modulo, of the numbers (or the strings, which \add joins) after them
 		CmdOutput cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdMinMax(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdShellunbind(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOpenoutmidiport(CmdInput& cmdInput, int lineNum, int numLines);
 		// open a MIDI port, or give an error (see \openmidiport, \openoutmidiport, and \openinmidiport)
@@ -675,7 +685,7 @@ class Session
 		// the error for defining a name that is already the name of another kind, or an empty string
 		std::string nameTakenError(const std::string& name, NameKind kind);
 		// the signature of the command of a token, e.g. \bar, \insts.init, or \myloop.goto (the default one, if it has none)
-		CommandSpec commandSpec(const std::string& token);
+		CommandSpec commandSpec(const std::string& written);
 		// whether a function takes arguments when it is called: its body uses them ($1 etc.), and none are set with .setargs
 		bool functionTakesArgs(const std::string& name);
 		// evaluates the arguments of a command (see CommandSpec): the commands in them are replaced by their outputs

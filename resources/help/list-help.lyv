@@ -64,6 +64,21 @@ number of its items:
 \name.clear
 \print \name.len
 
+An item that is a name (e.g. of a table, a ugen, a bar, or
+another list) takes the methods of what it names, after its
+index, as the name itself would:
+
+\list waves {\wave1 \wave2}
+\waves.1.cycles 2 \oscil1
+\print \waves.2.get 50
+
+The index can be a variable that holds a number (e.g.
+\waves.\i.rec \oscil1), or $n in a \repeat, and a list of
+lists takes an index for every list, e.g. \outer.2.1.len
+for the length of the first table of the second list. An
+item that is not a name has no methods, and \nums.1.foo is
+an error.
+
 Errors worth knowing: indexes start at 1, an index greater
 than the number of items is out of range, a list name
 can't be redefined, and it can't be the name of a LiveLily

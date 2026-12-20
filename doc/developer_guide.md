@@ -164,6 +164,14 @@ How arguments are evaluated depends on the command's mode (`CommandSpec` in `ses
 before the command runs), `names` (instrument names as written), or `raw` (the command evaluates what it needs, e.g.
 definitions that store their lines). See [how_to_add_commands.md](how_to_add_commands.md).
 
+The kinds of names defined in a session (variables, instruments, bars and loops, lists, ugens, ...) are described in one
+place, `nameKinds()` in `parser.cpp` (`NameKindEntry` in `session.h`): their wording, methods, signatures, handler, and
+clearing. A dotted token is a chain read left to right: where a part stands for a name (`NameKindEntry::resolve`), the
+token stands for that name with the rest of the chain, so `\waves.1.cycles` is `\wave1.cycles` (an item of a list that
+is a name) and `\x.\inst1` is `\1.\inst1` (a variable that holds a bar name), at any depth (`\outer.1.2.rec`).
+`resolveChain()` does this before a command's signature is looked up (`commandSpec()`) and before it is dispatched
+(`parseCommand()`), so a new kind that stands for names only needs a `resolve`.
+
 ## From a line of code to sound and a score
 
 1. **Running a line.** Ctrl+Enter in a pane (`Editor::allOtherKeys()`) marks the line, or the chunk of code the cursor

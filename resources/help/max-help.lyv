@@ -1,0 +1,19 @@
+\max gives the larger of two numbers, or the largest of
+more than two:
+
+\print \max 3 7
+
+prints 7. The value is given as it is written (e.g. \max 2
+2.5 gives 2.5), and true and false are 1 and 0.
+
+As the arithmetic (see \help \add), it takes everything
+written after it in a line, so its values can be variables,
+and it can give a value to a variable, or be in another
+command, where it takes its values in curly brackets, which
+end it:
+
+\var y \max \x 60
+\print \add \max {1 2} 3
+
+A value that is not a number, or fewer than two values, is
+an error. \min gives the other one.
