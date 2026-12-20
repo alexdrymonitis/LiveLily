@@ -1016,14 +1016,16 @@ def _livelily_table_len_(name):
 	except Exception as e:
 		return "error: " + str(e)
 
-def _livelily_table_get_(name, percentage):
-	# the value at a percentage of the table, from 0 (its first sample) to 100 (its last)
+def _livelily_table_get_(name, index):
+	# the value at an index of the table, from 1 (its first value) to its length (its last, see _livelily_table_len_())
 	try:
 		table = globals()[name]
 		size = table.getSize()
 		if isinstance(size, list):
 			size = size[0]
-		return repr(float(table.get(int(round(percentage / 100.0 * (size - 1))))))
+		if index < 1 or index > size:
+			return "error: index " + str(index) + " is out of range, the table has " + str(int(size)) + " values, from 1 to " + str(int(size))
+		return repr(float(table.get(index - 1)))
 	except Exception as e:
 		return "error: " + str(e)
 

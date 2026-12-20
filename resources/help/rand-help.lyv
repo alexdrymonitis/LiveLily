@@ -1,13 +1,13 @@
 \random returns a random value, and is used as an argument
 to other commands, or inside a melodic line. It can also be
 called with its shorter alias, \rand.
-With one number, it returns an integer from 0 up to the
-number minus one:
+With one number, it returns an integer from 1 up to that
+number, both included (\random 6 is a die):
 
 \random 8
 
-With two numbers, it returns an integer from the first up to
-the second minus one:
+With two numbers, it returns an integer from the first up
+to the second, both included:
 
 \random {60 72}
 

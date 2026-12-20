@@ -63,12 +63,12 @@ heard, and is removed when the table is full, whether the
 ugen plays or not, which only \oscil.play and \oscil.stop
 change.
 
-get gives the value at a percentage of a table, from 0 (its
-first value) to 100 (its last), e.g. to turn a waveform into
-notes:
+get gives the value at an index of a table, from 1 (its
+first value) up to its length (its last, see len below),
+e.g. to turn a waveform into notes:
 
-\print \wave.get 50
-\var x \wave.get 50
+\print \wave.get 1
+\var x \wave.get 100
 
 len gives the number of values of a table, 8192 for cos,
 curve, and hann, and for new, the samples of its length,

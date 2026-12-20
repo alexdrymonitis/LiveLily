@@ -3,7 +3,7 @@ one argument, the number of the port, as printed by
 \listmidiports among the MIDI in ports:
 
 \listmidiports
-\openinmidiport 0
+\openinmidiport 1
 
 Once open, the score can follow what is played into the
 port (see \score.follow). \openmidiport opens the output

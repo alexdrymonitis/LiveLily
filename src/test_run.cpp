@@ -69,7 +69,7 @@ bool runFile(Workspace& workspace, Session& session, const std::string& file, st
 		scoreRates.push_back(std::make_pair(ms, rate));
 	}
 	// the MIDI messages played into the MIDI in ports in the dry run (see Sequencer::dryRun()), from lines like
-	// "% test midi: 2000 on 60" (a note on of middle C at 2000 milliseconds of the real time), with "vel", "ch", and "port" (from 0)
+	// "% test midi: 2000 on 60" (a note on of middle C at 2000 milliseconds of the real time), with "vel", "ch", and "port" (from 1, as \\listmidiports numbers them)
 	// e.g. "% test midi: 2600 on 62 vel 80 ch 2 port 1", or "off" for a note off
 	std::vector<std::pair<int64_t, MidiInMessage>> midiIn;
 	static const std::string midiPrefix = "% test midi: ";
@@ -78,7 +78,7 @@ bool runFile(Workspace& workspace, Session& session, const std::string& file, st
 		std::istringstream words(line.second.str.substr(midiPrefix.size()));
 		int64_t ms = -1;
 		std::string kind;
-		int note = -1, velocity = 100, channel = 1, port = 0;
+		int note = -1, velocity = 100, channel = 1, port = 1;
 		bool valid = (bool)(words >> ms >> kind >> note) && ms >= 0 && (kind == "on" || kind == "off") && note >= 0 && note < 128;
 		std::string key;
 		int value;
@@ -89,12 +89,12 @@ bool runFile(Workspace& workspace, Session& session, const std::string& file, st
 			else if (key == "port") port = value;
 			else valid = false;
 		}
-		if (!valid || velocity < 0 || velocity > 127 || channel < 1 || channel > 16 || port < 0) {
+		if (!valid || velocity < 0 || velocity > 127 || channel < 1 || channel > 16 || port < 1) {
 			keysErrors += "line " + std::to_string(line.first + 1) + " midi error: milliseconds, on or off, a note, and vel, ch, and port\n";
 			continue;
 		}
 		MidiInMessage message;
-		message.port = port;
+		message.port = port - 1;
 		message.status = (unsigned char)((kind == "on" ? 0x90 : 0x80) | (channel - 1));
 		message.data1 = (unsigned char)note;
 		message.data2 = (unsigned char)(kind == "on" ? velocity : 0);

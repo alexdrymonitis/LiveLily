@@ -6,8 +6,8 @@ It takes no arguments:
 
 The output looks like this:
 
-    Serial port 0: /dev/ttyACM0
-    Serial port 1: ...
+    Serial port 1: /dev/ttyACM0
+    Serial port 2: ...
 
 Call this command before \openserialport, as the list of
 ports is read only when this command is called.

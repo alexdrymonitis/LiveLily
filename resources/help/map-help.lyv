@@ -26,7 +26,7 @@ or in another command, e.g. to turn a waveform into notes
 variable:
 
 \map tonote {-1 1 48 72}
-\var w \wave.get 25
+\var w \wave.get 100
 \print \mtol {\round {\tonote \w}}
 
 Made again with the same name, a map is replaced. The two

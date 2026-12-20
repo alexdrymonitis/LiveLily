@@ -1804,7 +1804,7 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 				}
 				s.envelopes.clear();
 			}},
-		// a table's methods take values, get gives one (e.g. \print \mytable.get 50), shape is a list, and bars takes the names of bars and
+		// a table's methods take values, get gives one (e.g. \print \mytable.get 1), shape is a list, and bars takes the names of bars and
 		// loops as they are written, as goto does, which would otherwise give their notes (the methods of each kind are in isTable())
 		{NameKind::table, "a table", true, {"bars", "bias", "cycles", "dur", "get", "len", "rec", "shape", "tension"},
 			{{"", standsForItself}, {"*", {A::values}}, {"shape", {A::values, false, false, false, S::list}}, {"bars", {A::raw, false, false, false, S::list}},
@@ -3813,7 +3813,7 @@ CmdOutput Session::cmdTable(CmdInput& cmdInput, int lineNum, int numLines)
 //--------------------------------------------------------------
 std::pair<bool, CmdOutput> Session::isTable(std::vector<std::string>& commands)
 {
-	// \foo.get 50, \foo.shape {0 0 50 1 100 0}, \foo.tension 0.5, \foo.bias 0.5, \foo.dur 2000, and \foo.rec \myugen, of a table (see cmdTable())
+	// \foo.get 1, \foo.shape {0 0 50 1 100 0}, \foo.tension 0.5, \foo.bias 0.5, \foo.dur 2000, and \foo.rec \myugen, of a table (see cmdTable())
 	size_t dot = commands[0].find('.');
 	std::string tableName = commands[0].substr(0, dot);
 	auto it = tables.find(tableName);
@@ -3830,7 +3830,7 @@ std::pair<bool, CmdOutput> Session::isTable(std::vector<std::string>& commands)
 		if (kindMethods.at(table.kind).count(m)) methods += (methods.empty() ? "" : ", ") + m;
 	}
 	if (dot == std::string::npos) {
-		return std::make_pair(true, genError(tableName + " takes a method, " + methods + ", e.g. " + tableName + ".get 50"));
+		return std::make_pair(true, genError(tableName + " takes a method, " + methods + ", e.g. " + tableName + ".get 1"));
 	}
 	std::string method = commands[0].substr(dot + 1);
 	// the arguments of shape and bars arrive without their curly brackets (see ArgsShape), and one value can be in curly brackets
@@ -3854,10 +3854,10 @@ std::pair<bool, CmdOutput> Session::isTable(std::vector<std::string>& commands)
 #endif
 	}
 	if (method == "get") {
-		// the value at a percentage of the table, from 0 to 100
-		if (args.size() != 1) return std::make_pair(true, genError("get takes one argument, a percentage of the table from 0 to 100, e.g. " + tableName + ".get 50"));
-		if (!isValue(args[0]) || std::stod(args[0]) < 0 || std::stod(args[0]) > 100) {
-			return std::make_pair(true, genErrorAt(args[0], "get takes a percentage of the table from 0 to 100, not " + args[0]));
+		// the value at an index of the table, from 1 up to its length (see len), which pyo checks
+		if (args.size() != 1) return std::make_pair(true, genError("get takes one argument, an index of the table from 1 up to its length (see len), e.g. " + tableName + ".get 1"));
+		if (!isNumber(args[0]) || std::stoi(args[0]) < 1) {
+			return std::make_pair(true, genErrorAt(args[0], "get takes an index of the table, a whole number from 1 up to its length (see len), not " + args[0]));
 		}
 #ifdef USEPYO
 		std::string answer = sharedData.pyo.eval("_livelily_table_get_('" + plainName + "', " + args[0] + ")");
@@ -5068,7 +5068,7 @@ std::pair<bool, CmdOutput> Session::isMapping(std::vector<std::string>& commands
 //--------------------------------------------------------------
 CmdOutput Session::cmdRandom(CmdInput& cmdInput, int lineNum, int numLines)
 {
-	int start = 0, end = 0, diff = 0, randVal;
+	int start = 1, end = 0, diff = 0, randVal;
 	bool symbols = false;
 	if (cmdInput.inputVec.size() < 2) {
 		return genError(cmdInput.inputVec[0] + " takes at least one argument");
@@ -5104,16 +5104,17 @@ CmdOutput Session::cmdRandom(CmdInput& cmdInput, int lineNum, int numLines)
 			symbols = true;
 		}
 	}
-	diff = end - start;
-	// the random value goes from start up to end, not including end, so end must be greater
+	// the random value goes from start up to end, both included (counting from 1, as everything in LiveLily counts),
+	// so \random 6 is a die, and \random {3 5} is 3, 4, or 5
+	diff = end - start + 1;
 	if (diff <= 0) {
-		if (cmdInput.inputVec.size() == 2) return genErrorAt(cmdInput.inputVec[1], "the argument of " + cmdInput.inputVec[0] + " must be greater than 0");
-		return genErrorAt(cmdInput.inputVec[2], "the second argument of " + cmdInput.inputVec[0] + " must be greater than the first");
+		if (cmdInput.inputVec.size() == 2) return genErrorAt(cmdInput.inputVec[1], "the argument of " + cmdInput.inputVec[0] + " must be 1 or more");
+		return genErrorAt(cmdInput.inputVec[2], "the second argument of " + cmdInput.inputVec[0] + " must not be less than the first");
 	}
 	randVal = rand() % diff + start;
 	// a symbol or a number, which replaces \rand and its arguments
 	// (the output of the command at the start of a line is not used, see parseString())
-	if (symbols) return genOutput(cmdInput.inputVec[randVal+1]);
+	if (symbols) return genOutput(cmdInput.inputVec[randVal]);
 	return genOutput(std::to_string(randVal));
 }
 
@@ -5562,17 +5563,17 @@ CmdOutput Session::cmdListmidiports(CmdInput& cmdInput, int lineNum, int numLine
 	if (cmdInput.inputVec.size() > 1) {
 		return genError("\\listmidiports command takes no arguments");
 	}
-	// the out ports, and then the in ports, each list numbered from 0, as \\openoutmidiport and \\openinmidiport take them
+	// the out ports, and then the in ports, each list numbered from 1, as \\openoutmidiport and \\openinmidiport take them
 	sequencer.midiOutPorts = midi->portNames();
 	midiInPorts = midiIn->portNames();
 	std::vector<std::string> lines;
 	if (sequencer.midiOutPorts.empty()) lines.push_back("no MIDI out ports available");
 	for (unsigned i = 0; i < sequencer.midiOutPorts.size(); i++) {
-		lines.push_back("MIDI out port " + std::to_string(i) + ": " + sequencer.midiOutPorts[i]);
+		lines.push_back("MIDI out port " + std::to_string(i + 1) + ": " + sequencer.midiOutPorts[i]);
 	}
 	if (midiInPorts.empty()) lines.push_back("no MIDI in ports available");
 	for (unsigned i = 0; i < midiInPorts.size(); i++) {
-		lines.push_back("MIDI in port " + std::to_string(i) + ": " + midiInPorts[i]);
+		lines.push_back("MIDI in port " + std::to_string(i + 1) + ": " + midiInPorts[i]);
 	}
 	std::string noteStr;
 	for (size_t i = 0; i < lines.size(); i++) noteStr += (i > 0 ? "\n" : "") + lines[i];
@@ -5580,35 +5581,35 @@ CmdOutput Session::cmdListmidiports(CmdInput& cmdInput, int lineNum, int numLine
 }
 
 //--------------------------------------------------------------
-// the number of a MIDI port, as the argument of a command that opens one, or an error
+// the number of a MIDI port, as the argument of a command that opens one (counted from 1, see \\listmidiports), or an error
 static std::string midiPortArgError(const CmdInput& cmdInput, const std::string& command, size_t numPorts, Session& session)
 {
 	if (cmdInput.inputVec.size() != 2) return command + " takes one argument, the MIDI port to open";
 	if (!session.isNumber(cmdInput.inputVec[1])) return "MIDI port must be a number";
 	int port = stoi(cmdInput.inputVec[1]);
-	if (port < 0) return "MIDI port must be positive";
-	if (port >= (int)numPorts) return "MIDI port doesn't exist (see \\listmidiports)";
+	if (port < 1) return "MIDI port must be 1 or more";
+	if (port > (int)numPorts) return "MIDI port doesn't exist (see \\listmidiports)";
 	return "";
 }
 
 //--------------------------------------------------------------
-// opens an out port for the messages that don't belong to an instrument (the MIDI clock, \\ctlchange and \\pgmchange), or an error
+// opens an out port (its index, from 0) for the messages that don't belong to an instrument (the MIDI clock, \\ctlchange and \\pgmchange), or an error
 std::string Session::openOutMidiPort(int midiPort)
 {
 	// a port that an instrument has opened (with \\instname.midiport) can also be opened with this command
 	// so that it gets the messages that don't belong to an instrument (the MIDI clock)
-	if (sequencer.isGenericMidiPort(midiPort)) return "MIDI out port " + std::to_string(midiPort) + " is already open";
+	if (sequencer.isGenericMidiPort(midiPort)) return "MIDI out port " + std::to_string(midiPort + 1) + " is already open";
 	if (!midi->isOpen(midiPort)) midi->open(midiPort);
 	sequencer.addGenericMidiPort(midiPort);
 	return "";
 }
 
 //--------------------------------------------------------------
-// opens an in port (e.g. for \\score.follow), or an error
+// opens an in port (its index, from 0, e.g. for \\score.follow), or an error
 std::string Session::openInMidiPort(int midiPort)
 {
-	if (midiIn->isOpen(midiPort)) return "MIDI in port " + std::to_string(midiPort) + " is already open";
-	if (!midiIn->open(midiPort)) return "MIDI in port " + std::to_string(midiPort) + " could not be opened";
+	if (midiIn->isOpen(midiPort)) return "MIDI in port " + std::to_string(midiPort + 1) + " is already open";
+	if (!midiIn->open(midiPort)) return "MIDI in port " + std::to_string(midiPort + 1) + " could not be opened";
 	return "";
 }
 
@@ -5652,7 +5653,7 @@ CmdOutput Session::cmdOpenmidiport(CmdInput& cmdInput, int lineNum, int numLines
 	// (the in ports are numbered in a list of their own, see \\listmidiports, so its number can be another)
 	std::string error = midiPortArgError(cmdInput, "\\openmidiport", sequencer.midiOutPorts.size(), *this);
 	if (!error.empty()) return genError(error);
-	int midiPort = stoi(cmdInput.inputVec[1]);
+	int midiPort = stoi(cmdInput.inputVec[1]) - 1;
 	int inPort = -1;
 	for (size_t i = 0; i < midiInPorts.size(); i++) {
 		if (midiInPorts[i] == sequencer.midiOutPorts[midiPort]) inPort = (int)i;
@@ -5667,7 +5668,7 @@ CmdOutput Session::cmdOpenmidiport(CmdInput& cmdInput, int lineNum, int numLines
 		error = openInMidiPort(inPort);
 		if (!error.empty()) return genWarning("opened MIDI out port " + cmdInput.inputVec[1] + ", but " + error);
 	}
-	return genNote("opened MIDI out port " + cmdInput.inputVec[1] + " and MIDI in port " + std::to_string(inPort));
+	return genNote("opened MIDI out port " + cmdInput.inputVec[1] + " and MIDI in port " + std::to_string(inPort + 1));
 }
 
 //--------------------------------------------------------------
@@ -5675,7 +5676,7 @@ CmdOutput Session::cmdOpenoutmidiport(CmdInput& cmdInput, int lineNum, int numLi
 {
 	std::string error = midiPortArgError(cmdInput, "\\openoutmidiport", sequencer.midiOutPorts.size(), *this);
 	if (!error.empty()) return genError(error);
-	error = openOutMidiPort(stoi(cmdInput.inputVec[1]));
+	error = openOutMidiPort(stoi(cmdInput.inputVec[1]) - 1);
 	if (!error.empty()) return genError(error);
 	return genNote("opened MIDI out port " + cmdInput.inputVec[1]);
 }
@@ -5685,7 +5686,7 @@ CmdOutput Session::cmdOpeninmidiport(CmdInput& cmdInput, int lineNum, int numLin
 {
 	std::string error = midiPortArgError(cmdInput, "\\openinmidiport", midiInPorts.size(), *this);
 	if (!error.empty()) return genError(error);
-	error = openInMidiPort(stoi(cmdInput.inputVec[1]));
+	error = openInMidiPort(stoi(cmdInput.inputVec[1]) - 1);
 	if (!error.empty()) return genError(error);
 	return genNote("opened MIDI in port " + cmdInput.inputVec[1]);
 }
@@ -5699,9 +5700,10 @@ CmdOutput Session::cmdCtlchange(CmdInput& cmdInput, int lineNum, int numLines)
 	if (!isNumber(cmdInput.inputVec[1]) || !isNumber(cmdInput.inputVec[2]) || !isNumber(cmdInput.inputVec[3]) || !isNumber(cmdInput.inputVec[4])) {
 		return genError("all arguments to \\ctlchange must be integers");
 	}
-	int port = stoi(cmdInput.inputVec[1]);
-	if (!midi->isOpen(port)) {
-		return genError("selected MIDI port is not open");
+	// the port counts from 1, as \\listmidiports shows it
+	int port = stoi(cmdInput.inputVec[1]) - 1;
+	if (port < 0 || !midi->isOpen(port)) {
+		return genErrorAt(cmdInput.inputVec[1], "MIDI port " + cmdInput.inputVec[1] + " is not open");
 	}
 	int channel = stoi(cmdInput.inputVec[2]);
 	int control = stoi(cmdInput.inputVec[3]);
@@ -5728,9 +5730,10 @@ CmdOutput Session::cmdPgmchange(CmdInput& cmdInput, int lineNum, int numLines)
 	if (!isNumber(cmdInput.inputVec[1]) || !isNumber(cmdInput.inputVec[2]) || !isNumber(cmdInput.inputVec[3])) {
 		return genError("all arguments to \\pgmchange must be integers");
 	}
-	int port = stoi(cmdInput.inputVec[1]);
-	if (!midi->isOpen(port)) {
-		return genError("selected MIDI port is not open");
+	// the port counts from 1, as \\listmidiports shows it
+	int port = stoi(cmdInput.inputVec[1]) - 1;
+	if (port < 0 || !midi->isOpen(port)) {
+		return genErrorAt(cmdInput.inputVec[1], "MIDI port " + cmdInput.inputVec[1] + " is not open");
 	}
 	int channel = stoi(cmdInput.inputVec[2]);
 	int val = stoi(cmdInput.inputVec[3]);
@@ -5799,11 +5802,11 @@ CmdOutput Session::cmdListserialports(CmdInput& cmdInput, int lineNum, int numLi
 	}
 	std::string outPortsOneStr = "";
 	for (unsigned i = 0; i < serialDeviceList.size()-1; i++) {
-		outPortsOneStr += "Serial port " + std::to_string(serialDeviceList[i].id) + \
+		outPortsOneStr += "Serial port " + std::to_string(serialDeviceList[i].id + 1) + \
 						  ": " + serialDeviceList[i].path + "\n";
 	}
 	// append last port separately to not include the newline
-	outPortsOneStr += "Serial port " + std::to_string(serialDeviceList.back().id) + \
+	outPortsOneStr += "Serial port " + std::to_string(serialDeviceList.back().id + 1) + \
 					  ": " + serialDeviceList.back().path;
 	return genNote(outPortsOneStr);
 }
@@ -6132,7 +6135,7 @@ CmdOutput Session::cmdListaudiodev(CmdInput& cmdInput, int lineNum, int numLines
 	std::string audioDevs = "";
 	for (size_t i = 0; i < v.size(); i++) {
 		if (i > 0) audioDevs += "\n";
-		audioDevs += std::to_string(i) + ": " + v.at(i).name;
+		audioDevs += std::to_string(i + 1) + ": " + v.at(i).name;
 	}
 	return genNote(audioDevs);
 }
@@ -6146,10 +6149,11 @@ CmdOutput Session::cmdSetaudiodev(CmdInput& cmdInput, int lineNum, int numLines)
 	if (!isNumber(cmdInput.inputVec[1])) {
 		return genErrorAt(cmdInput.inputVec[1], "argument to \\setaudiodev must be an integer, not " + cmdInput.inputVec[1]);
 	}
-	int devID = stoi(cmdInput.inputVec[1]);
+	// the ID counts from 1, as \\listaudiodev shows it
+	int devID = stoi(cmdInput.inputVec[1]) - 1;
 	std::vector<AudioDevice> v = audioStream->devices();
 	if (devID < 0) {
-		return genErrorAt(cmdInput.inputVec[1], "the audio device ID must be 0 or more, not " + cmdInput.inputVec[1]);
+		return genErrorAt(cmdInput.inputVec[1], "the audio device ID must be 1 or more, not " + cmdInput.inputVec[1]);
 	}
 	if (devID >= (int)v.size()) {
 		return genError("wrong audio device ID");
@@ -6170,10 +6174,11 @@ CmdOutput Session::cmdSetinaudiodev(CmdInput& cmdInput, int lineNum, int numLine
 	if (!isNumber(cmdInput.inputVec[1])) {
 		return genErrorAt(cmdInput.inputVec[1], "argument to \\setinaudiodev must be an integer, not " + cmdInput.inputVec[1]);
 	}
-	int devID = stoi(cmdInput.inputVec[1]);
+	// the ID counts from 1, as \\listaudiodev shows it
+	int devID = stoi(cmdInput.inputVec[1]) - 1;
 	std::vector<AudioDevice> v = audioStream->devices();
 	if (devID < 0) {
-		return genErrorAt(cmdInput.inputVec[1], "the audio device ID must be 0 or more, not " + cmdInput.inputVec[1]);
+		return genErrorAt(cmdInput.inputVec[1], "the audio device ID must be 1 or more, not " + cmdInput.inputVec[1]);
 	}
 	if (devID >= (int)v.size()) {
 		return genError("wrong audio device ID");
@@ -6192,10 +6197,11 @@ CmdOutput Session::cmdSetoutaudiodev(CmdInput& cmdInput, int lineNum, int numLin
 	if (!isNumber(cmdInput.inputVec[1])) {
 		return genErrorAt(cmdInput.inputVec[1], "argument to \\setoutaudiodev must be an integer, not " + cmdInput.inputVec[1]);
 	}
-	int devID = stoi(cmdInput.inputVec[1]);
+	// the ID counts from 1, as \\listaudiodev shows it
+	int devID = stoi(cmdInput.inputVec[1]) - 1;
 	std::vector<AudioDevice> v = audioStream->devices();
 	if (devID < 0) {
-		return genErrorAt(cmdInput.inputVec[1], "the audio device ID must be 0 or more, not " + cmdInput.inputVec[1]);
+		return genErrorAt(cmdInput.inputVec[1], "the audio device ID must be 1 or more, not " + cmdInput.inputVec[1]);
 	}
 	if (devID >= (int)v.size()) {
 		return genError("wrong audio device ID");
@@ -9258,9 +9264,10 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					if (!isNumber(commands[2])) {
 						return std::make_pair(instrumentExists, genErrorAt(commands[2], "the MIDI port must be a number, not " + commands[2]));
 					}
-					int midiPort = stoi(commands[2]);
+					// the port counts from 1, as \\listmidiports shows it
+					int midiPort = stoi(commands[2]) - 1;
 					if (midiPort < 0) {
-						return std::make_pair(instrumentExists, genErrorAt(commands[2], "the MIDI port must be 0 or more, not " + commands[2]));
+						return std::make_pair(instrumentExists, genErrorAt(commands[2], "the MIDI port must be 1 or more, not " + commands[2]));
 					}
 					if (midiPort >= (int)sequencer.midiOutPorts.size()) {
 						return std::make_pair(instrumentExists, genError("MIDI port doesn't exist"));

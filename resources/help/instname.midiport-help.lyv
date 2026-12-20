@@ -11,7 +11,7 @@ with \instname.midichan (see its help), e.g.:
 
 \inst1.midichan 1
 
-The port must be a number from 0, and a port that doesn't
+The port must be a number from 1, and a port that doesn't
 exist is an error.
 
 See also \help \insts.

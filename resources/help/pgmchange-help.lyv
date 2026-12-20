@@ -9,6 +9,7 @@ port 1.
 
 The port must already be open, with \openmidiport or with
 the midiport method of an instrument, otherwise you will
-get a "selected MIDI port is not open" error.
+get a "MIDI port 1 is not open" error. Ports are numbered
+from 1, as \listmidiports prints them.
 The channel must be between 1 and 16, and the program
 number between 0 and 127.

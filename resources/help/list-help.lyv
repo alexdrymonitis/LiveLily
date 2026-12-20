@@ -70,7 +70,7 @@ index, as the name itself would:
 
 \list waves {\wave1 \wave2}
 \waves.1.cycles 2 \oscil1
-\print \waves.2.get 50
+\print \waves.2.get 1
 
 The index can be a variable that holds a number (e.g.
 \waves.\i.rec \oscil1), or $n in a \repeat, and a list of

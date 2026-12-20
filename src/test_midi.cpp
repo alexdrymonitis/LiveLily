@@ -1,5 +1,5 @@
 // the MIDI output and input of test mode (see midi.h): the snapshots of the test files don't depend on the MIDI ports of the machine
-// (e.g. \inst.midiport 3 is an error, and \openmidiport 0 opens a port, wherever the tests run)
+// (e.g. \inst.midiport 3 is an error, and \openmidiport 1 opens a port, wherever the tests run)
 
 #include "midi.h"
 #include <set>
