@@ -4722,9 +4722,10 @@ void Editor::updateCompletions()
 			typed = word;
 			candidates = host->getMethodCompletions("\\" + str.substr(nameStart, nameEnd - nameStart));
 		}
-		// the arguments of commands and methods (e.g. pianoroll in \score.show pianoroll), after a white space, in a line that starts with a command
+		// the arguments of commands and methods (e.g. pianoroll in \score.show pianoroll), after a white space or an opening curly bracket
+		// (e.g. triangle in \ugen foo {triangle}), in a line that starts with a command
 		// but not in a melodic line (a line that starts with an instrument or a group), where words are notes
-		else if (start > 0 && (str[start-1] == ' ' || str[start-1] == '\t')) {
+		else if (start > 0 && (str[start-1] == ' ' || str[start-1] == '\t' || str[start-1] == '{')) {
 			size_t lineStart = str.find_first_not_of(" \t");
 			if (lineStart == std::string::npos || str[lineStart] != '\\') return;
 			size_t firstEnd = str.find_first_of(" \t.", lineStart);

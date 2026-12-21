@@ -380,10 +380,19 @@ pinknoise   (pink noise)
 rcosc       freq, sharp (RC oscillator)
 rossler     chaos, pitch (chaotic attractor)
 samp        (a sound file)
+sawtooth    freq, phase (sawtooth, -1 to 1)
 sine        freq, phase (sine)
 sineloop    freq, feedback (sine with feedback)
+square      freq, phase (square, -1 to 1)
 sumosc      freq, ratio, index (sum of sines)
 supersaw    freq, detune, bal (detuned saws)
+triangle    freq, phase (triangle, -1 to 1)
+
+sawtooth, square, and triangle are made of a Phasor, so
+they are not band-limited, and can alias at high
+frequencies. At phase 0, triangle rises from 0 as sine
+does, square is 1 for the first half of a cycle and -1 for
+the second, and sawtooth rises from -1.
 
 The noises, input, samp, and the chaotic attractors don't
 follow the frequency of the notes, only their dynamics.

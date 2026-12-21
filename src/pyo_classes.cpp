@@ -165,6 +165,34 @@ class NoiseSynth:
 			self.adsr.stop()
 	def setType(self, x):
 		self.noise.setType(x))PY"},
+	{"sawtooth", R"PY(@pyoObj
+class SawtoothSynth:
+	def build(self, freq=440, amp=0.5, phase=0):
+		self.adsr = Adsr(mul=amp)
+		self.sawtooth = _LiveLilySawtooth(freq=freq, phase=phase, env=self.adsr)
+		return self.sawtooth
+	def setFreq(self, freq):
+		self.sawtooth.freq = freq
+	def setAmp(self, amp):
+		if amp > 0:
+			self.adsr.mul = amp
+			self.adsr.play()
+		else:
+			self.adsr.stop())PY"},
+	{"square", R"PY(@pyoObj
+class SquareSynth:
+	def build(self, freq=440, amp=0.5, phase=0):
+		self.adsr = Adsr(mul=amp)
+		self.square = _LiveLilySquare(freq=freq, phase=phase, env=self.adsr)
+		return self.square
+	def setFreq(self, freq):
+		self.square.freq = freq
+	def setAmp(self, amp):
+		if amp > 0:
+			self.adsr.mul = amp
+			self.adsr.play()
+		else:
+			self.adsr.stop())PY"},
 	{"phasor", R"PY(@pyoObj
 class PhasorSynth:
 	def build(self, freq=440, amp=0.5, phase=0):
@@ -247,6 +275,20 @@ class SineLoopSynth:
 		return self.sineloop
 	def setFreq(self, freq):
 		self.sineloop.setFreq(freq)
+	def setAmp(self, amp):
+		if amp > 0:
+			self.adsr.mul = amp
+			self.adsr.play()
+		else:
+			self.adsr.stop())PY"},
+	{"triangle", R"PY(@pyoObj
+class TriangleSynth:
+	def build(self, freq=440, amp=0.5, phase=0):
+		self.adsr = Adsr(mul=amp)
+		self.triangle = _LiveLilyTriangle(freq=freq, phase=phase, env=self.adsr)
+		return self.triangle
+	def setFreq(self, freq):
+		self.triangle.freq = freq
 	def setAmp(self, amp):
 		if amp > 0:
 			self.adsr.mul = amp
@@ -449,6 +491,64 @@ def _livelily_the_mixer_():
 		_livelily_outputs_ = [Sig(_livelily_mixer_[i]).out(chnl=i) for i in range(outs)]
 	return _livelily_mixer_
 
+class _LiveLilyOscillator(PyoObject):
+	# an oscillator made of a Phasor (see triangle, square, and sawtooth), from -1 to 1, through the envelope of its class (env)
+	# whose output is a Sig, so that its add is its own, and its attributes are only freq, phase, and add, as those of Sine
+	# (its other objects are hidden, and so is its mul, as the amplitude is set with amp, see attributes())
+	_livelily_hidden = ("mul",)
+	def __init__(self, freq=440, phase=0, env=1, mul=1, add=0):
+		PyoObject.__init__(self, mul, add)
+		self._freq = freq
+		self._phase = phase
+		self._phasor = Phasor(freq=freq, phase=phase)
+		self._wave = self._shape(self._phasor)
+		self._out = Sig(self._wave * env, mul=mul, add=add)
+		self._inner = [self._phasor, self._wave, self._out]
+		self._base_objs = self._out.getBaseObjects()
+	def _shape(self, phasor):
+		return phasor
+	def play(self, dur=0, delay=0):
+		for o in self._inner:
+			o.play(dur, delay)
+		return PyoObject.play(self, dur, delay)
+	def stop(self, wait=0):
+		for o in self._inner:
+			o.stop(wait)
+		return PyoObject.stop(self, wait)
+	def out(self, chnl=0, inc=1, dur=0, delay=0):
+		for o in self._inner:
+			o.play(dur, delay)
+		return PyoObject.out(self, chnl, inc, dur, delay)
+	@property
+	def freq(self):
+		return self._freq
+	@freq.setter
+	def freq(self, x):
+		self._freq = x
+		self._phasor.freq = x
+	@property
+	def phase(self):
+		return self._phase
+	@phase.setter
+	def phase(self, x):
+		self._phase = x
+		self._phasor.phase = x
+
+class _LiveLilySawtooth(_LiveLilyOscillator):
+	# rising from -1 to 1, the Phasor scaled to the range of the audio
+	def _shape(self, phasor):
+		return phasor * 2 - 1
+
+class _LiveLilySquare(_LiveLilyOscillator):
+	# 1 for the first half of a cycle and -1 for the second, as a sine is positive and then negative
+	def _shape(self, phasor):
+		return Compare(phasor, comp=0.5, mode="<", mul=2, add=-1)
+
+class _LiveLilyTriangle(_LiveLilyOscillator):
+	# from 0 up to 1, down to -1, and up to 0, as a sine goes, the Phasor folded a quarter of a cycle ahead
+	def _shape(self, phasor):
+		return 1 - Abs(Wrap(phasor + 0.25) - 0.5) * 4
+
 def _livelily_connected_(value, controls):
 	# connected to a Pyo object other than a control of the class (see @pyoObj, which keeps them in _sigs)
 	values = value if isinstance(value, (list, tuple)) else [value]
@@ -536,6 +636,9 @@ class _LiveLilyStack:
 		for klass in type(stage["inner"]).__mro__:
 			for name, value in vars(klass).items():
 				if name.startswith("_") or not isinstance(value, property) or value.fset is None:
+					continue
+				# the attributes an object hides (e.g. the mul of the oscillators made of a Phasor, whose amplitude is set with amp)
+				if name in getattr(stage["inner"], "_livelily_hidden", ()):
 					continue
 				try:
 					if _livelily_connected_(getattr(stage["inner"], name), controls):
