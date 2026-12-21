@@ -1,0 +1,25 @@
+\wait stalls LiveLily for a number of milliseconds, before
+the next line runs:
+
+\wait 500
+
+It is useful inside a function, e.g. to let a table record
+a ugen before its values are read (see \help \table.rec):
+
+\function sample {
+    \tab.cycles 2 \oscil
+    \oscil.rec \tab
+    \wait 100
+    \print \tab.get 1
+}
+
+What runs on its own goes on while LiveLily waits: the
+sequencer plays, pyo makes its sound, and OSC and MIDI
+messages come in. The editor is frozen until the wait ends,
+so keep it short.
+
+The time is a number from 0, and can be the value of a
+command, e.g. \wait \mult {\x 2}. A function bound to an
+instrument runs in the thread of the sequencer, which
+would stop playing while it waits, so \wait is an error in
+it.

@@ -21,6 +21,7 @@
 #include <numeric> // std::lcm
 #include <iostream>
 #include <thread>
+#include <chrono>
 
 // name of the bound function currently being called by callBoundFunction() on this thread, empty if none
 // thread_local, as bound functions are called from both the sequencer thread and the main thread
@@ -213,6 +214,14 @@ static thread_local std::vector<std::vector<std::string>> functionArgs;
 struct VariableFrame {
 	std::map<std::string, variable> locals;
 	std::set<std::string> globals;
+	// the frame of a call of a function (not of a bar, see openBarScope()), whose lists are local to it, as its variables are:
+	// the lists made in it (their names and indexes, see cmdList()), which stand for their names in listIndexes while it runs
+	// (hidden while it calls another function, see FunctionListsFrame), and what the names stood for before (-1 for nothing)
+	// and the variables \global defined in it, which a list of the same name made in it after them replaces (\global l, \list l {...})
+	bool isFunction = false;
+	std::map<std::string, int> lists;
+	std::map<std::string, int> shadowed;
+	std::set<std::string> globalsDefined;
 };
 static thread_local std::vector<VariableFrame> variableFrames;
 // a call of a function, with its arguments, which starts with no loops around it (a \break in a function doesn't end a loop of
@@ -224,6 +233,7 @@ struct FunctionCallFrame {
 		functionArgs.push_back(args);
 		loopState = LoopState();
 		variableFrames.emplace_back();
+		variableFrames.back().isFunction = true;
 	}
 	~FunctionCallFrame() {
 		functionArgs.pop_back();
@@ -231,6 +241,56 @@ struct FunctionCallFrame {
 		variableFrames.pop_back();
 	}
 };
+// the frame of the function that called the one that runs (the last function frame before the last one), or nullptr
+static VariableFrame* callerFunctionFrame()
+{
+	for (size_t i = variableFrames.size(); i-- > 1; ) {
+		if (variableFrames[i-1].isFunction) return &variableFrames[i-1];
+	}
+	return nullptr;
+}
+// the local lists of a function frame: shown (their names stand for them in listIndexes, over what the names stood for before)
+// or hidden (the names stand for what they stood for before), as only the function that runs sees its own lists, as in Python
+static void showFrameLists(Session& s, VariableFrame& frame)
+{
+	for (const auto& list : frame.lists) {
+		auto it = s.listIndexes.find(list.first);
+		frame.shadowed[list.first] = (it != s.listIndexes.end() ? it->second : -1);
+		s.listIndexes[list.first] = list.second;
+		s.commandsMap[Session::livelily][list.first[1]][list.first] = Colors::lightSeaGreen;
+		if (std::find(s.keywords.begin(), s.keywords.end(), list.first) == s.keywords.end()) s.keywords.push_back(list.first);
+	}
+}
+static void hideFrameLists(Session& s, VariableFrame& frame)
+{
+	for (const auto& list : frame.lists) {
+		auto it = frame.shadowed.find(list.first);
+		if (it != frame.shadowed.end() && it->second >= 0) s.listIndexes[list.first] = it->second;
+		else {
+			s.listIndexes.erase(list.first);
+			s.forgetName(list.first);
+		}
+	}
+	frame.shadowed.clear();
+}
+// the lists of a call of a function: the caller's lists are hidden while it runs, and its own lists are removed when it ends
+// however it ends, and the caller's are shown again (it is made after FunctionCallFrame, so it ends before it)
+struct FunctionListsFrame {
+	Session& session;
+	FunctionListsFrame(Session& s) : session(s) {
+		VariableFrame* caller = callerFunctionFrame();
+		if (caller != nullptr) hideFrameLists(session, *caller);
+	}
+	~FunctionListsFrame() {
+		VariableFrame& frame = variableFrames.back();
+		hideFrameLists(session, frame);
+		for (const auto& list : frame.lists) session.listMap.erase(list.second);
+		frame.lists.clear();
+		VariableFrame* caller = callerFunctionFrame();
+		if (caller != nullptr) showFrameLists(session, *caller);
+	}
+};
+
 // a loop that runs, for \break and \continue in its lines
 struct LoopFrame {
 	LoopFrame() { loopState.depth++; }
@@ -1688,6 +1748,9 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 	using S = ArgsShape;
 	// a method that takes nothing, and the signature of a name that stands for itself without a method (see NameKindEntry)
 	const CommandSpec takesNone{A::values, true};
+	// a method that gives a value (e.g. \l.len) takes nothing written after it inside a line, even a value (e.g. \add {\l.len 1})
+	// and what it takes at the start of a line is its own (e.g. \wave.dur 500 sets the length)
+	const CommandSpec givesValue{A::values, false, true};
 	const CommandSpec standsForItself{A::values, false, true};
 	static const std::vector<NameKindEntry> kinds = {
 		// a variable gives its value, and takes no arguments, other than an assignment or an operation (e.g. \x = 5, or \x += 2)
@@ -1735,7 +1798,7 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 		// evaluated, but for the names of bars, loops, functions, and lists, which are kept as they are written (see listMethod())
 		{NameKind::list, "a list", false, {"append", "clear", "index", "insert", "len", "remove", "traverse"},
 			{{"", takesNone}, {"*", takesNone}, {"traverse", {A::raw}}, {"append", {A::raw}}, {"insert", {A::raw}}, {"index", {A::raw}}, {"remove", {A::raw}},
-			 {"clear", takesNone}, {"len", takesNone}}, false,
+			 {"clear", takesNone}, {"len", givesValue}}, false,
 			[](Session& s, const std::string& n) { return s.listIndexes.count(n) > 0; },
 			[](Session& s, CmdInput& in, int l, int n) { return s.isList(in.inputVec, l, n); }, nullptr,
 			// an item of a list that is a name stands for it, with what follows its index (e.g. \waves.1.cycles is \wave1.cycles, where
@@ -1809,7 +1872,8 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 		// loops as they are written, as goto does, which would otherwise give their notes (the methods of each kind are in isTable())
 		{NameKind::table, "a table", true, {"bars", "bias", "cycles", "dur", "get", "len", "rec", "shape", "tension"},
 			{{"", standsForItself}, {"*", {A::values}}, {"shape", {A::values, false, false, false, S::list}}, {"bars", {A::raw, false, false, false, S::list}},
-			 {"len", takesNone}}, true,
+			 // len and dur take a length like any command, or give it without one, e.g. \add {\wave.dur {} 50}
+			 }, true,
 			[](Session& s, const std::string& n) { return s.tables.count(n) > 0; },
 			[](Session& s, CmdInput& in, int, int) { return s.isTable(in.inputVec); },
 			[](Session& s) {
@@ -2291,6 +2355,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\min", {&Session::cmdMinMax, {ArgsMode::values, false, false, true}}},
 		{"\\max", {&Session::cmdMinMax, {ArgsMode::values, false, false, true}}},
 		{"\\abs", {&Session::cmdAbs, {ArgsMode::values, false, false, true}}},
+		{"\\wait", {&Session::cmdWait, {ArgsMode::values}}},
 		// the logic, and the bitwise operations, of everything written after them in a line, as the arithmetic (see cmdLogic())
 		// \arg x, the argument at an index, which $[x] is written as (see rewriteArgIndexes())
 		{"\\arg", {&Session::cmdArg, {ArgsMode::values}}},
@@ -3867,9 +3932,28 @@ std::pair<bool, CmdOutput> Session::isTable(std::vector<std::string>& commands)
 	}
 	auto isValue = [&](const std::string& token) { return isNumber(token) || isFloat(token); };
 	std::string call;
+	if (method == "len" && !args.empty()) {
+		// the length of a table of kind new in samples, at the sample rate of pyo, as dur sets it in milliseconds
+		if (table.kind != "new") {
+			return std::make_pair(true, genErrorAt(args[0], "len sets the length of a table of kind new only, " + tableName + " is a table of kind " + table.kind +
+						", and its len gives its length, e.g. \\print " + tableName + ".len"));
+		}
+		if (args.size() != 1) return std::make_pair(true, genError("len takes the length of the table in samples, e.g. " + tableName + ".len 48000, or nothing, to give it"));
+		if (!isNumber(args[0]) || std::stol(args[0]) < 1) {
+			return std::make_pair(true, genErrorAt(args[0], "the length of a table in samples is a whole number greater than 0, not " + args[0]));
+		}
+#ifdef USEPYO
+		std::string answer = sharedData.pyo.eval("_livelily_table_samples_('" + plainName + "', " + args[0] + ")");
+		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("len: " + answer.substr(7)));
+		table.dur = std::stod(answer);
+		return std::make_pair(true, CmdOutput());
+#else
+		return std::make_pair(true, genError("len needs Python and pyo, which this LiveLily is built without"));
+#endif
+	}
 	if (method == "len") {
-		// the number of values of the table (e.g. 8192 of cos, or the samples of the length of new at the sample rate of pyo)
-		if (!args.empty()) return std::make_pair(true, genErrorAt(args[0], "len takes no arguments"));
+		// without an argument (or with empty curly brackets, inside a line, e.g. \add {\wave.len {} 1}), the number of values of the table
+		// (e.g. 8192 of cos, or the samples of the length of new at the sample rate of pyo)
 #ifdef USEPYO
 		std::string answer = sharedData.pyo.eval("_livelily_table_len_('" + plainName + "')");
 		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("len: " + answer.substr(7)));
@@ -3911,7 +3995,10 @@ std::pair<bool, CmdOutput> Session::isTable(std::vector<std::string>& commands)
 		call = "_livelily_table_call_('" + plainName + "', '" + (method == "tension" ? "setTension" : "setBias") + "', " + args[0] + ")";
 	}
 	else if (method == "dur") {
-		if (args.size() != 1) return std::make_pair(true, genError("dur takes one argument, the length of the table in milliseconds, e.g. " + tableName + ".dur 2000"));
+		// without an argument (or with empty curly brackets, inside a line, e.g. \add {\wave.dur {} 50}), the length of the table in milliseconds
+		// as dur, bars, or cycles set it (e.g. to \wait while it records)
+		if (args.empty()) return std::make_pair(true, genOutput(formatNumber(table.dur, true)));
+		if (args.size() != 1) return std::make_pair(true, genError("dur takes the length of the table in milliseconds, e.g. " + tableName + ".dur 2000, or nothing, to give it"));
 		if (!isValue(args[0]) || std::stod(args[0]) <= 0) {
 			return std::make_pair(true, genErrorAt(args[0], "the length of a table is a number of milliseconds greater than 0, not " + args[0]));
 		}
@@ -5155,8 +5242,32 @@ CmdOutput Session::cmdList(CmdInput& cmdInput, int lineNum, int numLines)
 	if (cmdInput.inputVec.size() < 3) {
 		return genError("\\list must be assigned at least one item, inside curly brackets");
 	}
+	// inside a function, a list is local to its call, as a variable is, and is removed when the function ends (see FunctionListsFrame)
+	// unless the function declares its name global (\global l), when the list is the global one, which \list makes again
+	VariableFrame* frame = (!variableFrames.empty() && variableFrames.back().isFunction ? &variableFrames.back() : nullptr);
+	std::string written = "\\" + cmdInput.inputVec[1];
+	bool isGlobal = (frame != nullptr && frame->globals.count(written));
+	if (isGlobal && frame->globalsDefined.count(written)) {
+		// the variable that \global defined for the name, before the function made it a list
+		variables.erase(written);
+		forgetName(written);
+		frame->globalsDefined.erase(written);
+	}
+	bool isLocal = (frame != nullptr && !isGlobal);
+	// a local list over a global list of the same name stands for it in the call, as in Python, but not over another local one
+	bool shadows = (isLocal && listIndexes.count(written) && !frame->lists.count(written));
+	if (isGlobal && listIndexes.count(written)) {
+		listMap.erase(listIndexes[written]);
+		listIndexes.erase(written);
+	}
+	int shadowedIndex = -1;
+	if (shadows) {
+		shadowedIndex = listIndexes[written];
+		listIndexes.erase(written);
+	}
 	std::pair<int, std::string> p = checkNameAvailability("list", cmdInput.inputVec[1]);
 	if (p.first == 3) {
+		if (shadows) listIndexes[written] = shadowedIndex;
 		return genError(p.second);
 	}
 	std::string listName = p.second;
@@ -5169,12 +5280,20 @@ CmdOutput Session::cmdList(CmdInput& cmdInput, int lineNum, int numLines)
 	bool fromValues = (cmdInput.inputVec[2] != "{");
 	if (fromValues) {
 		CmdOutput evaluated = listValues({cmdInput.inputVec.begin() + 2, cmdInput.inputVec.end()}, true, values, lineNum, numLines);
-		if (evaluated.errorCode == 3) return evaluated;
+		if (evaluated.errorCode == 3) {
+			if (shadows) listIndexes[written] = shadowedIndex;
+			return evaluated;
+		}
 	}
-	// the next index after the highest one (listIndexes is ordered by the names, so its last item is not the one with the highest index)
-	lastListIndex = 0;
+	// the next index after the highest one of all the lists, also those hidden while a function runs (see FunctionListsFrame)
+	lastListIndex = (listMap.empty() ? 0 : listMap.rbegin()->first + 1);
 	for (const auto& list : listIndexes) lastListIndex = std::max(lastListIndex, list.second + 1);
 	listIndexes[listName] = lastListIndex;
+	listMap[lastListIndex];
+	if (isLocal) {
+		frame->lists[listName] = lastListIndex;
+		frame->shadowed[listName] = shadowedIndex;
+	}
 	commandsMap[livelily][listName.substr(1)[0]][listName] = Colors::lightSeaGreen;
 	if (fromValues) {
 		listMap[lastListIndex] = std::list<std::string>(values.begin(), values.end());
@@ -6530,10 +6649,13 @@ CmdOutput Session::cmdGlobal(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	// the value is the value of a variable that doesn't exist yet, and a global variable that exists keeps its value
 	// (so \global counter 0 can start every call of a function, and the variable counts up across them)
-	if (variables.find(varName) != variables.end()) return CmdOutput();
+	// and a list of that name (\global l before \list l) is the global list, and \list in the function makes it (see cmdList())
+	if (variables.find(varName) != variables.end() || listIndexes.count(varName)) return CmdOutput();
 	CmdInput define = cmdInput;
 	define.inputVec[0] = "\\var";
-	return cmdVariable(define, lineNum, numLines);
+	CmdOutput defined = cmdVariable(define, lineNum, numLines);
+	if (defined.errorCode < 3 && !variableFrames.empty()) variableFrames.back().globalsDefined.insert(varName);
+	return defined;
 }
 
 //--------------------------------------------------------------
@@ -6551,6 +6673,24 @@ CmdOutput Session::cmdMinMax(CmdInput& cmdInput, int lineNum, int numLines)
 		if ((command == "\\min" && value < best) || (command == "\\max" && value > best)) chosen = i;
 	}
 	return genOutput(values[chosen]);
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdWait(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \wait 500 stalls LiveLily for 500 milliseconds before the next line runs, e.g. until a table has recorded (see \tablename.rec)
+	// what runs on its own (the sequencer, the audio of pyo, the OSC and MIDI input) goes on, but the editor is frozen until it ends
+	if (cmdInput.inputVec.size() != 2) return genError("\\wait takes one argument, the milliseconds to wait, e.g. \\wait 500");
+	const std::string& arg = cmdInput.inputVec[1];
+	if ((!isNumber(arg) && !isFloat(arg)) || std::stod(arg) < 0) {
+		return genErrorAt(arg, "\\wait takes the milliseconds to wait, a number from 0, not " + arg);
+	}
+	// a function bound to an instrument runs in the thread of the sequencer, which would stop playing for the time of the wait
+	if (!currentBoundFunction.empty()) {
+		return genError("\\wait can't run in a function bound to an instrument (" + currentBoundFunction + "), as it would stall the sequencer");
+	}
+	std::this_thread::sleep_for(std::chrono::microseconds((long long)(std::stod(arg) * 1000.0)));
+	return CmdOutput();
 }
 
 //--------------------------------------------------------------
@@ -8487,6 +8627,12 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 			// clusters are defined by two notes only
 			// if more have been provided by the user, this error has already been checked
 			// in the parseCommands() function
+			// a cluster whose two ends are the same note (e.g. <e' e'>) is that note alone
+			if (notesData[i].size() == 2 && notesData[i][0] == notesData[i][1]) {
+				notesData.at(i).pop_back();
+				midiNotesData.at(i).pop_back();
+				continue;
+			}
 			if (clusterMicrotones) {
 				float from = notesData[i][0], to = notesData[i][1];
 				float step = (to >= from ? 0.5f : -0.5f);
@@ -9763,6 +9909,7 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 		size_t numArgs = std::max(storedArgs.size(), commands.size() > 0 ? commands.size() - 1 : 0);
 		for (size_t i = 0; i < numArgs; i++) args.push_back(i < storedArgs.size() ? storedArgs[i] : commands[i+1]);
 		FunctionCallFrame callFrame(args);
+		FunctionListsFrame listsFrame(*this);
 		std::vector<std::string> functionLines = tokenizeString(functionBody, "\n");
 		// the lines of the body give their tracebacks at their lines in the definition, counted from its \function line
 		// and the call gives an error of the body at its own line too (see setTracebackAt())

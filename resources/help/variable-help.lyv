@@ -104,7 +104,9 @@ methods give it a new value (e.g. \x.set 0):
 \global takes one name. Inside a function, \global after a
 \var of the same name is an error, as the name is local
 already. Outside a function, \global defines a variable
-that doesn't exist, as \var does.
+that doesn't exist, as \var does. A list made in a function
+is local too, and \global before it keeps it (see \help
+\list).
 
 As lines in \repeat run every round, a variable they give
 a value to is defined before \repeat, and set in it:

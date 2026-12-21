@@ -98,6 +98,19 @@ must be a list:
 In a list, *\name adds the items of the list, each one an
 item, e.g. \list both {*\l1 *\l2} has eight items.
 
+A list made inside a function is local to it, as a
+variable is (see \help \var), as in Python: it exists only
+while the function runs, so every call makes it again, a
+list of the same name outside the function is not changed,
+and a function that the function calls doesn't see it. To
+keep a list after the function ends, declare its name with
+\global before the list, and every call makes it again:
+
+\function keep {
+	\global notes
+	\list notes {$1 $2}
+}
+
 Errors worth knowing: indexes start at 1, an index greater
 than the number of items is out of range, a list name
 can't be redefined, and it can't be the name of a LiveLily

@@ -607,6 +607,8 @@ class Session
 		// \add, \subtract, \multiply (\mult), \divide (\div), and \modulo, of the numbers (or the strings, which \add joins) after them
 		CmdOutput cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdMinMax(CmdInput& cmdInput, int lineNum, int numLines);
+		// \wait ms stalls LiveLily for ms milliseconds (not in a function bound to an instrument, which the sequencer runs)
+		CmdOutput cmdWait(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdAbs(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdShellunbind(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOpenoutmidiport(CmdInput& cmdInput, int lineNum, int numLines);

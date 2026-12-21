@@ -1006,6 +1006,17 @@ def _livelily_table_length_(name, seconds):
 	except Exception as e:
 		return "error: " + str(e)
 
+def _livelily_table_samples_(name, samples):
+	# a new table of a number of samples, at the sampling rate of the server, and its length in milliseconds
+	try:
+		table = globals()[name]
+		rate = table.getSamplingRate()
+		table.setLength(samples / rate)
+		table.setSize(samples)
+		return repr(samples * 1000.0 / rate)
+	except Exception as e:
+		return "error: " + str(e)
+
 def _livelily_table_len_(name):
 	# the number of values of a table (of its first channel)
 	try:

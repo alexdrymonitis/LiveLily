@@ -1,5 +1,5 @@
-\foo.len gives the number of values of a table, and takes
-no arguments:
+\foo.len gives the number of values of a table, its length
+in samples:
 
 \print \wave.len
 
@@ -7,5 +7,18 @@ cos, curve, and hann have 8192 values, and new the samples
 of its length, at the sample rate of the audio, e.g. 24000
 for 500 milliseconds at 48000 Hz. All the kinds of tables
 have it.
+
+With a number, it sets the length of a table of kind new in
+samples, as dur sets it in milliseconds (see \help
+\table.dur):
+
+\wave.len 48000
+
+Inside a line, len takes what is written after it, as any
+command does, so to give the length with something after
+it, write empty curly brackets after len, e.g.
+\add {\wave.len {} 1} is the length and 1 more (the last
+item in curly brackets needs no brackets, as nothing comes
+after it, e.g. \print \max {\a.len {} \b.len}).
 
 See also \help \table.

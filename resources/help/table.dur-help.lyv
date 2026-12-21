@@ -9,4 +9,20 @@ a number of bars (see \help \table.bars), or of cycles of a
 ugen (see \help \table.cycles). Only tables of kind new
 have it.
 
+Without a number, it gives the length of the table in
+milliseconds, as dur, bars, or cycles set it, e.g. to wait
+while the table records (see \help \wait):
+
+\wave.cycles 2 \oscil
+\oscil.rec \wave
+\wait \wave.dur
+
+Inside a line, dur takes what is written after it, as any
+command does, so \print \wave.dur 500 sets the length. To
+give the length with something after it, write empty
+curly brackets after dur, e.g. \add {\wave.dur {} 50} is
+the length and 50 more, and \max {\t1.dur {} \t2.dur}
+the longer of two tables (the last one needs no brackets,
+as nothing comes after it).
+
 See also \help \table.
