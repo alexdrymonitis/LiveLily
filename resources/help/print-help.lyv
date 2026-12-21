@@ -4,6 +4,11 @@ You can use it to print something arbitrary, like:
 
 \print "hello world!"
 
+An expression in curly brackets inside a string is
+replaced by its value (see \help \var):
+
+\print "the bar is {\barnum}"
+
 or use it with a command as its argument, like:
 
 \print \system date

@@ -79,6 +79,25 @@ for the length of the first table of the second list. An
 item that is not a name has no methods, and \nums.1.foo is
 an error.
 
+With an asterisk before it, a list is replaced by its
+items, as they are written, as if they were written in its
+place (as in Python), e.g. to give them to a command:
+
+\list range {-1 1 0 200}
+\map x {*\range}
+
+is \map x {-1 1 0 200}. A list can hold other lists, and
+*\name.x is the items of its item at the index x, which
+must be a list:
+
+\list l1 {-1 1 a,, c'''}
+\list l2 {-1 1 0 200}
+\list l {\l1 \l2}
+\map y {*\l.2}
+
+In a list, *\name adds the items of the list, each one an
+item, e.g. \list both {*\l1 *\l2} has eight items.
+
 Errors worth knowing: indexes start at 1, an index greater
 than the number of items is out of range, a list name
 can't be redefined, and it can't be the name of a LiveLily

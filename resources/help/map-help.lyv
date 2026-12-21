@@ -8,7 +8,11 @@ is in, and of the range it goes to:
 \print \x 0.5
 
 prints 150, as -1 goes to 0, 1 to 200, and the values
-between them in proportion. The value is
+between them in proportion. The ends are numbers, so a note
+is given as its MIDI note number with \ltom (see \help
+\ltom), e.g. \map n {-1 1 \ltom a,, \ltom c'''}, and a note
+written as it is is an error. The ends can be the items of
+a list, e.g. \map n {*\range} (see \help \list). The value is
 ((value - from low) * (to high - to low) / (from high -
 from low)) + to low, so a value outside the first range
 goes outside the second (e.g. \x 2 gives 400), and a range

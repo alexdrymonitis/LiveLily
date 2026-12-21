@@ -58,6 +58,19 @@ Inside a string, an argument of a function, or the $n of a
 Python, so "{$1}" is a string of the first argument, and
 "{$[\i]}" of the argument at the index \i (see \help
 \repeat), and a $ in a string without them stays as it is.
+Any expression in curly brackets in a string is replaced
+by its value too, so with \var x 5,
+
+\print "x is {\x}, and {\add \x 1} after it"
+
+prints x is 5, and 6 after it, and "{\random 6}" is a
+die, inside a function "{\mult $1 2}" twice its first
+argument, and inside a \repeat "{\mult $n 2}" twice the
+round. Curly brackets without a command in them stay as
+they are (e.g. "{1 2}"), and so do {\n} and {\t}. A
+string that starts with a command is LiveLily code (e.g.
+"\print {\x}" for \eval), so its curly brackets stay,
+and its expressions run with it.
 When a variable holds the name of a bar, a loop,
 a function, or a list, \x stands for it,
 and \x.val gives its value.

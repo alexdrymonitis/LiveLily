@@ -28,7 +28,8 @@ first example prints round 1, round 2, and round 3. A
 the lines of a \repeat is an error. Inside a string, $n is
 written in curly brackets, as in an f-string of Python,
 e.g. "round {$n}", and a $n in a string without them stays
-as it is.
+as it is, except inside an expression in curly brackets,
+e.g. "twice {\mult $n 2}" (see \help \var).
 
 With as and the name of a variable, before the curly
 brackets, the variable gets the number of the round too,

@@ -368,7 +368,7 @@ class Session
 		std::string genStrFromVec(const std::vector<std::string>& vec);
 		//---------------------------------
 		// list functions
-		void storeList(std::string str);
+		std::string storeList(std::string str, int lineNum, int numLines);
 		CmdOutput traverseList(int numLines);
 		//---------------------------------
 		// new bar/loop functions
@@ -578,6 +578,8 @@ class Session
 		static std::string rewriteArgIndexes(const std::string& str);
 		// {$[x]} in a string, replaced by the argument at the index x without its quotes, as in an f-string of Python
 		CmdOutput interpolateArgIndexes(std::string& token, int lineNum, int numLines);
+		// *\listname (or *\listname.2, an item that is a list) in place of the items of the list, as they are written, or an error
+		std::string expandListStars(std::vector<std::string>& tokens, std::string& cause);
 		// an error for $n left in a line outside the lines of \repeat, or an empty string
 		static std::string strayRoundError(const std::vector<std::string>& tokens);
 		// whether a value holds, as the condition of \if: unless it is 0 or empty
@@ -605,6 +607,7 @@ class Session
 		// \add, \subtract, \multiply (\mult), \divide (\div), and \modulo, of the numbers (or the strings, which \add joins) after them
 		CmdOutput cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdMinMax(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdAbs(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdShellunbind(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOpenoutmidiport(CmdInput& cmdInput, int lineNum, int numLines);
 		// open a MIDI port, or give an error (see \openmidiport, \openoutmidiport, and \openinmidiport)

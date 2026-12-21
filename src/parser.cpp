@@ -1029,7 +1029,8 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 			return error;
 		}
 		else if (storingList) {
-			storeList(str);
+			std::string error = storeList(str, lineNum, numLines);
+			if (!error.empty()) return std::make_pair(3, error);
 			return std::make_pair(0, "");
 		}
 		else {
@@ -1950,7 +1951,7 @@ void Session::forgetName(const std::string& name)
 CmdOutput Session::evalArgs(const std::vector<std::string>& args, int lineNum, int numLines)
 {
 	// the arguments are evaluated as the arguments of a command, after a placeholder for that command, which evaluateTokens() leaves as it is
-	// ($n is replaced in the lines of \repeat, so it is an error anywhere else, and {$[x]} in a string is replaced by an argument)
+	// ($n is replaced in the lines of \repeat, so it is an error anywhere else, and {$[x]} and {\\expression} in a string are replaced, see interpolateArgIndexes())
 	std::string strayRound = strayRoundError(args);
 	if (!strayRound.empty()) {
 		for (const std::string& arg : args) {
@@ -1958,7 +1959,11 @@ CmdOutput Session::evalArgs(const std::vector<std::string>& args, int lineNum, i
 		}
 		return genError(strayRound);
 	}
+	// *\listname is the items of the list, as if they were written in its place (see expandListStars())
 	std::vector<std::string> interpolated = args;
+	std::string starCause;
+	std::string starError = expandListStars(interpolated, starCause);
+	if (!starError.empty()) return genErrorAt(starCause, starError);
 	for (std::string& arg : interpolated) {
 		CmdOutput error = interpolateArgIndexes(arg, lineNum, numLines);
 		if (error.errorCode == 3) return error;
@@ -2285,6 +2290,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		// they take everything written after them in a line, or the items in the curly brackets after them, as the arithmetic
 		{"\\min", {&Session::cmdMinMax, {ArgsMode::values, false, false, true}}},
 		{"\\max", {&Session::cmdMinMax, {ArgsMode::values, false, false, true}}},
+		{"\\abs", {&Session::cmdAbs, {ArgsMode::values, false, false, true}}},
 		// the logic, and the bitwise operations, of everything written after them in a line, as the arithmetic (see cmdLogic())
 		// \arg x, the argument at an index, which $[x] is written as (see rewriteArgIndexes())
 		{"\\arg", {&Session::cmdArg, {ArgsMode::values}}},
@@ -3379,6 +3385,14 @@ CmdOutput Session::cmdContinue(CmdInput& cmdInput, int lineNum, int numLines)
 }
 
 //--------------------------------------------------------------
+// an expression in curly brackets inside a string starts at i (e.g. "{\\x}", see interpolateArgIndexes()), {\\n} and {\\t} aren't one
+static bool isStringExpressionAt(const std::string& str, size_t i)
+{
+	if (str.compare(i, 2, "{\\") != 0) return false;
+	return str.compare(i, 4, "{\\n}") != 0 && str.compare(i, 4, "{\\t}") != 0;
+}
+
+//--------------------------------------------------------------
 // a value inside a string, without its own quotes (e.g. an argument "foo bar" in "{$1} baz" gives "foo bar baz")
 static std::string unquoted(const std::string& value)
 {
@@ -3413,12 +3427,15 @@ static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<s
 		const std::string& str = line.second;
 		std::string out;
 		bool inString = false;
-		// the depth of the square brackets of {$[...]} in a string
-		int argDepth = 0;
+		// the depth of the square brackets of {$[...]} in a string, and of the curly brackets of {\\expression} in a string
+		int argDepth = 0, exprDepth = 0;
 		size_t i = 0;
 		while (i < str.size()) {
 			char c = str[i];
-			if (c == '"') inString = !inString;
+			if (c == '"') {
+				inString = !inString;
+				argDepth = exprDepth = 0;
+			}
 			if (inString && protectDepth == 0) {
 				if (str.compare(i, 3, "{$[") == 0) {
 					argDepth++;
@@ -3426,11 +3443,19 @@ static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<s
 					i += 3;
 					continue;
 				}
+				if (argDepth == 0 && exprDepth == 0 && isStringExpressionAt(str, i)) {
+					exprDepth = 1;
+					out += "{\\";
+					i += 2;
+					continue;
+				}
 				if (argDepth > 0 && c == '[') argDepth++;
 				else if (argDepth > 0 && c == ']') argDepth--;
-				// {$n} in a string, or $n inside {$[...]}
+				if (exprDepth > 0 && c == '{') exprDepth++;
+				else if (exprDepth > 0 && c == '}') exprDepth--;
+				// {$n} in a string, or $n inside {$[...]} or inside {\\expression}
 				bool braced = (c == '{' && i + 1 < str.size() && isNAt(str, i + 1));
-				if (braced || (argDepth > 0 && isNAt(str, i))) {
+				if (braced || ((argDepth > 0 || exprDepth > 0) && isNAt(str, i))) {
 					size_t n = (braced ? i + 1 : i);
 					if (arithmeticAt(str, n)) {
 						error = arithmeticError(str, n);
@@ -5027,8 +5052,11 @@ CmdOutput Session::cmdMap(CmdInput& cmdInput, int lineNum, int numLines)
 	if (args.size() != 4) {
 		return genError(cmdInput.inputVec[0] + " takes the low and high ends of the range a value is in and of the range it goes to, " + example);
 	}
+	// the ends are numbers, and a note is given as its MIDI note number with \ltom (e.g. \map x {-1 1 \ltom a,, \ltom c'''})
 	for (const std::string& arg : args) {
-		if (!isNumber(arg) && !isFloat(arg)) return genErrorAt(arg, "the ends of the ranges of a map are numbers, not " + arg + ", " + example);
+		if (!isNumber(arg) && !isFloat(arg)) {
+			return genErrorAt(arg, "the ends of the ranges of a map are numbers, not " + arg + ", " + example + ", and a note is a number with \\ltom");
+		}
 	}
 	Mapping mapping{std::stod(args[0]), std::stod(args[1]), std::stod(args[2]), std::stod(args[3])};
 	if (mapping.fromHigh == mapping.fromLow) {
@@ -6523,6 +6551,18 @@ CmdOutput Session::cmdMinMax(CmdInput& cmdInput, int lineNum, int numLines)
 		if ((command == "\\min" && value < best) || (command == "\\max" && value > best)) chosen = i;
 	}
 	return genOutput(values[chosen]);
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdAbs(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \abs a gives the absolute value of a
+	if (cmdInput.inputVec.size() > 2) return genError("\\abs takes one numbers, e.g. \\abs -3");
+	if (!isNumber(cmdInput.inputVec[1]) && !isFloat(cmdInput.inputVec[1])) return genErrorAt(cmdInput.inputVec[1], "\\abs takes numbers, not " + cmdInput.inputVec[1]);
+	std::vector<std::string> value;
+	if (isNumber(cmdInput.inputVec[1])) value.push_back(std::to_string(std::abs(std::stoi(cmdInput.inputVec[1]))));
+	else value.push_back(std::to_string(std::abs(std::stof(cmdInput.inputVec[1]))));
+	return genOutput(value);
 }
 
 //--------------------------------------------------------------
@@ -9748,25 +9788,39 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 			// (as in a shell), e.g. \print $# prints 2 for \myfunc a b
 			// the line is scanned once from left to right, so text inserted by an argument is never scanned again
 			// inside a string, only {$1} (or {$#}) is replaced, by the argument without its quotes, as in an f-string of Python
-			// and any other $ in a string stays as it is
+			// and $1 and $# inside {$[...]} and inside an expression in curly brackets (e.g. "{\\add $1 1}", see interpolateArgIndexes())
+			// without quotes too, so that the string isn't closed, and any other $ in a string stays as it is
 			std::string lineWithArgs;
 			size_t pos = 0;
 			bool inString = false;
-			// the depth of the square brackets of {$[...]} in a string, inside which $1 and $# are replaced as outside strings
-			int argDepth = 0;
+			// the depth of the square brackets of {$[...]} in a string, and of the curly brackets of {\\expression} in a string
+			int argDepth = 0, exprDepth = 0;
 			while (pos < line.size()) {
-				if (line[pos] == '"') inString = !inString;
+				if (line[pos] == '"') {
+					inString = !inString;
+					argDepth = exprDepth = 0;
+				}
 				if (inString && line.compare(pos, 3, "{$[") == 0) {
 					argDepth = 1;
 					lineWithArgs += "{$[";
 					pos += 3;
 					continue;
 				}
+				if (inString && argDepth == 0 && exprDepth == 0 && isStringExpressionAt(line, pos)) {
+					exprDepth = 1;
+					lineWithArgs += "{\\";
+					pos += 2;
+					continue;
+				}
 				if (inString && argDepth > 0) {
 					if (line[pos] == '[') argDepth++;
 					else if (line[pos] == ']') argDepth--;
 				}
-				if (inString && !(argDepth > 0 && line[pos] == '$')) {
+				if (inString && exprDepth > 0) {
+					if (line[pos] == '{') exprDepth++;
+					else if (line[pos] == '}') exprDepth--;
+				}
+				if (inString && !((argDepth > 0 || exprDepth > 0) && line[pos] == '$')) {
 					if (line[pos] == '{' && pos + 2 < line.size() && line[pos+1] == '$') {
 						size_t close = line.find('}', pos);
 						std::string inner = (close == std::string::npos ? "" : line.substr(pos + 2, close - pos - 2));
@@ -9808,9 +9862,10 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 					continue;
 				}
 				size_t dollarVal = (size_t)stoi(digits);
-				if (dollarVal <= storedArgs.size()) lineWithArgs += storedArgs[dollarVal-1];
-				else if (dollarVal < commands.size()) lineWithArgs += commands[dollarVal];
-				else lineWithArgs += "0";
+				std::string arg = "0";
+				if (dollarVal <= storedArgs.size()) arg = storedArgs[dollarVal-1];
+				else if (dollarVal < commands.size()) arg = commands[dollarVal];
+				lineWithArgs += (inString ? unquoted(arg) : arg);
 				pos = endNdx;
 			}
 			bodyLines.push_back(lineWithArgs);
@@ -11054,13 +11109,90 @@ CmdOutput Session::cmdArg(CmdInput& cmdInput, int lineNum, int numLines)
 }
 
 //--------------------------------------------------------------
+std::string Session::expandListStars(std::vector<std::string>& tokens, std::string& cause)
+{
+	// *\l is the items of the list \l, as they are written (see storeList()), in its place, as an argument is in Python,
+	// e.g. \map x {*\l} of \list l {-1 1 0 200}; a list can hold other lists (e.g. \list l {\l1 \l2}), and *\l.2 is the items
+	// of its second item, which is a list, and so on (*\l.2.1); an item that is *\name itself is expanded too, a few lists deep
+	for (int depth = 0; depth < 64; depth++) {
+		bool expanded = false;
+		std::vector<std::string> out;
+		for (const std::string& token : tokens) {
+			if (token.size() < 3 || token[0] != '*' || token[1] != '\\') {
+				out.push_back(token);
+				continue;
+			}
+			cause = token;
+			// each index after a dot leads into the item of the list at it, which must be a list too
+			std::vector<std::string> parts = tokenizeString(token.substr(1), ".");
+			std::string list = parts[0];
+			if (listIndexes.count(list) == 0) return token + ": * expands a list, and " + list + " is not a list";
+			for (size_t p = 1; p < parts.size(); p++) {
+				std::string index = parts[p];
+				if (startsWith(index, "\\")) {
+					variable* var = findVariable(index);
+					if (var == nullptr || var->varType || !isNumber(var->varStr)) {
+						return token + ": the index of " + list + " is a whole number, or a variable that holds one, not " + parts[p];
+					}
+					index = var->varStr;
+				}
+				if (!isNumber(index)) return token + ": the index of " + list + " is a whole number, from 1, not " + parts[p];
+				const std::list<std::string>& items = listMap[listIndexes.at(list)];
+				long n = std::stol(index);
+				if (n < 1 || n > (long)items.size()) {
+					return token + ": " + list + " has " + std::to_string(items.size()) + (items.size() == 1 ? " item" : " items") + ", not " + index;
+				}
+				const std::string& item = *std::next(items.begin(), n - 1);
+				if (listIndexes.count(item) == 0) return token + ": item " + index + " of " + list + " is " + item + ", which is not a list";
+				list = item;
+			}
+			const std::list<std::string>& items = listMap[listIndexes.at(list)];
+			out.insert(out.end(), items.begin(), items.end());
+			expanded = true;
+		}
+		tokens = out;
+		if (!expanded) {
+			cause.clear();
+			return "";
+		}
+	}
+	return cause + ": * expands lists only a few lists deep, and these lists hold each other";
+}
+
+//--------------------------------------------------------------
 CmdOutput Session::interpolateArgIndexes(std::string& token, int lineNum, int numLines)
 {
 	// {$[x]} in a string, where x is evaluated as any argument, and the argument at its index replaces it, without its quotes
-	if (!isQuoted(token) || token.find("{$[") == std::string::npos) return CmdOutput();
+	// and {\expression} in a string (e.g. "bar {\barnum}", or "{\add \x 1} times"), evaluated as an argument is, whose values
+	// replace it, without their quotes, separated by spaces, as in an f-string of Python ({\n} and {\t} stay, a new line and a tab)
+	if (!isQuoted(token) || (token.find("{$[") == std::string::npos && token.find("{\\") == std::string::npos)) return CmdOutput();
+	// a string that starts with a command (after \n, \t, and white space, see expandEscapes()) is LiveLily code, e.g. for \eval or
+	// \editor.type, whose curly brackets are its own (e.g. "\loop l {\b1 \b2}"), so they stay, and its expressions run with the code
+	std::string text = expandEscapes(token.substr(1, token.size() - 2));
+	size_t first = text.find_first_not_of(" \t\n");
+	bool isCode = (first != std::string::npos && text[first] == '\\');
 	std::string out;
 	size_t i = 0;
 	while (i < token.size()) {
+		if (!isCode && isStringExpressionAt(token, i)) {
+			// the curly bracket that closes it, counting the ones of the expression (e.g. {\random {1 6}})
+			int depth = 0;
+			size_t j = i;
+			for (; j < token.size() - 1; j++) {
+				if (token[j] == '{') depth++;
+				else if (token[j] == '}' && --depth == 0) break;
+			}
+			std::string expression = token.substr(i + 1, j - i - 1);
+			if (j < token.size() - 1) {
+				CmdOutput value = evalArgs(tokenizeLine(rewriteArgIndexes(expression)), lineNum, numLines);
+				if (value.errorCode == 3) return value;
+				std::string joined;
+				for (const std::string& v : value.outputVec) joined += (joined.empty() ? "" : " ") + unquoted(v);
+				out += joined;
+				i = j + 1;
+				continue;
+			}
+		}
 		if (token.compare(i, 3, "{$[") == 0) {
 			int depth = 0;
 			size_t j = i + 2;

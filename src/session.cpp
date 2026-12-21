@@ -1487,17 +1487,27 @@ CmdOutput Session::traverseList(int numLines)
 }
 
 //--------------------------------------------------------------
-void Session::storeList(std::string str)
+std::string Session::storeList(std::string str, int lineNum, int numLines)
 {
 	// the items of a line of a list, separated by white space, without the curly brackets of the list around them
 	// a quoted item is one item, with its quotes, and its spaces and curly brackets are part of it (e.g. "one {1}")
-	std::string item;
+	// and an expression in curly brackets in it is replaced by its value, as in any string (e.g. "one {\\x}", see interpolateArgIndexes())
+	std::string item, error;
 	bool inQuotes = false;
 	// the values true and false are 1 and 0, as anywhere a value is written (see truthValue() in parser.cpp)
 	auto endItem = [&]() {
 		if (item == "true") item = "1";
 		else if (item == "false") item = "0";
-		if (!item.empty()) listMap[lastListIndex].push_back(item);
+		CmdOutput interpolated = interpolateArgIndexes(item, lineNum, numLines);
+		if (interpolated.errorCode == 3 && error.empty()) error = interpolated.errorStr;
+		// *\l is the items of the list \l, each one an item (see expandListStars())
+		std::vector<std::string> items = {item};
+		std::string cause;
+		std::string starError = expandListStars(items, cause);
+		if (!starError.empty() && error.empty()) error = starError;
+		if (starError.empty()) {
+			for (const std::string& i : items) if (!i.empty()) listMap[lastListIndex].push_back(i);
+		}
 		item.clear();
 	};
 	for (char c : str) {
@@ -1509,6 +1519,7 @@ void Session::storeList(std::string str)
 		item += c;
 	}
 	endItem();
+	return error;
 }
 
 //--------------------------------------------------------------
