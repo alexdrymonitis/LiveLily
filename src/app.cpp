@@ -153,6 +153,8 @@ void App::update()
 	session.finishBarSwaps();
 	// the recording of \score.record ends when the sequencer has stopped
 	session.updateRecording();
+	// the lines of \after whose time has come
+	session.runScheduledLines();
 	// the welcome text disappears after its time (see Workspace::showTimedMessage())
 	workspace.updateTimedMessage();
 	workspace.updateTerminals();

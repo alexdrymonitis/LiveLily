@@ -11,6 +11,8 @@
 #include <vector>
 #include "color.h"
 #include <atomic>
+#include <chrono>
+#include <mutex>
 #include <filesystem>
 #include "midi.h"
 #include "note_detector.h"
@@ -561,6 +563,27 @@ class Session
 		CmdOutput cmdPaths(CmdInput& cmdInput, int lineNum, int numLines);
 		// \import file [file ...] runs LiveLily files, and \from file \import function [function ...] defines only functions of a file
 		CmdOutput cmdImport(CmdInput& cmdInput, int lineNum, int numLines);
+		// \after ms { lines }: runs the lines once that many milliseconds have passed, and goes on at once (see runScheduledLines())
+		CmdOutput cmdAfter(CmdInput& cmdInput, int lineNum, int numLines);
+		// the lines of \after, when they run, the pane and the line of the editor that ran \after (-1 for none, e.g. a bound function)
+		struct ScheduledLines {
+			std::chrono::steady_clock::time_point due;
+			std::vector<std::pair<int, std::string>> lines;
+			int pane;
+			int line;
+		};
+		std::vector<ScheduledLines> scheduledLines;
+		// \after can run in a bound function, in the thread of the sequencer, and its lines run in the main thread
+		std::mutex scheduledLinesMutex;
+		// runs the lines of \after whose time has come (all of them with all, in the order of their times, as the tests do), in the
+		// main thread (see App::update()), with their first error, or their notes, at the line of \after
+		void runScheduledLines(bool all = false);
+		// \after collects its lines as \repeat does (see collectingRepeat), and schedules them instead of running them (-1 for \repeat)
+		double repeatAfterMs = -1;
+		int afterPane = 0;
+		int afterLine = -1;
+		// the line of the \after whose lines run, where an \after in them shows its messages too (-1 when none runs)
+		int runningAfterLine = -1;
 		// \reload name: runs an imported file again, as importlib.reload() of Python does with a module, its definitions replacing
 		// what they defined before (see reloadDepth)
 		CmdOutput cmdReload(CmdInput& cmdInput, int lineNum, int numLines);
@@ -603,6 +626,9 @@ class Session
 			size_t bodyLevel;
 			std::pair<int, std::string> firstError{0, ""};
 			int errorLine{-1};
+			// the notes of the lines too (of \after, which shows them at its line, see runScheduledLines())
+			bool keepNotes{false};
+			std::string notes;
 		};
 		std::vector<ImportState> importStates;
 		// the files \import has run without errors, which it doesn't run again, as Python imports a module once

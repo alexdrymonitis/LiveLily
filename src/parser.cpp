@@ -592,6 +592,7 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 			ifLines.clear();
 			collectingRepeat = false;
 			repeatLines.clear();
+			repeatAfterMs = -1;
 			redefiningIndex = -1;
 			noErrors = false;
 			result = error;
@@ -697,6 +698,7 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 	if (collectingRepeat) {
 		collectingRepeat = false;
 		repeatLines.clear();
+		repeatAfterMs = -1;
 	}
 	if (noErrors && parsingBars) {
 		// check if all instruments are done parsing all their bars
@@ -827,6 +829,7 @@ void Session::setTracebackAt(int level, int errorCode, const std::string& messag
 			state.firstError = std::make_pair(errorCode, message);
 			state.errorLine = lineNum;
 		}
+		if (errorCode == 1 && state.keepNotes) state.notes += (state.notes.empty() ? "" : "\n") + message;
 		return;
 	}
 	// a note of a line that has printed before in this run of a line goes below the notes it has printed (e.g. two \print in a function)
@@ -2337,6 +2340,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\global", {&Session::cmdGlobal, {ArgsMode::raw}}},
 		// \import and \from take the names of files and of functions as they are written (see cmdImport())
 		{"\\import", {&Session::cmdImport, {ArgsMode::raw}}},
+		{"\\after", {&Session::cmdAfter, {ArgsMode::raw}}},
 		{"\\reload", {&Session::cmdReload, {ArgsMode::raw}}},
 		// \eval runs the code of a string (see cmdEval())
 		{"\\eval", {&Session::cmdEval, {ArgsMode::raw}}},
@@ -3579,6 +3583,23 @@ static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<s
 }
 
 //--------------------------------------------------------------
+// the curly bracket that opens the lines of \repeat or \after: the last one outside other curly brackets, as what comes before
+// it can have curly brackets of its own (e.g. \after \mult {$n 500} { ... }), or the size of the tokens if there is none
+static size_t linesBracket(const std::vector<std::string>& tokens)
+{
+	size_t open = tokens.size();
+	int depth = 0;
+	for (size_t i = 0; i < tokens.size(); i++) {
+		if (tokens[i] == "{") {
+			if (depth == 0) open = i;
+			depth++;
+		}
+		else if (tokens[i] == "}") depth--;
+	}
+	return open;
+}
+
+//--------------------------------------------------------------
 CmdOutput Session::cmdRepeat(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	// \repeat 3 { lines } runs the lines that many times, in one line or in many (see collectingRepeat), and the number is evaluated
@@ -3587,7 +3608,7 @@ CmdOutput Session::cmdRepeat(CmdInput& cmdInput, int lineNum, int numLines)
 	const std::string usage = "\\repeat takes how many times it runs its lines, and the lines in curly brackets, e.g. \\repeat 3 { \\print $n }";
 	if (!cmdInput.isMainCmd) return genError("\\repeat must be at the start of a line");
 	std::vector<std::string> tokens(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
-	size_t open = std::find(tokens.begin(), tokens.end(), "{") - tokens.begin();
+	size_t open = linesBracket(tokens);
 	if (open == 0 || open >= tokens.size()) return genError(usage);
 	// as and the name of a variable, before the curly brackets, which the number of the round is given to
 	std::string roundVariable;
@@ -3646,6 +3667,16 @@ CmdOutput Session::runRepeat(int numLines)
 	int count = repeatCount;
 	std::string roundVariable;
 	roundVariable.swap(repeatVariable);
+	// the lines of \after, which run later (see cmdAfter())
+	if (repeatAfterMs >= 0) {
+		double ms = repeatAfterMs;
+		repeatAfterMs = -1;
+		if (lines.empty()) return CmdOutput();
+		std::lock_guard<std::mutex> lock(scheduledLinesMutex);
+		auto due = std::chrono::steady_clock::now() + std::chrono::microseconds((long long)(ms * 1000.0));
+		scheduledLines.push_back(ScheduledLines{due, std::move(lines), afterPane, afterLine});
+		return CmdOutput();
+	}
 	if (lines.empty()) return CmdOutput();
 	LoopFrame loop;
 	CmdOutput output = CmdOutput();
@@ -10952,6 +10983,111 @@ CmdOutput Session::cmdImport(CmdInput& cmdInput, int lineNum, int numLines)
 		if (output.errorCode == 2) return output;
 	}
 	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdAfter(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \after 500 { lines }: the lines run once 500 milliseconds have passed, and the lines after \after go on at once, so the editor
+	// and the score go on too (unlike \wait), as a timer of Python (threading.Timer); the lines are collected as \repeat collects its
+	// lines, in this line or in the lines below it (see runRepeat()), and run in the main thread (see runScheduledLines())
+	// $1 and $n in them are replaced when the lines that hold \after run (e.g. the arguments of the function \after is in)
+	const std::string usage = "\\after takes the milliseconds to wait, and the lines to run then in curly brackets, e.g. \\after 500 { \\print done }";
+	if (!cmdInput.isMainCmd) return genError("\\after must be at the start of a line");
+	std::vector<std::string> tokens(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
+	size_t open = linesBracket(tokens);
+	if (open == 0 || open >= tokens.size()) return genError(usage);
+	CmdOutput evaluated = evalArgs({tokens.begin(), tokens.begin() + open}, lineNum, numLines);
+	if (evaluated.errorCode == 3) return evaluated;
+	if (evaluated.outputVec.size() != 1 || (!isNumber(evaluated.outputVec[0]) && !isFloat(evaluated.outputVec[0])) || std::stod(evaluated.outputVec[0]) < 0) {
+		return genErrorAt(genStrFromVec(evaluated.outputVec), "\\after waits a number of milliseconds, from 0, not " + genStrFromVec(evaluated.outputVec));
+	}
+	double ms = std::stod(evaluated.outputVec[0]);
+	int depth = 0;
+	size_t close = 0;
+	for (size_t i = open; i < tokens.size(); i++) {
+		if (tokens[i] == "{") depth++;
+		else if (tokens[i] == "}" && --depth == 0) {
+			close = i;
+			break;
+		}
+	}
+	repeatLines.clear();
+	repeatCount = 1;
+	repeatVariable.clear();
+	repeatAfterMs = ms;
+	afterPane = whichPane;
+	afterLine = (runningAfterLine >= 0 ? runningAfterLine : editorLine(lineNum));
+	if (close == 0) {
+		std::string bodyStr = genStrFromVec({tokens.begin() + open + 1, tokens.end()});
+		while (!bodyStr.empty() && isspace(bodyStr.front())) bodyStr.erase(0, 1);
+		while (!bodyStr.empty() && isspace(bodyStr.back())) bodyStr.pop_back();
+		if (!bodyStr.empty()) repeatLines.push_back(std::make_pair(lineNum, bodyStr));
+		repeatDepth = 1 + curlyBracketBalance(bodyStr);
+		collectingRepeat = true;
+		return CmdOutput();
+	}
+	if (close + 1 < tokens.size()) {
+		repeatAfterMs = -1;
+		return genError("nothing can come after the lines of \\after");
+	}
+	std::string bodyStr = genStrFromVec({tokens.begin() + open + 1, tokens.begin() + close});
+	if (!bodyStr.empty()) repeatLines.push_back(std::make_pair(lineNum, bodyStr));
+	return runRepeat(numLines);
+}
+
+//--------------------------------------------------------------
+void Session::runScheduledLines(bool all)
+{
+	// the lines whose time has come, taken out first, as their lines may schedule more (e.g. \after in a function they call)
+	// which run in a later frame, or, with all, after these (as many times as they schedule more, up to a limit)
+	for (int round = 0; round < (all ? 100 : 1); round++) {
+	std::vector<ScheduledLines> due;
+	{
+		std::lock_guard<std::mutex> lock(scheduledLinesMutex);
+		if (scheduledLines.empty()) return;
+		auto now = std::chrono::steady_clock::now();
+		std::stable_sort(scheduledLines.begin(), scheduledLines.end(), [](const ScheduledLines& a, const ScheduledLines& b) { return a.due < b.due; });
+		size_t n = 0;
+		while (n < scheduledLines.size() && (all || scheduledLines[n].due <= now)) n++;
+		due.assign(std::make_move_iterator(scheduledLines.begin()), std::make_move_iterator(scheduledLines.begin() + n));
+		scheduledLines.erase(scheduledLines.begin(), scheduledLines.begin() + n);
+	}
+	for (ScheduledLines& scheduled : due) {
+		int pane = whichPane;
+		whichPane = scheduled.pane;
+		CmdOutput output;
+		ImportState captured{bodyFrames.size()};
+		{
+			// the lines are not lines of the pane, as those of an imported file (see importFile()), so their first error and their notes
+			// are kept, and shown at the line of \after
+			struct ImportGuard {
+				std::vector<ImportState>& states;
+				ImportGuard(std::vector<ImportState>& s, size_t level) : states(s) { states.push_back(ImportState{level}); states.back().keepNotes = true; }
+				~ImportGuard() { states.pop_back(); }
+			} importGuard(importStates, bodyFrames.size());
+			struct OutsideGuard {
+				int& depth;
+				OutsideGuard(int& d) : depth(d) { depth++; }
+				~OutsideGuard() { depth--; }
+			} outsideGuard(codeOutsideEditor);
+			int outerLine = runningAfterLine;
+			runningAfterLine = scheduled.line;
+			output = runLines(scheduled.lines, 1, "\\after");
+			runningAfterLine = outerLine;
+			captured = importStates.back();
+		}
+		if (scheduled.line >= 0) {
+			if (output.errorCode == 3 || captured.firstError.first >= 2) {
+				int code = (output.errorCode == 3 ? 3 : captured.firstError.first);
+				std::string message = (output.errorCode == 3 ? output.errorStr : captured.firstError.second);
+				setTracebackAt(-1, code, "\\after: " + message, scheduled.line);
+			}
+			else if (!captured.notes.empty()) setTracebackAt(-1, 1, captured.notes, scheduled.line);
+		}
+		whichPane = pane;
+	}
+	}
 }
 
 //--------------------------------------------------------------

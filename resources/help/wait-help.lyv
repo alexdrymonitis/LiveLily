@@ -16,7 +16,8 @@ a ugen before its values are read (see \help \table.rec):
 What runs on its own goes on while LiveLily waits: the
 sequencer plays, pyo makes its sound, and OSC and MIDI
 messages come in. The editor is frozen until the wait ends,
-so keep it short.
+so keep it short, or use \after, which runs lines later
+without stopping LiveLily (see \help \after).
 
 The time is a number from 0, and can be the value of a
 command, e.g. \wait \mult {\x 2}. A function bound to an

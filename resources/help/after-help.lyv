@@ -1,0 +1,38 @@
+\after runs lines once a number of milliseconds have
+passed, and the lines after it go on at once, so LiveLily
+doesn't stop while it waits (unlike \wait), as a timer of
+Python (threading.Timer) does:
+
+\after 2000 { \score.play }
+
+The lines can be written in many lines too:
+
+\after 500 {
+    \print "half a second later"
+    \x.set 0
+}
+
+The time is a number from 0, and can be the value of a
+command, e.g. \after \mult {\x 2} { ... }. The lines run in
+the main thread of LiveLily, between the frames of the
+screen, so they are on time to a frame (about 16
+milliseconds).
+
+In a function, $1, $2, etc. in the lines are replaced when
+the function is called, but the lines run after the
+function has ended, so its local variables and lists are
+gone. To run more lines then, call another function with
+arguments, e.g. to wait for tables to record:
+
+\function sample {
+    \tab.cycles 2 $1
+    $1.rec \tab
+    \after \add {\tab.dur 50} { \convert $1 }
+}
+
+In a \repeat, $n in the lines is the number of the round
+that ran \after. The notes of the lines, or their first
+error, show at the line of \after, which can be in a
+function bound to an instrument too.
+
+See also \help \wait.

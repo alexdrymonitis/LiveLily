@@ -136,6 +136,21 @@ bool runFile(Workspace& workspace, Session& session, const std::string& file, st
 			}
 		}
 	}
+	// the lines of \after, all of them, in the order of their times, without waiting for them, as the app runs them later
+	// with their messages at the lines of \after, written only if there are any
+	{
+		std::map<int, std::string> before;
+		for (const auto& line : editor.allLines) before[line.first] = line.second.tracebackStr;
+		session.runScheduledLines(true);
+		bool written = false;
+		for (const auto& line : editor.allLines) {
+			if (line.second.tracebackStr == before[line.first]) continue;
+			if (!written) out << "=== after lines\n";
+			written = true;
+			writeLineMessage(out, line.first, line.second.str, line.second.tracebackColor, line.second.tracebackStr,
+					line.second.errorCol, line.second.errorText);
+		}
+	}
 	// the messages of lines of function bodies, which are queued while the lines that call the functions run
 	// and applied as the front end does (see Session::setTracebackAt()), written only if there are any
 	writeChangedLines(workspace, editor, out, "=== function lines");
