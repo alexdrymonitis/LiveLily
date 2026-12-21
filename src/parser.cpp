@@ -2337,6 +2337,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\global", {&Session::cmdGlobal, {ArgsMode::raw}}},
 		// \import and \from take the names of files and of functions as they are written (see cmdImport())
 		{"\\import", {&Session::cmdImport, {ArgsMode::raw}}},
+		{"\\reload", {&Session::cmdReload, {ArgsMode::raw}}},
 		// \eval runs the code of a string (see cmdEval())
 		{"\\eval", {&Session::cmdEval, {ArgsMode::raw}}},
 		{"\\from", {&Session::cmdFrom, {ArgsMode::raw}}},
@@ -3693,6 +3694,8 @@ CmdOutput Session::cmdOsc(CmdInput& cmdInput, int lineNum, int numLines)
 	std::string oscClientName = "\\" + cmdInput.inputVec[1];
 	// the clients are stored with the backslash of their name
 	if (oscClients.find(oscClientName) != oscClients.end()) {
+		// a file that \reload runs again keeps the client it made, which its methods in the file set up again
+		if (reloadDepth > 0) return CmdOutput();
 		return genError("OSC client already exists");
 	}
 	if (isReservedName(oscClientName)) {
@@ -3719,6 +3722,8 @@ CmdOutput Session::cmdOscserver(CmdInput& cmdInput, int lineNum, int numLines)
 	if (!taken.empty()) return genError(taken);
 	// the servers are stored with the backslash of their name
 	if (oscServers.find(oscServerName) != oscServers.end()) {
+		// a file that \reload runs again keeps the server it made, which its methods in the file set up again
+		if (reloadDepth > 0) return CmdOutput();
 		return genError("OSC server already exists");
 	}
 	oscServers[oscServerName] = makeOscReceiver();
@@ -4306,7 +4311,22 @@ CmdOutput Session::cmdInsts(CmdInput& cmdInput, int lineNum, int numLines)
 		//return genError("the \\insts command does nothing by itself, you must call one of its methods");
 	}
 	commands.insert(commands.end(), cmdInput.inputVec.begin()+1, cmdInput.inputVec.end());
+	// the names can be in curly brackets, as any arguments can (e.g. \insts.init {inst1 inst2})
+	if (commands.size() > 3 && commands[2] == "{" && commands.back() == "}") {
+		commands.pop_back();
+		commands.erase(commands.begin() + 2);
+	}
 	if (commands[1] == "init" && sharedData.numInstruments > 0) {
+		// a file that \reload runs again keeps the instruments it made, if they are all there still
+		if (reloadDepth > 0) {
+			bool allExist = commands.size() > 2;
+			for (size_t i = 2; i < commands.size(); i++) {
+				if (commands[i] == "{" || commands[i] == "}") continue;
+				std::string inst = (startsWith(commands[i], "\\") ? commands[i].substr(1) : commands[i]);
+				if (!sharedData.instrumentIndexes.count(inst) && !sharedData.instrumentIndexes.count("\\" + inst)) allExist = false;
+			}
+			if (allExist) return CmdOutput();
+		}
 		return genError("instruments have already been initialized, can only add or clear now");
 	}
 	// \insts.add adds to instruments that exist, so it needs \insts.init first, also after \insts.clear
@@ -5256,7 +5276,8 @@ CmdOutput Session::cmdList(CmdInput& cmdInput, int lineNum, int numLines)
 	bool isLocal = (frame != nullptr && !isGlobal);
 	// a local list over a global list of the same name stands for it in the call, as in Python, but not over another local one
 	bool shadows = (isLocal && listIndexes.count(written) && !frame->lists.count(written));
-	if (isGlobal && listIndexes.count(written)) {
+	// \global before the list in a function, or a file that \reload runs again (outside a function), makes the list again
+	if ((isGlobal || (reloadDepth > 0 && frame == nullptr)) && listIndexes.count(written)) {
 		listMap.erase(listIndexes[written]);
 		listIndexes.erase(written);
 	}
@@ -6594,6 +6615,8 @@ CmdOutput Session::cmdVariable(CmdInput& cmdInput, int lineNum, int numLines)
 	// inside a function, a variable is local to its call, unless the function declares it global (see \global)
 	// and a variable that exists there already is given a new value with set, not defined again
 	std::map<std::string, variable>& scope = variableScopeFor(varName);
+	// a file that \reload runs again gives its variables the values it gives them, as they are defined again
+	if (scope.find(varName) != scope.end() && reloadDepth > 0 && variableFrames.empty()) scope.erase(varName);
 	if (scope.find(varName) != scope.end()) {
 		return genErrorAt(plainVarName, plainVarName + " exists already, it is given a new value with " + varName + ".set, e.g. " + varName + ".set 0");
 	}
@@ -10145,7 +10168,8 @@ std::pair<bool, CmdOutput> Session::isList(std::vector<std::string>& originalCom
 				return std::make_pair(listExists, listItemOutput(p, lineNum, numLines));
 			}
 			else {
-				std::vector<std::string> v = {commands.begin()+1, commands.end()};
+				// the index alone (e.g. the variable \i of \l.\i), as what follows it in the line (e.g. \equal {\l.\i "a"}) is not its argument
+				std::vector<std::string> v = {commands[1]};
 				cmdOutput = parseCommand(genCmdInput(v), lineNum, numLines);
 				if (cmdOutput.errorCode > 0) {
 					return std::make_pair(listExists, cmdOutput);
@@ -10926,6 +10950,36 @@ CmdOutput Session::cmdImport(CmdInput& cmdInput, int lineNum, int numLines)
 		if (output.errorCode == 3) return output;
 		importedFiles.insert(key);
 		if (output.errorCode == 2) return output;
+	}
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdReload(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \reload name [name ...]: runs imported LiveLily files again, as importlib.reload() of Python does with a module, e.g. after
+	// they are changed: their bars, functions, and anything else they define are defined again, and the definitions that can't be
+	// made twice replace what they made before: \var gives a variable its new value, \list makes a list again, \osc and \oscserver
+	// keep their client or server (their methods in the file set them up again), and \insts.init of instruments that exist does nothing
+	if (!cmdInput.isMainCmd) return genError("\\reload must be at the start of a line");
+	if (cmdInput.inputVec.size() < 2) return genError("\\reload takes the name of an imported LiveLily file, without .lyv, e.g. \\reload decoder");
+	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) {
+		std::string name = cmdInput.inputVec[i];
+		if (isQuoted(name)) name = name.substr(1, name.size() - 2);
+		std::filesystem::path file = findImportFile(name);
+		if (file.empty()) return genErrorAt(cmdInput.inputVec[i], "couldn't find " + name + ".lyv in the folder of this file or in the search paths (see \\paths)");
+		std::error_code error;
+		std::string key = std::filesystem::weakly_canonical(file, error).string();
+		if (importedFiles.find(key) == importedFiles.end()) {
+			return genErrorAt(cmdInput.inputVec[i], name + " hasn't been imported, so there is nothing to reload, import it with \\import " + cmdInput.inputVec[i]);
+		}
+		struct ReloadGuard {
+			int& depth;
+			ReloadGuard(int& d) : depth(d) { depth++; }
+			~ReloadGuard() { depth--; }
+		} reloadGuard(reloadDepth);
+		CmdOutput output = importFile(file, {}, numLines);
+		if (output.errorCode > 1) return output;
 	}
 	return CmdOutput();
 }

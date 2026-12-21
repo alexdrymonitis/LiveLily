@@ -561,6 +561,9 @@ class Session
 		CmdOutput cmdPaths(CmdInput& cmdInput, int lineNum, int numLines);
 		// \import file [file ...] runs LiveLily files, and \from file \import function [function ...] defines only functions of a file
 		CmdOutput cmdImport(CmdInput& cmdInput, int lineNum, int numLines);
+		// \reload name: runs an imported file again, as importlib.reload() of Python does with a module, its definitions replacing
+		// what they defined before (see reloadDepth)
+		CmdOutput cmdReload(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdFrom(CmdInput& cmdInput, int lineNum, int numLines);
 		// \eval "code" runs a string as code, and inside a line gives the value of one line of code
 		CmdOutput cmdEval(CmdInput& cmdInput, int lineNum, int numLines);
@@ -604,6 +607,9 @@ class Session
 		std::vector<ImportState> importStates;
 		// the files \import has run without errors, which it doesn't run again, as Python imports a module once
 		std::set<std::string> importedFiles;
+		// how deep the lines that run are in files that \reload runs again, where \var, \list, \osc, \oscserver, and \insts.init
+		// of names that exist replace them (or keep them) instead of being errors, as the file defined them the first time
+		int reloadDepth = 0;
 		// \add, \subtract, \multiply (\mult), \divide (\div), and \modulo, of the numbers (or the strings, which \add joins) after them
 		CmdOutput cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdMinMax(CmdInput& cmdInput, int lineNum, int numLines);

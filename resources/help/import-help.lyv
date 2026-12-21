@@ -14,7 +14,9 @@ quotes, e.g. \import "lib/decoder".
 
 A file is imported once, so running the line of \import
 again doesn't run the file again (and doesn't define its
-lists or OSC servers again, which is an error). The notes
+lists or OSC servers again, which is an error). To run it
+again, e.g. after you change it, use \reload (see \help
+\reload). The notes
 of the lines of the file are not shown, and an error in
 them stops the import, and is shown at the line of
 \import, with the name of the file and the line of the

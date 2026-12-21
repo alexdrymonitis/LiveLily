@@ -1,0 +1,26 @@
+\reload runs an imported file again, as importlib.reload()
+of Python does with a module, e.g. after you change the
+file. It takes the name of the file, as \import does, and
+more names reload more files:
+
+\import decoder
+\reload decoder
+
+The bars, functions, and anything else the file defines
+are defined again, from what the file has now. The
+definitions that can't be made twice (an error outside
+\reload) replace what the file made before:
+
+    \var gives the variable the value the file gives it
+    \list makes the list again, with its items in the file
+    \osc and \oscserver keep their client or server, which
+    the lines of the file set up again
+    \insts.init keeps the instruments, if they are all
+    there still
+
+A file that hasn't been imported can't be reloaded, so
+\import it first. The files the reloaded file imports are
+not reloaded, as they have been imported already, so
+reload them too if they have changed.
+
+See also \help \import.
