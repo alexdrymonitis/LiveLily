@@ -22,7 +22,11 @@ around and edit as in Vim, and i switches back to insert
 mode. In normal mode, % moves the cursor to the bracket
 that pairs with the one under it, or with the first one
 after it in its line, and the brackets in strings and
-comments are not paired.
+comments are not paired. A colon and a number (e.g. :12)
+moves the cursor to that line, and a number greater than
+the number of lines to the last one. The status line at
+the bottom of the pane shows the mode and the line of the
+cursor.
 
 Ctrl+Enter runs the line of the cursor. Move the cursor to
 the line below and press Ctrl+Enter:

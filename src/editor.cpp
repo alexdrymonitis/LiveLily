@@ -1538,6 +1538,21 @@ void Editor::drawPaneSeparator()
 	else if (visualMode) mode = "VISUAL";
 	int cols = std::max(1, (int)(frameWidth / oneCharacterWidth));
 	const int fileNameCol = 2;
+	// the line of the cursor (from 1, as the line numbers) after the mode, e.g. INSERT 12, in an editor (a terminal has no lines of its own)
+	// where they don't fit after the file name, the mode is shortened as Vim names its modes (I, V, VL, VB, T), and then left out
+	// so that the number of the line is always whole
+	if (!terminal) {
+		std::string line = std::to_string(cursorLineIndex + 1);
+		static const std::map<std::string, std::string> shortModes = {
+			{"INSERT", "I"}, {"VISUAL", "V"}, {"VISUAL LINE", "VL"}, {"VISUAL BLOCK", "VB"}, {"TERMINAL", "T"}
+		};
+		int room = cols - fileNameCol - 1;
+		std::string full = (mode.empty() ? line : mode + " " + line);
+		auto shortMode = shortModes.find(mode);
+		if ((int)full.size() <= room) mode = full;
+		else if (shortMode != shortModes.end() && (int)(shortMode->second.size() + 1 + line.size()) <= room) mode = shortMode->second + " " + line;
+		else mode = line;
+	}
 	int modeCol = (mode.empty() ? cols : std::max(fileNameCol, cols - (int)mode.size() - 1));
 	statusGrid.resize(1, cols);
 	GridRect bar;
@@ -1545,7 +1560,11 @@ void Editor::drawPaneSeparator()
 	bar.color = Colors::white;
 	statusGrid.backgrounds.push_back(bar);
 	statusGrid.write(0, 0, std::to_string(objID+1), textColor);
-	statusGrid.write(0, fileNameCol, (couldNotLoadFile || couldNotSaveFile) ? fileErrorStr : fileName, textColor);
+	// the file name (or the error) ends a column before the mode, so that none of it is left after the mode, which is written over it
+	std::string fileText = ((couldNotLoadFile || couldNotSaveFile) ? fileErrorStr : fileName);
+	int fileRoom = std::max(0, modeCol - fileNameCol - (mode.empty() ? 0 : 1));
+	if ((int)fileText.size() > fileRoom) fileText = fileText.substr(0, fileRoom);
+	statusGrid.write(0, fileNameCol, fileText, textColor);
 	statusGrid.write(0, modeCol, mode, textColor);
 	// in the desktop app its parts are where the editor drew them: the bar across the pane, the number half a character in
 	// the file name at fileNameXOffset, and the mode ending 10 pixels before the edge of the pane

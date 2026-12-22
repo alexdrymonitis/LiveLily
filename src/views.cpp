@@ -1021,6 +1021,16 @@ void Views::drawPianoRoll()
 		if (vertical) cv().line(keyboardStart, scoreYOffset, keyboardStart, scoreYOffset + scoreBackgroundHeight);
 		else cv().line(scoreXOffset, keyboardStart, scoreXOffset + scoreBackgroundWidth, keyboardStart);
 	}
+	// with \score.show barcount, the bar count at the top right of the area of the notes, as in the score (left of the keyboard in vertical
+	// view): the place of the bar that plays in its loop, and the bars played
+	if (showBarCount && session.sharedData.loopData.count(session.sharedData.loopIndex)) {
+		cv().setColor(atBrightness(foregroundColor, brightnessCoeff));
+		const std::vector<int>& loop = session.sharedData.loopData[session.sharedData.loopIndex];
+		std::string barCountStr = "(" + std::to_string(session.sharedData.thisBarIndex+1) + "/" + std::to_string(loop.size()) + ") " + std::to_string(session.sharedData.barCounter);
+		float margin = 10;
+		float right = (vertical ? keyboardStart : scoreXOffset + scoreBackgroundWidth) - margin;
+		barCountFont->draw(barCountStr, right - barCountFont->width(barCountStr), scoreYOffset + margin + (float)barCountFont->height("0"));
+	}
 	// draw a line that separates the piano roll from the editor
 	cv().setColor(atBrightness(foregroundColor, brightnessCoeff));
 	if (scoreOrientation == 0 && scoreXOffset > 0) {

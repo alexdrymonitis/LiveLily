@@ -168,8 +168,14 @@ int MainComponent::keyCode(const juce::KeyPress& key)
 	if (code == juce::KeyPress::insertKey) return Key::insert;
 	if (code >= juce::KeyPress::F1Key && code <= juce::KeyPress::F12Key) return Key::f1 + (code - juce::KeyPress::F1Key);
 	juce::ModifierKeys mods = key.getModifiers();
-	// letters are lower case, or upper case with Shift, also with Ctrl or Alt held, as openFrameworks gave them (e.g. Ctrl+Shift+V)
-	if (code < 128 && std::isalpha(code)) return (mods.isShiftDown() ? std::toupper(code) : std::tolower(code));
+	// letters as they are typed, which JUCE gives with Caps Lock applied (upper case, or lower case with Shift)
+	// and with Ctrl or Alt held, when JUCE gives no character, lower case, or upper case with Shift, as openFrameworks gave them
+	// (e.g. Ctrl+Shift+V), so that Caps Lock doesn't change a shortcut
+	if (code < 128 && std::isalpha(code)) {
+		juce::juce_wchar typed = key.getTextCharacter();
+		if (!mods.isCtrlDown() && !mods.isAltDown() && typed < 128 && std::isalpha((int)typed)) return (int)typed;
+		return (mods.isShiftDown() ? std::toupper(code) : std::tolower(code));
+	}
 	// any other character as it is typed (e.g. : or + with Shift), which JUCE gives when Ctrl and Alt aren't held
 	juce::juce_wchar typed = key.getTextCharacter();
 	if (typed >= 32 && typed != 127) return (int)typed;

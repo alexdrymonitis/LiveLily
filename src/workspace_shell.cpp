@@ -602,6 +602,35 @@ void Workspace::executeShellCommand()
 		}
 		return;
 	}
+	// :12 moves the cursor to line 12, as in Vim, to the first character that is not a white space; a number greater than the number of
+	// lines goes to the last line, and :0 to the first (the number is read by its digits, so a very long one is the last line too)
+	if (words.size() == 1 && words[0].size() > 1 && words[0][0] == ':' &&
+			words[0].find_first_not_of("0123456789", 1) == std::string::npos) {
+		Editor& editor = editors[session.whichPane];
+		shellStr.clear();
+		numShellLines = 0;
+		editor.setTypingShell(false);
+		editor.setShowingShell(false);
+		if (editor.isTerminal()) {
+			shellStr = words[0] + " doesn't apply to a terminal pane";
+			shellStrColor = Colors::red;
+			numShellLines = 1;
+			editor.setShowingShell(true);
+			return;
+		}
+		std::string digits = words[0].substr(1);
+		digits.erase(0, std::min(digits.find_first_not_of('0'), digits.size()));
+		int lastLine = std::max(0, editor.lineCount - 1);
+		int target = (digits.empty() ? 0 : (digits.size() > 9 ? lastLine : std::stoi(digits) - 1));
+		target = std::clamp(target, 0, lastLine);
+		int current = editor.getCursorLineIndex();
+		if (target < current) editor.upArrow(target);
+		else if (target > current) editor.downArrow(target);
+		const std::string& text = editor.allLines[target].str;
+		size_t firstChar = text.find_first_not_of(" \t");
+		editor.placeCursorAtColumn(firstChar == std::string::npos ? 0 : (int)firstChar);
+		return;
+	}
 	// a terminal pane has no file and no text of its own
 	if (editors[session.whichPane].isTerminal() && !words.empty() &&
 			(words[0] == ":save" || words[0] == ":w" || words[0] == ":wq" || words[0] == ":x" || words[0] == ":load" || words[0] == ":set")) {
