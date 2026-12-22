@@ -1,0 +1,19 @@
+\foo.freq gives the frequency of the first tone generator
+of a ugen, as \tablename.cycles takes it, e.g. to know how
+many of its cycles fit in a table:
+
+\ugen saw {sawtooth}
+\saw.sawtooth freq 200
+\print \saw.freq
+
+It takes no arguments, and a value written after it inside
+a line is not its argument (e.g. \mult {\saw.freq 2} is
+twice the frequency), with or without empty curly brackets
+after it (e.g. \mult {\saw.freq {} 2}). The frequency is set with the stage
+of the tone generator (e.g. \saw.sawtooth freq 200). A
+frequency that hasn't been set is the default of its class
+(e.g. 440), and a tone generator without a frequency (e.g.
+noise), or a frequency that is not a number (e.g. an
+envelope), is an error.
+
+See also \help \ugen.

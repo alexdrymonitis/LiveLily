@@ -133,11 +133,10 @@ class Session
 		enum class ArgsShape { any, list, nameThenList };
 		struct CommandSpec {
 			ArgsMode args = ArgsMode::values;
-			// the command takes no arguments, so inside a line, a command written after it is not its argument (e.g. \print \mousex \mousey)
-			// but a token that is not a command, or curly brackets, written after it are, and the command gives an error (e.g. \print \mousex 3)
-			bool noArgs = false;
-			// the command takes nothing written after it, inside a line, and what follows it stays in the line after its output
-			// (a function whose body uses no arguments, e.g. \print \pick \pick, see commandSpec())
+			// the command takes no arguments, so it takes nothing written after it inside a line, and what follows it stays in the line after
+			// its output (e.g. \print \mousex \mousey, \print \mousex 3, or a function whose body uses no arguments, \print \pick \pick, see
+			// commandSpec()), and empty curly brackets after it are none (e.g. \l.len {}); a command whose arguments are optional takes them
+			// as any command does, and empty curly brackets are none of them (e.g. \add {\wave.dur {} 50})
 			bool takesNothing = false;
 			// the command takes everything written after it, inside a line, up to the end of the line or of the curly brackets
 			// it is in, or the items in the curly brackets after it (e.g. \add 1 2 3, or \var x \add \x 1, or \add {1 2})

@@ -1221,12 +1221,11 @@ CmdOutput Session::evaluateTokens(const std::vector<std::string>& writtenTokens,
 	for (size_t p = firstCmdNdx + 1; p < tokens.size(); p++) {
 		if (asWritten[p] || !isCommandToken(tokens[p])) continue;
 		size_t q = p + 1;
-		// a command written after a command that takes no arguments is not its argument (see CommandSpec::noArgs)
+		// a command that takes no arguments takes nothing written after it (see CommandSpec::takesNothing)
 		CommandSpec spec = commandSpec(tokens[p]);
 		if (spec.takesNothing) continue;
-		bool noArgsBeforeCommand = (spec.noArgs && q < tokens.size() && isCommandToken(tokens[q]));
 		// (a closing curly bracket is never an argument, as it closes the brackets the command is in)
-		if (q < tokens.size() && tokens[q] != "{" && tokens[q] != "}" && !noArgsBeforeCommand) asWritten[q++] = true;
+		if (q < tokens.size() && tokens[q] != "{" && tokens[q] != "}") asWritten[q++] = true;
 		if (q < tokens.size() && tokens[q] == "{") {
 			int depth = 0;
 			for (size_t r = q; r < tokens.size(); r++) {
@@ -1249,12 +1248,16 @@ CmdOutput Session::evaluateTokens(const std::vector<std::string>& writtenTokens,
 			size_t dequeNdx = 0;
 			std::vector<std::string> cmd;
 			cmd.push_back(token); // this is the command taken from the original tokens vector
-			// a command that takes no arguments, written before another command, takes nothing (see CommandSpec::noArgs)
-			// as the next item in the deque is that command, or its output (e.g. \mousey, or its value, in \print \mousex \mousey)
-			// and a command that takes nothing written after it takes nothing (see CommandSpec::takesNothing)
+			// a command that takes no arguments takes nothing written after it, which stays in the line after its output
+			// (e.g. \print \mousex \mousey, or \print \mousex 3, see CommandSpec::takesNothing)
 			CommandSpec spec = commandSpec(token);
-			bool noArgsBeforeCommand = (spec.noArgs && index + 1 < tokens.size() && isCommandToken(tokens[index+1]));
-			if (dequeNdx >= outputDeque.size() || noArgsBeforeCommand || spec.takesNothing) {
+			if (dequeNdx >= outputDeque.size() || spec.takesNothing) {
+				// empty curly brackets after a command that takes nothing are its arguments, none, as after any command (e.g. \ugenname.freq {}
+				// as \tablename.dur {}), so they don't stay in the line
+				if (spec.takesNothing && outputDeque.size() >= 2 && outputDeque[0] == "{" && outputDeque[1] == "}") {
+					outputDeque.pop_front();
+					outputDeque.pop_front();
+				}
 				CmdInput cmdInput = {cmd, std::vector<std::string>(), false, false};
 				CmdOutput cmdOutputLocal = parseCommand(cmdInput, lineNum, numLines);
 				if (cmdOutputLocal.errorCode == 3) return cmdOutputLocal;
@@ -1749,12 +1752,11 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 	// (functionIndexes is read without its lock, as the list of function names it replaced was, and it changes only when a function is defined)
 	using A = ArgsMode;
 	using S = ArgsShape;
-	// a method that takes nothing, and the signature of a name that stands for itself without a method (see NameKindEntry)
+	// a method or a name that takes no arguments takes nothing written after it inside a line, a value either (e.g. \add {\l.len 1})
+	// and empty curly brackets after it are none (e.g. \l.len {}); what follows it at the start of a line is given to it, which says
+	// it takes no arguments (see CommandSpec::takesNothing)
 	const CommandSpec takesNone{A::values, true};
-	// a method that gives a value (e.g. \l.len) takes nothing written after it inside a line, even a value (e.g. \add {\l.len 1})
-	// and what it takes at the start of a line is its own (e.g. \wave.dur 500 sets the length)
-	const CommandSpec givesValue{A::values, false, true};
-	const CommandSpec standsForItself{A::values, false, true};
+	const CommandSpec standsForItself{A::values, true};
 	static const std::vector<NameKindEntry> kinds = {
 		// a variable gives its value, and takes no arguments, other than an assignment or an operation (e.g. \x = 5, or \x += 2)
 		// and its set method takes its value as it is written, as \var does (see Session::variableValue())
@@ -1780,8 +1782,8 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 		// instruments take melodic lines (inside bars, which are not evaluated, see parseCommand()) and methods with values, and their
 		// stacks take the names of classes of Pyo as lists (see stackPyo()); their methods are instrumentMethodNames()
 		{NameKind::instrument, "an instrument", true, {},
-			{{"", standsForItself}, {"*", {A::values}}, {"ugen", {A::values, false, false, false, S::list}}, {"stack", {A::values, false, false, false, S::list}},
-			 {"bendrange", {A::values, false, false, false, S::list}}}, false,
+			{{"", standsForItself}, {"*", {A::values}}, {"ugen", {A::values, false, false, S::list}}, {"stack", {A::values, false, false, S::list}},
+			 {"bendrange", {A::values, false, false, S::list}}}, false,
 			[](Session& s, const std::string& n) { return s.sharedData.instrumentIndexes.count(n) > 0; },
 			[](Session& s, CmdInput& in, int l, int n) { return s.isInstrument(in.inputVec, l, n); }, nullptr},
 		// a bar or loop name gives its bars, and with an instrument after a dot, the line of that instrument, and it takes no arguments
@@ -1801,7 +1803,7 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 		// evaluated, but for the names of bars, loops, functions, and lists, which are kept as they are written (see listMethod())
 		{NameKind::list, "a list", false, {"append", "clear", "index", "insert", "len", "remove", "traverse"},
 			{{"", takesNone}, {"*", takesNone}, {"traverse", {A::raw}}, {"append", {A::raw}}, {"insert", {A::raw}}, {"index", {A::raw}}, {"remove", {A::raw}},
-			 {"clear", takesNone}, {"len", givesValue}}, false,
+			 {"clear", takesNone}, {"len", takesNone}}, false,
 			[](Session& s, const std::string& n) { return s.listIndexes.count(n) > 0; },
 			[](Session& s, CmdInput& in, int l, int n) { return s.isList(in.inputVec, l, n); }, nullptr,
 			// an item of a list that is a name stands for it, with what follows its index (e.g. \waves.1.cycles is \wave1.cycles, where
@@ -1844,8 +1846,8 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 			[](Session& s, CmdInput& in, int l, int n) { return s.isGroup(in.inputVec, l, n); }, nullptr},
 		// a ugen's methods take values (e.g. \foo.sineloop freq 220), play and stop take nothing, and stack takes a list of classes
 		// (its other methods are the stages of its stack, see isUgen())
-		{NameKind::ugen, "a ugen", true, {"amp", "pan", "play", "rec", "stack", "stop"},
-			{{"", standsForItself}, {"*", {A::values}}, {"play", takesNone}, {"stop", takesNone}, {"stack", {A::values, false, false, false, S::list}}}, true,
+		{NameKind::ugen, "a ugen", true, {"amp", "freq", "pan", "play", "rec", "stack", "stop"},
+			{{"", standsForItself}, {"*", {A::values}}, {"play", takesNone}, {"stop", takesNone}, {"freq", takesNone}, {"stack", {A::values, false, false, S::list}}}, true,
 			[](Session& s, const std::string& n) { return s.ugens.count(n) > 0; },
 			[](Session& s, CmdInput& in, int, int) { return s.isUgen(in.inputVec); },
 			[](Session& s) {
@@ -1859,7 +1861,7 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 			}},
 		// an envelope's shape is a list of numbers, dur and range take numbers, and play and stop take nothing
 		{NameKind::envelope, "an envelope", true, {"dur", "play", "range", "shape", "stop"},
-			{{"", standsForItself}, {"*", {A::values}}, {"play", takesNone}, {"stop", takesNone}, {"shape", {A::values, false, false, false, S::list}}}, true,
+			{{"", standsForItself}, {"*", {A::values}}, {"play", takesNone}, {"stop", takesNone}, {"shape", {A::values, false, false, S::list}}}, true,
 			[](Session& s, const std::string& n) { return s.envelopes.count(n) > 0; },
 			[](Session& s, CmdInput& in, int, int) { return s.isEnvelope(in.inputVec); },
 			[](Session& s) {
@@ -1874,7 +1876,7 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 		// a table's methods take values, get gives one (e.g. \print \mytable.get 1), shape is a list, and bars takes the names of bars and
 		// loops as they are written, as goto does, which would otherwise give their notes (the methods of each kind are in isTable())
 		{NameKind::table, "a table", true, {"bars", "bias", "cycles", "dur", "get", "len", "rec", "shape", "tension"},
-			{{"", standsForItself}, {"*", {A::values}}, {"shape", {A::values, false, false, false, S::list}}, {"bars", {A::raw, false, false, false, S::list}},
+			{{"", standsForItself}, {"*", {A::values}}, {"shape", {A::values, false, false, S::list}}, {"bars", {A::raw, false, false, S::list}},
 			 // len and dur take a length like any command, or give it without one, e.g. \add {\wave.dur {} 50}
 			 }, true,
 			[](Session& s, const std::string& n) { return s.tables.count(n) > 0; },
@@ -2280,7 +2282,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\mtol", {&Session::cmdMtol, {ArgsMode::values}}},
 		{"\\ltom", {&Session::cmdLtom, {ArgsMode::values}}},
 		{"\\round", {&Session::cmdRound, {ArgsMode::values}}},
-		{"\\map", {&Session::cmdMap, {ArgsMode::values, false, false, false, ArgsShape::nameThenList}}},
+		{"\\map", {&Session::cmdMap, {ArgsMode::values, false, false, ArgsShape::nameThenList}}},
 		{"\\rand", {&Session::cmdRandom, {ArgsMode::values}}},
 		{"\\random", {&Session::cmdRandom, {ArgsMode::values}}},
 		{"\\barnum", {&Session::cmdBarnum, {ArgsMode::values, true}}},
@@ -2305,7 +2307,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\cluster", {&Session::cmdCluster, {ArgsMode::values}, true}},
 		// commands of playback and state, with instrument names, or values
 		{"\\mute", {&Session::cmdMute, {ArgsMode::values}}},
-		{"\\all", {&Session::cmdAll, {ArgsMode::values, false, true}}},
+		{"\\all", {&Session::cmdAll, {ArgsMode::values, true}}},
 		{"\\unmute", {&Session::cmdUnmute, {ArgsMode::values}}},
 		{"\\solo", {&Session::cmdSolo, {ArgsMode::values}}},
 		{"\\mutenow", {&Session::cmdMutenow, {ArgsMode::values}}},
@@ -2320,9 +2322,9 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\oscclient", {&Session::cmdOsc, {ArgsMode::values}}},
 		{"\\oscserver", {&Session::cmdOscserver, {ArgsMode::values}}},
 		// a name, and then the rest as a list (see ArgsShape)
-		{"\\ugen", {&Session::cmdUgen, {ArgsMode::values, false, false, false, ArgsShape::nameThenList}}},
-		{"\\env", {&Session::cmdEnv, {ArgsMode::values, false, false, false, ArgsShape::nameThenList}}},
-		{"\\table", {&Session::cmdTable, {ArgsMode::values, false, false, false, ArgsShape::nameThenList}}},
+		{"\\ugen", {&Session::cmdUgen, {ArgsMode::values, false, false, ArgsShape::nameThenList}}},
+		{"\\env", {&Session::cmdEnv, {ArgsMode::values, false, false, ArgsShape::nameThenList}}},
+		{"\\table", {&Session::cmdTable, {ArgsMode::values, false, false, ArgsShape::nameThenList}}},
 		{"\\fromosc", {&Session::cmdFromosc, {ArgsMode::values}}},
 		{"\\sendkeys", {&Session::cmdSendkeys, {ArgsMode::values}}},
 		{"\\sendlines", {&Session::cmdSendlines, {ArgsMode::values}}},
@@ -2347,34 +2349,34 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\from", {&Session::cmdFrom, {ArgsMode::raw}}},
 		{"\\paths", {&Session::cmdPaths, {ArgsMode::values}, true}},
 		// the arithmetic, of everything written after it in a line (see CommandSpec::takesRest)
-		{"\\add", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
-		{"\\subtract", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
-		{"\\sub", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
-		{"\\multiply", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
-		{"\\mult", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
-		{"\\divide", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
-		{"\\div", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
-		{"\\modulo", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
-		{"\\mod", {&Session::cmdArithmetic, {ArgsMode::values, false, false, true}}},
+		{"\\add", {&Session::cmdArithmetic, {ArgsMode::values, false, true}}},
+		{"\\subtract", {&Session::cmdArithmetic, {ArgsMode::values, false, true}}},
+		{"\\sub", {&Session::cmdArithmetic, {ArgsMode::values, false, true}}},
+		{"\\multiply", {&Session::cmdArithmetic, {ArgsMode::values, false, true}}},
+		{"\\mult", {&Session::cmdArithmetic, {ArgsMode::values, false, true}}},
+		{"\\divide", {&Session::cmdArithmetic, {ArgsMode::values, false, true}}},
+		{"\\div", {&Session::cmdArithmetic, {ArgsMode::values, false, true}}},
+		{"\\modulo", {&Session::cmdArithmetic, {ArgsMode::values, false, true}}},
+		{"\\mod", {&Session::cmdArithmetic, {ArgsMode::values, false, true}}},
 		// they take everything written after them in a line, or the items in the curly brackets after them, as the arithmetic
-		{"\\min", {&Session::cmdMinMax, {ArgsMode::values, false, false, true}}},
-		{"\\max", {&Session::cmdMinMax, {ArgsMode::values, false, false, true}}},
-		{"\\abs", {&Session::cmdAbs, {ArgsMode::values, false, false, true}}},
+		{"\\min", {&Session::cmdMinMax, {ArgsMode::values, false, true}}},
+		{"\\max", {&Session::cmdMinMax, {ArgsMode::values, false, true}}},
+		{"\\abs", {&Session::cmdAbs, {ArgsMode::values, false, true}}},
 		{"\\wait", {&Session::cmdWait, {ArgsMode::values}}},
 		// the logic, and the bitwise operations, of everything written after them in a line, as the arithmetic (see cmdLogic())
 		// \arg x, the argument at an index, which $[x] is written as (see rewriteArgIndexes())
 		{"\\arg", {&Session::cmdArg, {ArgsMode::values}}},
-		{"\\and", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
+		{"\\and", {&Session::cmdLogic, {ArgsMode::values, false, true}}},
 		// \not and \bitnot take one value, the item after them, as most commands do, so they can be values of \and and the others
 		{"\\not", {&Session::cmdLogic, {ArgsMode::values}}},
 		{"\\bitnot", {&Session::cmdLogic, {ArgsMode::values}}},
-		{"\\or", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
-		{"\\xor", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
-		{"\\bitand", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
-		{"\\bitor", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
-		{"\\bitxor", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
-		{"\\bitleft", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
-		{"\\bitright", {&Session::cmdLogic, {ArgsMode::values, false, false, true}}},
+		{"\\or", {&Session::cmdLogic, {ArgsMode::values, false, true}}},
+		{"\\xor", {&Session::cmdLogic, {ArgsMode::values, false, true}}},
+		{"\\bitand", {&Session::cmdLogic, {ArgsMode::values, false, true}}},
+		{"\\bitor", {&Session::cmdLogic, {ArgsMode::values, false, true}}},
+		{"\\bitxor", {&Session::cmdLogic, {ArgsMode::values, false, true}}},
+		{"\\bitleft", {&Session::cmdLogic, {ArgsMode::values, false, true}}},
+		{"\\bitright", {&Session::cmdLogic, {ArgsMode::values, false, true}}},
 		{"\\shellunbind", {&Session::cmdShellunbind, {ArgsMode::raw}}},
 		{"\\openoutmidiport", {&Session::cmdOpenoutmidiport, {ArgsMode::values}}},
 		{"\\ctlchange", {&Session::cmdCtlchange, {ArgsMode::values}}},
@@ -4190,7 +4192,7 @@ std::pair<bool, CmdOutput> Session::isEnvelope(std::vector<std::string>& command
 //--------------------------------------------------------------
 std::pair<bool, CmdOutput> Session::isUgen(std::vector<std::string>& commands)
 {
-	// \foo.play, \foo.stop, \foo.amp, \foo.pan, \foo.stack, \foo.rec, and \foo.stagename attribute value, of a ugen (see cmdUgen())
+	// \foo.play, \foo.stop, \foo.amp, \foo.freq, \foo.pan, \foo.stack, \foo.rec, and \foo.stagename attribute value, of a ugen (see cmdUgen())
 	size_t dot = commands[0].find('.');
 	std::string ugenName = commands[0].substr(0, dot);
 	auto it = ugens.find(ugenName);
@@ -4217,8 +4219,22 @@ std::pair<bool, CmdOutput> Session::isUgen(std::vector<std::string>& commands)
 	}
 	// the arguments can be in curly brackets, as any arguments
 	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
+	if (method == "freq") {
+		// the frequency of its first tone generator, as \tablename.cycles takes it (e.g. to know how many cycles fit in a table)
+		if (!args.empty()) {
+			return std::make_pair(true, genErrorAt(args[0], "freq takes no arguments, it gives the frequency of the first tone generator of " + ugenName +
+						", which is set with its stage, e.g. " + ugenName + "." + (ugen.stages.empty() ? std::string("sine") : ugen.stages[0].name) + " freq 440"));
+		}
+#ifdef USEPYO
+		std::string answer = sharedData.pyo.eval("_livelily_ugen_freq_('" + plainName + "')");
+		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("freq: " + answer.substr(7)));
+		return std::make_pair(true, genOutput(formatNumber(std::stod(answer), true)));
+#else
+		return std::make_pair(true, genError("freq needs Python and pyo, which this LiveLily is built without"));
+#endif
+	}
 	if (method == "amp") {
-		// the amplitude of its tone generators, from 0 to 1 (0.5 by default)
+		// the amplitude of its tone generators, from 0 to 1 (1 by default)
 		if (args.size() != 1) return std::make_pair(true, genError("amp takes one argument, the amplitude of the tone generators from 0 to 1, e.g. " + ugenName + ".amp 0.3"));
 		if (!isNumber(args[0]) && !isFloat(args[0])) return std::make_pair(true, genErrorAt(args[0], "the amplitude must be a number from 0 to 1, not " + args[0]));
 		double amp = std::stod(args[0]);

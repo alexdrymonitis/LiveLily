@@ -68,20 +68,20 @@ Add one line to `commandTable()` in `src/parser.cpp`, in the group it belongs to
 		{"\\numloops", {&Session::cmdNumloops, {ArgsMode::values, true}}},
 ```
 
-The entry is `{handler, {mode, noArgs, takesNothing}, takesMethods}` (the fields after the mode are optional, false by default):
+The entry is `{handler, {mode, takesNothing, takesRest, shape}, takesMethods}` (the fields after the mode are optional, false or any by default):
 
 For example, from `commandTable()`:
 
 ```cpp
 		{"\\print", {&Session::cmdPrint, {ArgsMode::values}}},                // values, nothing set to true
 		{"\\bar", {&Session::cmdBar, {ArgsMode::raw}}},                       // raw, nothing set to true
-		{"\\mousex", {&Session::cmdMousex, {ArgsMode::values, true}}},        // noArgs is true
-		{"\\all", {&Session::cmdAll, {ArgsMode::values, false, true}}},       // takesNothing is true (noArgs is false)
+		{"\\mousex", {&Session::cmdMousex, {ArgsMode::values, true}}},        // takesNothing is true
+		{"\\all", {&Session::cmdAll, {ArgsMode::values, true}}},              // takesNothing is true
 		{"\\clicktrack", {&Session::cmdClicktrack, {ArgsMode::values}, true}}, // takesMethods is true (outside the inner brackets)
 		{"\\insts", {&Session::cmdInsts, {ArgsMode::raw}, true}},             // raw, and takesMethods is true
 ```
 
-The inner brackets are the `CommandSpec` (mode, noArgs, takesNothing), and `takesMethods` comes after them.
+The inner brackets are the `CommandSpec` (mode, takesNothing, takesRest, shape), and `takesMethods` comes after them.
 
 - **mode**, how the arguments arrive (see `CommandSpec` in `src/session.h`):
   - `ArgsMode::values`: all evaluated before the handler runs, so `\mycmd \rand 1 4` gets a number. Most commands are this.
@@ -90,10 +90,11 @@ The inner brackets are the `CommandSpec` (mode, noArgs, takesNothing), and `take
     `\mute \random {\violin \viola}` one of them. A command that takes instrument names needs nothing else.
   - `ArgsMode::raw`: as written; the handler evaluates what it needs with `evalArgs()`. For definitions that store their lines,
     such as `\bar`, `\loop` and `\function`, and for arguments that are evaluated later, every time they are used.
-- **noArgs**: `true` if the command takes no arguments, so that inside a line a command after it is not taken as its argument,
-  as in `\print \mousex \mousey`.
-- **takesNothing**: `true` if the command takes nothing written after it inside a line, which stays in the line after its
-  output, as `\all` does (its handler returns its own name).
+- **takesNothing**: `true` if the command takes no arguments. Inside a line it takes nothing written after it, which stays in
+  the line after its output (`\print \mousex \mousey`, `\print \mousex 3`, and `\all`, whose handler returns its own name),
+  and empty curly brackets after it are dropped, as none (`\print \mousex {} 3`). A command whose arguments are optional
+  (e.g. `\tablename.dur`, which gives the length without one) leaves it `false`: it takes the next token or curly brackets
+  as any command does, and empty curly brackets are none of them (`\add {\wave.dur {} 50}`).
 - **takesMethods**: `true` if the command has methods, e.g. `\insts.init`. The handler then also gets `\insts.init` etc., see below.
 
 Two names can share a handler (`\tuplet` and `\tup`), which tells them apart by `inputVec[0]`.
