@@ -14,8 +14,9 @@ std::map<std::string, std::string> pyoClasses = {
 class BlitSynth:
 	def build(self, freq=440, amp=0.5, harms=40):
 		self.adsr = Adsr(mul=amp)
-		self.blit = Blit(freq=freq, harms=harms, mul=self.adsr)
-		return self.blit
+		self.blit = Blit(freq=freq, harms=harms)
+		self.out = _livelily_output_(self.blit, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		self.blit.setFreq(freq)
 	def setAmp(self, amp):
@@ -28,8 +29,9 @@ class BlitSynth:
 class BrownNoiseSynth:
 	def build(self, amp=0.5):
 		self.adsr = Adsr(mul=amp)
-		self.brownnoise = BrownNoise(mul=self.adsr)
-		return self.brownnoise
+		self.brownnoise = BrownNoise()
+		self.out = _livelily_output_(self.brownnoise, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		# noise has no frequency, this method is here so that all the classes can be used in the same way
 		pass
@@ -43,8 +45,9 @@ class BrownNoiseSynth:
 class ChenLeeSynth:
 	def build(self, pitch=0.25, amp=0.5, chaos=0.5, stereo=False):
 		self.adsr = Adsr(mul=amp)
-		self.chenlee = ChenLee(pitch=pitch, chaos=chaos, stereo=stereo, mul=self.adsr)
-		return self.chenlee
+		self.chenlee = ChenLee(pitch=pitch, chaos=chaos, stereo=stereo)
+		self.out = _livelily_output_(self.chenlee, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		# chaotic attractors have no frequency, and their pitch (0 to 1) is the speed of their variations, which a frequency
 		# would set to its highest, and which would replace the pitch set by hand (e.g. \instname.chenlee pitch 0.2) at every note
@@ -60,8 +63,9 @@ class ChenLeeSynth:
 class CrossFMSynth:
 	def build(self, freq=440, amp=0.5, ratio=0.5, ind1=2, ind2=2):
 		self.adsr = Adsr(mul=amp)
-		self.crossfm = CrossFM(carrier=freq, ratio=ratio, ind1=ind1, ind2=ind2, mul=self.adsr)
-		return self.crossfm
+		self.crossfm = CrossFM(carrier=freq, ratio=ratio, ind1=ind1, ind2=ind2)
+		self.out = _livelily_output_(self.crossfm, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		self.crossfm.setCarrier(freq)
 	def setAmp(self, amp):
@@ -74,8 +78,9 @@ class CrossFMSynth:
 class FastSineSynth:
 	def build(self, freq=440, amp=0.5):
 		self.adsr = Adsr(mul=amp)
-		self.fastsine = FastSine(freq=freq, mul=self.adsr)
-		return self.fastsine
+		self.fastsine = FastSine(freq=freq)
+		self.out = _livelily_output_(self.fastsine, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		self.fastsine.setFreq(freq)
 	def setAmp(self, amp):
@@ -90,8 +95,9 @@ class FastSineSynth:
 class FMSynth:
 	def build(self, freq=440, amp=0.5, ratio=0.5, index=5):
 		self.adsr = Adsr(mul=amp)
-		self.fm = FM(carrier=freq, ratio=ratio, index=index, mul=self.adsr)
-		return self.fm
+		self.fm = FM(carrier=freq, ratio=ratio, index=index)
+		self.out = _livelily_output_(self.fm, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		self.fm.setCarrier(freq)
 	def setAmp(self, amp):
@@ -104,8 +110,9 @@ class FMSynth:
 class InputSynth:
 	def build(self, amp=0.5):
 		self.adsr = Adsr(mul=amp)
-		self.input = Input(chnl=0, mul=self.adsr)
-		return self.input
+		self.input = Input(chnl=0)
+		self.out = _livelily_output_(self.input, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		# an audio input has no frequency, this method is here so that all the classes can be used in the same way
 		pass
@@ -119,8 +126,9 @@ class InputSynth:
 class LFOSynth:
 	def build(self, freq=440, amp=0.5, sharp=0.5):
 		self.adsr = Adsr(mul=amp)
-		self.lfo = LFO(freq=freq, sharp=sharp, type=0, mul=self.adsr)
-		return self.lfo
+		self.lfo = LFO(freq=freq, sharp=sharp, type=0)
+		self.out = _livelily_output_(self.lfo, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		self.lfo.setFreq(freq)
 	def setAmp(self, amp):
@@ -135,8 +143,9 @@ class LFOSynth:
 class LorenzSynth:
 	def build(self, pitch=0.25, amp=0.5, chaos=0.5, stereo=False):
 		self.adsr = Adsr(mul=amp)
-		self.lorenz = Lorenz(pitch=pitch, chaos=chaos, stereo=stereo, mul=self.adsr)
-		return self.lorenz
+		self.lorenz = Lorenz(pitch=pitch, chaos=chaos, stereo=stereo)
+		self.out = _livelily_output_(self.lorenz, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		# chaotic attractors have no frequency, and their pitch (0 to 1) is the speed of their variations, which a frequency
 		# would set to its highest, and which would replace the pitch set by hand (e.g. \instname.chenlee pitch 0.2) at every note
@@ -152,8 +161,9 @@ class LorenzSynth:
 class NoiseSynth:
 	def build(self, amp=0.5):
 		self.adsr = Adsr(mul=amp)
-		self.noise = Noise(mul=self.adsr)
-		return self.noise
+		self.noise = Noise()
+		self.out = _livelily_output_(self.noise, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		# noise has no frequency, this method is here so that all the classes can be used in the same way
 		pass
@@ -169,10 +179,11 @@ class NoiseSynth:
 class SawtoothSynth:
 	def build(self, freq=440, amp=0.5, phase=0):
 		self.adsr = Adsr(mul=amp)
-		self.sawtooth = _LiveLilySawtooth(freq=freq, phase=phase, env=self.adsr)
-		return self.sawtooth
+		self.wave = Phasor(freq=freq, phase=phase)
+		self.out = _livelily_output_(self.wave, self.adsr, self.wave * 2 - 1)
+		return self.out
 	def setFreq(self, freq):
-		self.sawtooth.freq = freq
+		self.wave.freq = freq
 	def setAmp(self, amp):
 		if amp > 0:
 			self.adsr.mul = amp
@@ -183,10 +194,11 @@ class SawtoothSynth:
 class SquareSynth:
 	def build(self, freq=440, amp=0.5, phase=0):
 		self.adsr = Adsr(mul=amp)
-		self.square = _LiveLilySquare(freq=freq, phase=phase, env=self.adsr)
-		return self.square
+		self.wave = Phasor(freq=freq, phase=phase)
+		self.out = _livelily_output_(self.wave, self.adsr, Compare(self.wave, comp=0.5, mode="<", mul=2, add=-1))
+		return self.out
 	def setFreq(self, freq):
-		self.square.freq = freq
+		self.wave.freq = freq
 	def setAmp(self, amp):
 		if amp > 0:
 			self.adsr.mul = amp
@@ -197,8 +209,9 @@ class SquareSynth:
 class PhasorSynth:
 	def build(self, freq=440, amp=0.5, phase=0):
 		self.adsr = Adsr(mul=amp)
-		self.phasor = Phasor(freq=freq, phase=phase, mul=self.adsr)
-		return self.phasor
+		self.phasor = Phasor(freq=freq, phase=phase)
+		self.out = _livelily_output_(self.phasor, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		self.phasor.setFreq(freq)
 	def setAmp(self, amp):
@@ -211,8 +224,9 @@ class PhasorSynth:
 class PinkNoiseSynth:
 	def build(self, amp=0.5):
 		self.adsr = Adsr(mul=amp)
-		self.pinknoise = PinkNoise(mul=self.adsr)
-		return self.pinknoise
+		self.pinknoise = PinkNoise()
+		self.out = _livelily_output_(self.pinknoise, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		# noise has no frequency, this method is here so that all the classes can be used in the same way
 		pass
@@ -226,8 +240,9 @@ class PinkNoiseSynth:
 class RCOscSynth:
 	def build(self, freq=440, amp=0.5, sharp=0.25):
 		self.adsr = Adsr(mul=amp)
-		self.rcosc = RCOsc(freq=freq, sharp=sharp, mul=self.adsr)
-		return self.rcosc
+		self.rcosc = RCOsc(freq=freq, sharp=sharp)
+		self.out = _livelily_output_(self.rcosc, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		self.rcosc.setFreq(freq)
 	def setAmp(self, amp):
@@ -240,8 +255,9 @@ class RCOscSynth:
 class RosslerSynth:
 	def build(self, pitch=0.25, amp=0.5, chaos=0.5, stereo=False):
 		self.adsr = Adsr(mul=amp)
-		self.rossler = Rossler(pitch=pitch, chaos=chaos, stereo=stereo, mul=self.adsr)
-		return self.rossler
+		self.rossler = Rossler(pitch=pitch, chaos=chaos, stereo=stereo)
+		self.out = _livelily_output_(self.rossler, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		# chaotic attractors have no frequency, and their pitch (0 to 1) is the speed of their variations, which a frequency
 		# would set to its highest, and which would replace the pitch set by hand (e.g. \instname.chenlee pitch 0.2) at every note
@@ -257,8 +273,9 @@ class RosslerSynth:
 class SineSynth:
 	def build(self, freq=440, amp=0.5, phase=0):
 		self.adsr = Adsr(mul=amp)
-		self.sine = Sine(freq=freq, phase=phase, mul=self.adsr)
-		return self.sine
+		self.sine = Sine(freq=freq, phase=phase)
+		self.out = _livelily_output_(self.sine, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		self.sine.setFreq(freq)
 	def setAmp(self, amp):
@@ -271,8 +288,9 @@ class SineSynth:
 class SineLoopSynth:
 	def build(self, freq=440, amp=0.5, feedback=0):
 		self.adsr = Adsr(mul=amp)
-		self.sineloop = SineLoop(freq=freq, feedback=feedback, mul=self.adsr)
-		return self.sineloop
+		self.sineloop = SineLoop(freq=freq, feedback=feedback)
+		self.out = _livelily_output_(self.sineloop, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		self.sineloop.setFreq(freq)
 	def setAmp(self, amp):
@@ -285,10 +303,11 @@ class SineLoopSynth:
 class TriangleSynth:
 	def build(self, freq=440, amp=0.5, phase=0):
 		self.adsr = Adsr(mul=amp)
-		self.triangle = _LiveLilyTriangle(freq=freq, phase=phase, env=self.adsr)
-		return self.triangle
+		self.wave = Phasor(freq=freq, phase=phase)
+		self.out = _livelily_output_(self.wave, self.adsr, 1 - Abs(Wrap(self.wave + 0.25) - 0.5) * 4)
+		return self.out
 	def setFreq(self, freq):
-		self.triangle.freq = freq
+		self.wave.freq = freq
 	def setAmp(self, amp):
 		if amp > 0:
 			self.adsr.mul = amp
@@ -299,8 +318,9 @@ class TriangleSynth:
 class SumOscSynth:
 	def build(self, freq=440, amp=0.5, ratio=0.5, index=0.5):
 		self.adsr = Adsr(mul=amp)
-		self.sumosc = SumOsc(freq=freq, ratio=ratio, index=index, mul=self.adsr)
-		return self.sumosc
+		self.sumosc = SumOsc(freq=freq, ratio=ratio, index=index)
+		self.out = _livelily_output_(self.sumosc, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		self.sumosc.setFreq(freq)
 	def setAmp(self, amp):
@@ -313,8 +333,9 @@ class SumOscSynth:
 class SuperSawSynth:
 	def build(self, freq=440, amp=0.5, detune=0.5, bal=0.7):
 		self.adsr = Adsr(mul=amp)
-		self.supersaw = SuperSaw(freq=freq, detune=detune, bal=bal, mul=self.adsr)
-		return self.supersaw
+		self.supersaw = SuperSaw(freq=freq, detune=detune, bal=bal)
+		self.out = _livelily_output_(self.supersaw, self.adsr)
+		return self.out
 	def setFreq(self, freq):
 		self.supersaw.setFreq(freq)
 	def setAmp(self, amp):
@@ -491,24 +512,20 @@ def _livelily_the_mixer_():
 		_livelily_outputs_ = [Sig(_livelily_mixer_[i]).out(chnl=i) for i in range(outs)]
 	return _livelily_mixer_
 
-class _LiveLilyOscillator(PyoObject):
-	# an oscillator made of a Phasor (see triangle, square, and sawtooth), from -1 to 1, through the envelope of its class (env)
-	# whose output is a Sig, so that its add is its own, and its attributes are only freq, phase, and add, as those of Sine
-	# (its other objects are hidden, and so is its mul, as the amplitude is set with amp, see attributes())
-	_livelily_hidden = ("mul",)
-	def __init__(self, freq=440, phase=0, env=1, mul=1, add=0):
+class _LiveLilyOutput(PyoObject):
+	# the output of a tone generator (e.g. Sine): its signal through the envelope of its class (env), out of a Sig, so that its mul and add
+	# are its own, after the envelope, which play() and the notes start as before; its attributes are those of its source (e.g. the
+	# freq and phase of the Sine), forwarded to it by a subclass made for the class of the source (see _livelily_output_()), and mul and add
+	# the signal can be another object, made from the source (e.g. the Phasor of sawtooth, scaled to -1 to 1)
+	def __init__(self, source, env=1, signal=None, mul=1, add=0):
 		PyoObject.__init__(self, mul, add)
-		self._freq = freq
-		self._phase = phase
-		self._phasor = Phasor(freq=freq, phase=phase)
-		self._wave = self._shape(self._phasor)
+		self._source = source
+		self._signal = source if signal is None else signal
 		# the envelope in a Sig of its own, whose value a recording replaces (see _envelope)
 		self._gain = Sig(env)
-		self._out = Sig(self._wave * self._gain, mul=mul, add=add)
-		self._inner = [self._phasor, self._wave, self._gain, self._out]
+		self._out = Sig(self._signal * self._gain, mul=mul, add=add)
+		self._inner = [source, self._gain, self._out] + ([] if signal is None else [signal])
 		self._base_objs = self._out.getBaseObjects()
-	def _shape(self, phasor):
-		return phasor
 	def play(self, dur=0, delay=0):
 		for o in self._inner:
 			o.play(dur, delay)
@@ -521,14 +538,7 @@ class _LiveLilyOscillator(PyoObject):
 		for o in self._inner:
 			o.play(dur, delay)
 		return PyoObject.out(self, chnl, inc, dur, delay)
-	@property
-	def freq(self):
-		return self._freq
-	@freq.setter
-	def freq(self, x):
-		self._freq = x
-		self._phasor.freq = x
-	# the envelope the wave goes through, which a recording of a ugen replaces with its amplitude (see _livelily_ugen_record_())
+	# the envelope, which a recording of a ugen replaces with its amplitude (see _livelily_ugen_record_())
 	# (an underscore keeps it out of the attributes of a stage)
 	@property
 	def _envelope(self):
@@ -536,28 +546,22 @@ class _LiveLilyOscillator(PyoObject):
 	@_envelope.setter
 	def _envelope(self, x):
 		self._gain.value = x
-	@property
-	def phase(self):
-		return self._phase
-	@phase.setter
-	def phase(self, x):
-		self._phase = x
-		self._phasor.phase = x
 
-class _LiveLilySawtooth(_LiveLilyOscillator):
-	# rising from -1 to 1, the Phasor scaled to the range of the audio
-	def _shape(self, phasor):
-		return phasor * 2 - 1
+_livelily_output_classes_ = {}
 
-class _LiveLilySquare(_LiveLilyOscillator):
-	# 1 for the first half of a cycle and -1 for the second, as a sine is positive and then negative
-	def _shape(self, phasor):
-		return Compare(phasor, comp=0.5, mode="<", mul=2, add=-1)
-
-class _LiveLilyTriangle(_LiveLilyOscillator):
-	# from 0 up to 1, down to -1, and up to 0, as a sine goes, the Phasor folded a quarter of a cycle ahead
-	def _shape(self, phasor):
-		return 1 - Abs(Wrap(phasor + 0.25) - 0.5) * 4
+def _livelily_output_(source, env, signal=None):
+	# the output of a tone generator, with the attributes of its source (the properties it can set, apart from its mul and add)
+	cls = _livelily_output_classes_.get(type(source))
+	if cls is None:
+		attributes = {}
+		for klass in type(source).__mro__:
+			for name, value in vars(klass).items():
+				if name.startswith("_") or name in ("mul", "add") or name in attributes or not isinstance(value, property) or value.fset is None:
+					continue
+				attributes[name] = property(lambda self, n=name: getattr(self._source, n), lambda self, x, n=name: setattr(self._source, n, x))
+		cls = type("_LiveLilyOutput" + type(source).__name__, (_LiveLilyOutput,), attributes)
+		_livelily_output_classes_[type(source)] = cls
+	return cls(source, env, signal)
 
 def _livelily_connected_(value, controls):
 	# connected to a Pyo object other than a control of the class (see @pyoObj, which keeps them in _sigs)
@@ -646,9 +650,6 @@ class _LiveLilyStack:
 		for klass in type(stage["inner"]).__mro__:
 			for name, value in vars(klass).items():
 				if name.startswith("_") or not isinstance(value, property) or value.fset is None:
-					continue
-				# the attributes an object hides (e.g. the mul of the oscillators made of a Phasor, whose amplitude is set with amp)
-				if name in getattr(stage["inner"], "_livelily_hidden", ()):
 					continue
 				try:
 					if _livelily_connected_(getattr(stage["inner"], name), controls):
@@ -853,8 +854,8 @@ def _livelily_ugen_record_(ugen, table):
 		obj = cls(path=path) if path is not None else cls()
 		inner = copyAttributes(stage, obj)
 		obj.play()
-		if isinstance(inner, _LiveLilyOscillator):
-			# the oscillators made of a Phasor (e.g. sawtooth) have their envelope inside, before the Sig of their output
+		if isinstance(inner, _LiveLilyOutput):
+			# the tone generators have their envelope before the Sig of their output (see _LiveLilyOutput)
 			inner._envelope = ugen.amp
 		elif getattr(obj, "adsr", None) is not None:
 			# without its envelope, at the amplitude of the ugen

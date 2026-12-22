@@ -298,9 +298,10 @@ same arithmetic. Setting the attribute to a number again
 stops it from following the notes. A single value can be
 written without the curly brackets (e.g. freq 800), and
 the attribute and its value can be in the brackets
-together (e.g. {freq 800}). Every stage also has add, and
-the filters and effects mul, their level. The amplitude of
-the tone generators comes from the dynamics of the notes.
+together (e.g. {freq 800}). Every stage also has mul and
+add, which scale and offset its output (for a tone
+generator, after the envelope of its notes). The amplitude
+of the tone generators comes from the dynamics of the notes.
 
 The stacks of all the instruments are mixed, and play from
 both speakers. To play an instrument's stack from one
@@ -363,7 +364,12 @@ it, and a MIDI port gets it (as RPN 0) before the next bend
 of a channel. A glissando wider than the range stops at
 its end. Run alone, \inst1.bendrange gives the range.
 
-Tone generators, and their attributes:
+Tone generators, and their attributes. Every tone generator
+also has mul and add, which scale and offset its output
+after the envelope of the notes (e.g. \inst1.sine mul -1
+turns it upside down, while the dynamics of the notes and
+\inst1.level set its amplitude, and \foo.amp that of a
+ugen):
 
 blit        freq, harms (band-limited impulse train)
 brownnoise  (brown noise)
