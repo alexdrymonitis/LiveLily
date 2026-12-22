@@ -924,6 +924,11 @@ void Views::drawPianoRoll()
 			if (end - start <= 0) continue;
 			// the instruments that play this key during this part of the note, and the place of this note among them
 			float middle = (start + end) / 2.0f;
+			// along the roll, the part starts and ends on whole pixels, so that a note that ends where the next one starts (e.g. with
+			// \notedur.normal 100) touches it, as two edges inside a pixel would leave it half covered twice, which shows as a thin line
+			start = std::round(start);
+			end = std::round(end);
+			if (end - start <= 0) continue;
 			std::set<int> insts;
 			for (const RollNote& other : rollNotes) {
 				if (other.key == note.key && other.pos <= middle && middle < other.pos + other.length) insts.insert(other.inst);
