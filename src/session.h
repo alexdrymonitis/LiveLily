@@ -285,7 +285,7 @@ class Session
 		struct Ugen {
 			std::vector<Instrument::PyoStage> stages;
 			bool playing = false;
-			double amp = 0.5;
+			double amp = 1.0;
 			int pan = 0;
 		};
 		// the classes of \ugen and \ugenname.stack checked, without a number of notes (see resolveStackClasses())

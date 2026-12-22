@@ -555,7 +555,8 @@ void App::update()
 				float sample = samples[i * channels + j];
 				// the place of the sample across the oscilloscope, as openFrameworks' ofMap() computes it
 				float x = (((float)i - 0.0f) / ((float)numFrames - 0.0f) * ((scoreBackgroundWidth + scoreXOffset) - scoreXOffset)) + scoreXOffset;
-				float y = ((sample * (scoreBackgroundHeight / 2)) * scopeRms) + (scoreBackgroundHeight / 2);
+				// positive samples above the middle, as y grows downwards on the screen
+				float y = (scoreBackgroundHeight / 2) - ((sample * (scoreBackgroundHeight / 2)) * scopeRms);
 				if (scoreOrientation == 1) y += scoreYOffset;
 				scopeWaveforms[j].push_back({x, y});
 			}

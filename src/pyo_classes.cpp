@@ -502,8 +502,10 @@ class _LiveLilyOscillator(PyoObject):
 		self._phase = phase
 		self._phasor = Phasor(freq=freq, phase=phase)
 		self._wave = self._shape(self._phasor)
-		self._out = Sig(self._wave * env, mul=mul, add=add)
-		self._inner = [self._phasor, self._wave, self._out]
+		# the envelope in a Sig of its own, whose value a recording replaces (see _envelope)
+		self._gain = Sig(env)
+		self._out = Sig(self._wave * self._gain, mul=mul, add=add)
+		self._inner = [self._phasor, self._wave, self._gain, self._out]
 		self._base_objs = self._out.getBaseObjects()
 	def _shape(self, phasor):
 		return phasor
@@ -526,6 +528,14 @@ class _LiveLilyOscillator(PyoObject):
 	def freq(self, x):
 		self._freq = x
 		self._phasor.freq = x
+	# the envelope the wave goes through, which a recording of a ugen replaces with its amplitude (see _livelily_ugen_record_())
+	# (an underscore keeps it out of the attributes of a stage)
+	@property
+	def _envelope(self):
+		return self._gain.value
+	@_envelope.setter
+	def _envelope(self, x):
+		self._gain.value = x
 	@property
 	def phase(self):
 		return self._phase
@@ -766,8 +776,8 @@ class _LiveLilyUgen(_LiveLilyStack):
 	def __init__(self, name):
 		_LiveLilyStack.__init__(self, name, 1)
 		self.running = False
-		# the amplitude of its tone generators (see setAmp())
-		self.amp = 0.5
+		# the amplitude of its tone generators (see setAmp()), the whole range of the audio by default
+		self.amp = 1.0
 
 	def add(self, name, cls, inner, path=None):
 		# a stage added while it plays plays at once (see \ugenname.stack), and otherwise it waits for play()
@@ -843,7 +853,10 @@ def _livelily_ugen_record_(ugen, table):
 		obj = cls(path=path) if path is not None else cls()
 		inner = copyAttributes(stage, obj)
 		obj.play()
-		if getattr(obj, "adsr", None) is not None:
+		if isinstance(inner, _LiveLilyOscillator):
+			# the oscillators made of a Phasor (e.g. sawtooth) have their envelope inside, before the Sig of their output
+			inner._envelope = ugen.amp
+		elif getattr(obj, "adsr", None) is not None:
 			# without its envelope, at the amplitude of the ugen
 			inner.mul = ugen.amp
 		else:

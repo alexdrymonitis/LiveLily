@@ -3810,7 +3810,7 @@ CmdOutput Session::cmdUgen(CmdInput& cmdInput, int lineNum, int numLines)
 		sharedData.pyo.eval("_livelily_ugen_remove_('" + plainName + "')");
 		return built;
 	}
-	if (ugen.amp != 0.5) sharedData.pyo.eval("_livelily_ugen_amp_('" + plainName + "', " + std::to_string(ugen.amp) + ")");
+	if (ugen.amp != 1.0) sharedData.pyo.eval("_livelily_ugen_amp_('" + plainName + "', " + std::to_string(ugen.amp) + ")");
 	if (ugen.pan != 0) sharedData.pyo.eval("_livelily_stack_pan_('" + plainName + "', " + std::to_string(ugen.pan) + ")");
 	if (wasPlaying) {
 		std::string answer = sharedData.pyo.eval("_livelily_ugen_play_('" + plainName + "', True)");

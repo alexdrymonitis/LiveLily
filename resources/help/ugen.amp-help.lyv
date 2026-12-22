@@ -1,5 +1,5 @@
 \foo.amp sets the amplitude of the tone generators of a
-ugen, from 0 to 1 (0.5 by default), at once, also while it
+ugen, from 0 to 1 (1 by default), at once, also while it
 plays:
 
 \foo.amp 0.2
