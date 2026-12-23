@@ -739,6 +739,7 @@ class Session
 		CmdOutput cmdPython(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdAccoffset(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdHelp(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdCommands(CmdInput& cmdInput, int lineNum, int numLines);
 		std::pair<int, std::string> checkNameAvailability(std::string structType, std::string s);
 		// inside \bars, keeps the arguments of a command like \time, \tempo or \beatat for the bar being parsed
 		// e.g. "\tempo 4 = 60 | 4 = 90" keeps "4 = 60" for the first bar and "4 = 90" for the second

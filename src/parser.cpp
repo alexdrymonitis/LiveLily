@@ -2264,6 +2264,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\group", {&Session::cmdGroup, {ArgsMode::raw}}},
 		{"\\function", {&Session::cmdFunction, {ArgsMode::raw}}},
 		{"\\help", {&Session::cmdHelp, {ArgsMode::raw}}},
+		{"\\commands", {&Session::cmdCommands, {ArgsMode::raw}}},
 		{"\\merge", {&Session::cmdMerge, {ArgsMode::raw}}},
 		{"\\unmerge", {&Session::cmdMerge, {ArgsMode::raw}}},
 		{"\\apply", {&Session::cmdApply, {ArgsMode::raw}}},
@@ -6764,6 +6765,28 @@ CmdOutput Session::cmdAccoffset(CmdInput& cmdInput, int lineNum, int numLines)
 }
 
 //--------------------------------------------------------------
+// \commands opens the list of the commands of LiveLily (resources/help/commands-help.lyv), in this pane, or in a new pane with
+// vert or horz, as \help does
+CmdOutput Session::cmdCommands(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	int newPane = 0;
+	if (cmdInput.inputVec.size() > 2) {
+		return genError("\\commands takes at most one argument, vert or horz");
+	}
+	if (cmdInput.inputVec.size() == 2) {
+		std::string where = cmdInput.inputVec[1];
+		if (startsWith(where, "\\")) where = where.substr(1);
+		if (where == "vert") newPane = 1;
+		else if (where == "horz") newPane = 2;
+		else return genError("\\commands takes vert or horz, not " + cmdInput.inputVec[1]);
+	}
+	std::filesystem::path helpFile = Paths::find(allSearchPaths(), std::filesystem::path("help") / "commands-help.lyv");
+	if (helpFile.empty() || !frontend->openHelp(whichPane, helpFile.string(), newPane)) {
+		return genError("couldn't find the list of commands (commands-help.lyv)");
+	}
+	return CmdOutput();
+}
+
 CmdOutput Session::cmdHelp(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	// \help alone opens the help of LiveLily (resources/help/help.lyv), which the welcome text of LiveLily points to

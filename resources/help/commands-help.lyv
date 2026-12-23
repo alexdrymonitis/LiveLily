@@ -1,0 +1,183 @@
+% the commands of LiveLily, grouped by what they do, one per
+% line, with their methods after them (e.g. \score.play)
+% \help \name opens the help of a command (\help \score)
+% and \help \name.method the help of a method
+
+% help
+\help            % opens help.lyv, or the help of a command
+\commands        % opens this list
+
+% instruments
+\insts           % .init .add .remove .clear
+\numinsts        % the number of instruments
+\group           % groups staves with bar lines
+\merge           % draws instruments on one staff, as voices
+\unmerge         % undoes \merge
+\instorder       % the order of the instruments in parts
+\mute            % mutes instruments, from the next loop
+\unmute          % unmutes instruments, from the next loop
+\solo            % mutes all the other instruments
+\mutenow         % mutes instruments at once
+\unmutenow       % unmutes instruments at once
+\solonow         % solos instruments at once
+\all             % stands for all the instruments
+
+% bars, loops, and their writing
+\bar             % defines a bar
+\bars            % defines many bars and a loop of them
+\loop            % defines a loop of bars
+\time            % the meter of a bar
+\tempo           % the tempo of a bar
+\beatat          % the beats of a meter
+\clef            % the clef of a line
+\ottava          % an octave higher or lower (also \ott)
+\tuplet          % notes of a tuplet (also \tup)
+\cluster         % a cluster of notes, .microtones
+\transpose       % transposes notes
+\euclide         % a Euclidean rhythm
+\apply           % notes or durations of the line of a bar
+\expand          % the contents of names, one level deeper
+\remaining       % copies a line to the instruments left
+\accoffset       % the space between accidentals of chords
+\notedur         % .normal .portato .staccatissimo
+                 % .staccato .tenuto (durations of notes)
+\trill           % .speed .to
+
+% the score and its views
+\score           % .show .hide .view .play .stop .stopnow
+                 % .speed .follow .unfollow .record .export
+                 % .update .volume .numbars .animation
+                 % .colors .composer .correct .finish .movex
+                 % .movey .recenter .reset .seqres .seqstep
+                 % .beatsin .beattype
+\scope           % .range (the oscilloscope)
+\barnum          % the number of the bar that plays
+\beatcount       % the beat that plays
+
+% sound: ugens, envelopes, tables, SoundFonts, click track
+\ugen            % a stack of Pyo that no instrument plays
+\env             % an envelope
+\table           % a table of Pyo (a waveform)
+\sndfont         % .gain (of all the SoundFonts)
+\clicktrack      % .volume .tune .pan .out
+\tune            % the frequency of A4
+
+% audio settings
+\samplerate      % the sample rate of the audio
+\buffersize      % the buffer size of the audio
+\inchannels      % the channels of the audio input
+\outchannels     % the channels of the audio output
+\nchannels       % the channels of the input and output
+\listaudiodev    % lists the audio devices
+\setaudiodev     % the device of the input and output
+\setinaudiodev   % the device of the audio input
+\setoutaudiodev  % the device of the audio output
+
+% MIDI
+\listmidiports   % lists the MIDI ports
+\openmidiport    % opens an output and an input port
+\openoutmidiport % opens an output port
+\openinmidiport  % opens an input port
+\ctlchange       % sends a control change
+\pgmchange       % sends a program change
+\midiclock       % sends the MIDI clock
+\ppqn            % the pulses per quarter of the clock
+
+% OSC, other LiveLilys, and serial ports
+\osc             % an OSC client (also \oscclient)
+\oscserver       % an OSC server
+\sendkeys        % sends the keys of a pane via OSC
+\sendlines       % sends the lines of a pane via OSC
+\fromosc         % a pane types what it gets via OSC
+\maestro         % .mainaddr .levareaddr .toggleaddr
+                 % .valndx .valthresh (conducting)
+\listserialports % lists the serial ports
+\openserialport  % opens a serial port
+\closeserialport % closes the serial port
+\serialprint     % sends text to the serial port
+\serialwrite     % sends bytes to the serial port
+
+% code: variables, lists, functions, conditions, loops
+\var             % a variable (also \variable)
+\global          % a global variable in a function
+\list            % a list
+\function        % a function
+\return          % the value of a function
+\arg             % an argument of a function by its index
+\if              % runs lines if a condition holds
+\elseif          % another condition of \if
+\else            % the lines of \if when nothing holds
+\then            % the lines of \if, after its condition
+\equal           % whether values are equal
+\greater         % whether a value is greater
+\less            % whether a value is less
+\repeat          % runs lines a number of times
+\break           % ends a loop
+\continue        % goes on with the next round of a loop
+\print           % prints values
+\eval            % runs a string as code
+\after           % runs lines later, without stopping
+\wait            % stops LiveLily for some milliseconds
+\import          % runs a file once, as Python imports
+\from            % defines functions of a file
+\reload          % runs an imported file again
+
+% numbers and conversions
+\add             % adds (also \sub, \subtract)
+\multiply        % multiplies (also \mult)
+\divide          % divides (also \div)
+\modulo          % the remainder (also \mod)
+\min             % the smallest value
+\max             % the greatest value
+\abs             % the absolute value
+\round           % the nearest whole number
+\random          % a random number, or item (also \rand)
+\and             % logic (also \or, \xor, \not)
+\bitand          % bitwise (also \bitor, \bitxor, \bitnot,
+                 % \bitleft, \bitright)
+\map             % maps a value from a range to another
+\mtol            % a MIDI note to a note of LiveLily
+\ltom            % a note of LiveLily to a MIDI note
+\note            % the milliseconds of a duration, by tempo
+\mstohz          % milliseconds to Hz
+\hztoms          % Hz to milliseconds
+
+% the editor, panes, and the system
+\editor          % .mode .run .type .alignment .animation
+                 % .autobrackets .autocomplete
+\livelily        % the language of a pane: LiveLily
+\python          % the language of a pane: Python, .send
+\pystr           % how text printed by Python is typed
+\active          % makes the pane active
+\inactive        % makes the pane inactive
+\cursor          % hides or shows the mouse cursor
+\mouse           % the position of the mouse (\mousex,
+                 % \mousey)
+\framerate       % the frame rate of the window
+\shellbind       % binds keys of normal mode to code
+\shellunbind     % removes a binding of keys
+\paths           % .append .remove .clear (search paths)
+\system          % runs a shell command
+
+% the methods of the names you define (see \help \name)
+% \instname      % .ugen .stack .remove .clear .sndfont .pan
+                 % .out .level .bendrange .midiport
+                 % .midichan .sendmidi .rhythm .note .xnote
+                 % .transpose
+                 % .ahead .accoffset .beatcolor .brightness
+                 % .size .cursor .fullscreen .numbars
+                 % .clicktrack .volume .listaudiodev
+                 % .setaudiodev .setoutaudiodev .samplerate
+                 % .buffersize .sendto .update
+% \barname       % .change .check .export .goto .insert
+                 % .locate (also of loops)
+% \funcname      % .bind .unbind .onrelease .setargs
+% \listname      % .append .insert .remove .index .clear
+                 % .len .traverse
+% \varname       % .set .add .sub .mul .div .mod .val
+% \ugenname      % .play .stop .stack .remove .clear .amp
+                 % .freq .pan .out .rec
+% \envname       % .play .stop .shape .range .dur
+% \tablename     % .get .len .dur .shape .tension .bias .rec
+                 % .bars .cycles
+% \oscname       % .setup .send (clients), .map (servers)
