@@ -1,3 +1,4 @@
+#include "quotes.h"
 #include <set>
 // the parser of LiveLily: functions of Session (see session.h), which reach the user interface only through FrontendHost
 #include "session.h"
@@ -126,9 +127,10 @@ static std::string transposeNotesOfToken(const std::string& token, int quarterTo
 			// a note starts a token, or follows a space or a < inside a chord
 			// letters inside quotes are text, not notes
 			bool inQuotes = false;
+			int quoteDepth = 0;
 			size_t j = 0;
 			while (j < s.size()) {
-				if (s[j] == '"') inQuotes = !inQuotes;
+				if (s[j] == '"') inQuotes = stepQuotes(s, j, quoteDepth);
 				bool noteStart = (j == 0 || s[j-1] == ' ' || s[j-1] == '<');
 				if (!inQuotes && noteStart && noteSemitones.find(s[j]) != noteSemitones.end()) {
 					j = transposeNote(s, j);
@@ -142,8 +144,9 @@ static std::string transposeNotesOfToken(const std::string& token, int quarterTo
 		else if (quarterTonesArg != 0 && startsWith(s, "\\c<")) {
 			size_t j = 3;
 			bool inQuotes = false;
+			int quoteDepth = 0;
 			while (j < s.size()) {
-				if (s[j] == '"') inQuotes = !inQuotes;
+				if (s[j] == '"') inQuotes = stepQuotes(s, j, quoteDepth);
 				bool noteStart = (s[j-1] == ' ' || s[j-1] == '<');
 				if (!inQuotes && noteStart && noteSemitones.find(s[j]) != noteSemitones.end()) {
 					j = transposeNote(s, j);
@@ -302,8 +305,10 @@ static int curlyBracketBalance(const std::string& str)
 {
 	int depth = 0;
 	bool inQuotes = false;
-	for (char c : str) {
-		if (c == '"') inQuotes = !inQuotes;
+	int quoteDepth = 0;
+	for (size_t i = 0; i < str.size(); i++) {
+		char c = str[i];
+		if (c == '"') inQuotes = stepQuotes(str, i, quoteDepth);
 		else if (!inQuotes && c == '{') depth++;
 		else if (!inQuotes && c == '}') depth--;
 	}
@@ -318,8 +323,9 @@ std::vector<std::pair<int, std::string>> Session::normalizeDefinitionLines(const
 	// a comment starts at a % that is not inside a string
 	auto stripComment = [](const std::string& str) {
 		bool inQuotes = false;
+		int quoteDepth = 0;
 		for (size_t i = 0; i < str.size(); i++) {
-			if (str[i] == '"') inQuotes = !inQuotes;
+			if (str[i] == '"') inQuotes = stepQuotes(str, i, quoteDepth);
 			else if (!inQuotes && str[i] == '%') return str.substr(0, i);
 		}
 		return str;
@@ -333,8 +339,10 @@ std::vector<std::pair<int, std::string>> Session::normalizeDefinitionLines(const
 	auto bracketDepth = [](const std::string& str) {
 		int depth = 0;
 		bool inQuotes = false;
-		for (char c : str) {
-			if (c == '"') inQuotes = !inQuotes;
+		int quoteDepth = 0;
+		for (size_t i = 0; i < str.size(); i++) {
+			char c = str[i];
+			if (c == '"') inQuotes = stepQuotes(str, i, quoteDepth);
 			else if (!inQuotes && c == '{') depth++;
 			else if (!inQuotes && c == '}') depth--;
 		}
@@ -408,8 +416,9 @@ std::vector<std::pair<int, std::string>> Session::normalizeDefinitionLines(const
 			{
 				int topDepth = 0;
 				bool inStr = false;
+				int quoteDepth = 0;
 				for (size_t k = 0; k < code.size(); k++) {
-					if (code[k] == '"') inStr = !inStr;
+					if (code[k] == '"') inStr = stepQuotes(code, k, quoteDepth);
 					if (inStr) continue;
 					if (code[k] == '{' && topDepth++ == 0) open = k;
 					else if (code[k] == '}') topDepth--;
@@ -418,8 +427,9 @@ std::vector<std::pair<int, std::string>> Session::normalizeDefinitionLines(const
 			size_t close = std::string::npos;
 			int depth = 0;
 			bool inQuotes = false;
+			int quoteDepth = 0;
 			for (size_t k = open; k < code.size(); k++) {
-				if (code[k] == '"') inQuotes = !inQuotes;
+				if (code[k] == '"') inQuotes = stepQuotes(code, k, quoteDepth);
 				if (inQuotes) continue;
 				if (code[k] == '{') depth++;
 				else if (code[k] == '}' && --depth == 0) {
@@ -435,6 +445,7 @@ std::vector<std::pair<int, std::string>> Session::normalizeDefinitionLines(const
 				size_t k = 0;
 				int bodyDepth = 0;
 				inQuotes = false;
+				quoteDepth = 0;
 				while (k < body.size()) {
 					bool wordStart = (k == 0 || body[k-1] == ' ' || body[k-1] == '\t') && body[k] != ' ' && body[k] != '\t';
 					if (wordStart && !inQuotes && bodyDepth == 0) {
@@ -446,7 +457,7 @@ std::vector<std::pair<int, std::string>> Session::normalizeDefinitionLines(const
 						}
 					}
 					char c = body[k];
-					if (c == '"') inQuotes = !inQuotes;
+					if (c == '"') inQuotes = stepQuotes(body, k, quoteDepth);
 					else if (!inQuotes && c == '{') bodyDepth++;
 					else if (!inQuotes && c == '}') bodyDepth--;
 					statement += c;
@@ -898,12 +909,13 @@ std::pair<int, std::string> Session::storeFunctionLine(const std::string& str, i
 	// brackets inside strings are ignored (comments have already been stripped by parseString())
 	std::string lineToStore;
 	bool inString = false;
+	int quoteDepth = 0;
 	bool functionClosed = false;
 	size_t i;
 	for (i = 0; i < str.size(); i++) {
 		char c = str[i];
 		if (c == '"') {
-			inString = !inString;
+			inString = stepQuotes(str, i, quoteDepth);
 		}
 		else if (!inString && c == '{') {
 			functionBodyDepth++;
@@ -1009,8 +1021,9 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 		int depth = repeatDepth;
 		size_t closing = std::string::npos;
 		bool inString = false;
+		int quoteDepth = 0;
 		for (size_t i = 0; i < str.size(); i++) {
-			if (str[i] == '"') inString = !inString;
+			if (str[i] == '"') inString = stepQuotes(str, i, quoteDepth);
 			if (inString) continue;
 			if (str[i] == '{') depth++;
 			else if (str[i] == '}' && --depth == 0) {
@@ -1037,8 +1050,9 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 		int depth = ifDepth;
 		size_t closing = std::string::npos;
 		bool inString = false;
+		int quoteDepth = 0;
 		for (size_t i = 0; i < str.size(); i++) {
-			if (str[i] == '"') inString = !inString;
+			if (str[i] == '"') inString = stepQuotes(str, i, quoteDepth);
 			if (inString) continue;
 			if (str[i] == '{') depth++;
 			else if (str[i] == '}' && --depth == 0) {
@@ -1152,7 +1166,8 @@ std::vector<std::string> Session::tokenizeLine(const std::string& input)
 {
 	bool isString = false;
 	bool isChord = false;
-	int quotesCounter = 0;
+	// a string ends at its closing quote, and a pair of quotes after ^ or _ inside it is part of it (see stepQuotes())
+	int quoteDepth = 0;
 	std::vector<std::string> tokens;
 	std::string token;
 	for (size_t i = 0; i < input.size(); i++) {
@@ -1183,14 +1198,7 @@ std::vector<std::string> Session::tokenizeLine(const std::string& input)
 		else {
 			token += input.at(i);
 			if (input[i] == '"') {
-				quotesCounter++;
-				if (quotesCounter == 1) {
-					isString = true;
-				}
-				else {
-					isString = false;
-					quotesCounter = 0;
-				}
+				isString = stepQuotes(input, i, quoteDepth);
 			}
 			// a '<' after a backslash is a crescendo (\<), not a chord opening, even if a dynamic follows it (e.g. \<\mp)
 			else if (input.at(i) == '<' && (i < input.size()-1 && !isspace(input.at(i+1))) && (i == 0 || input.at(i-1) != '\\')) {
@@ -3586,14 +3594,17 @@ static std::vector<std::pair<int, std::string>> linesOfRound(const std::vector<s
 		std::string out;
 		out.reserve(str.size() + 8);
 		bool inString = false;
+		int quoteDepth = 0;
 		// the depth of the square brackets of {$[...]} in a string, and of the curly brackets of {\\expression} in a string
 		int argDepth = 0, exprDepth = 0;
 		size_t i = 0;
 		while (i < str.size()) {
 			char c = str[i];
 			if (c == '"') {
-				inString = !inString;
-				argDepth = exprDepth = 0;
+				// (a pair of quotes nested in the string, after ^ or _, doesn't start or end it, see stepQuotes())
+				int before = quoteDepth;
+				inString = stepQuotes(str, i, quoteDepth);
+				if (before == 0 || quoteDepth == 0) argDepth = exprDepth = 0;
 			}
 			if (inString && protectDepth == 0) {
 				if (c == '{' && str.compare(i, 3, "{$[") == 0) {
@@ -10346,12 +10357,15 @@ std::pair<bool, CmdOutput> Session::isFunction(std::vector<std::string>& command
 			std::string lineWithArgs;
 			size_t pos = 0;
 			bool inString = false;
+			int quoteDepth = 0;
 			// the depth of the square brackets of {$[...]} in a string, and of the curly brackets of {\\expression} in a string
 			int argDepth = 0, exprDepth = 0;
 			while (pos < line.size()) {
 				if (line[pos] == '"') {
-					inString = !inString;
-					argDepth = exprDepth = 0;
+					// (a pair of quotes nested in the string, after ^ or _, doesn't start or end it, see stepQuotes())
+					int before = quoteDepth;
+					inString = stepQuotes(line, pos, quoteDepth);
+					if (before == 0 || quoteDepth == 0) argDepth = exprDepth = 0;
 				}
 				if (inString && line.compare(pos, 3, "{$[") == 0) {
 					argDepth = 1;
@@ -11215,8 +11229,10 @@ CmdOutput Session::importFile(const std::filesystem::path& file, const std::vect
 				}
 			}
 			bool inString = false;
-			for (char c : line.second) {
-				if (c == '"') inString = !inString;
+			int quoteDepth = 0;
+			for (size_t ci = 0; ci < line.second.size(); ci++) {
+				char c = line.second[ci];
+				if (c == '"') inString = stepQuotes(line.second, ci, quoteDepth);
 				else if (!inString && c == '%') break;
 				else if (!inString && c == '{') depth++;
 				else if (!inString && c == '}') depth--;
@@ -11702,10 +11718,11 @@ std::string Session::rewriteArgIndexes(const std::string& str)
 	if (str.find("$[") == std::string::npos) return str;
 	std::string out;
 	bool inString = false;
+	int quoteDepth = 0;
 	size_t i = 0;
 	while (i < str.size()) {
 		char c = str[i];
-		if (c == '"') inString = !inString;
+		if (c == '"') inString = stepQuotes(str, i, quoteDepth);
 		if (!inString && str.compare(i, 2, "$[") == 0) {
 			int depth = 0;
 			size_t j = i + 1;

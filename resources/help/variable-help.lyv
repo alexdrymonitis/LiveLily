@@ -52,6 +52,16 @@ empty one, and then, e.g., typed and run in the pane (see
 \editor.run
 \eval \s
 
+A string can hold a melodic line with the text of its
+notes, which is written in double quotes after ^ or _
+(e.g. c'4^"dolce"). Inside a string, such a pair of quotes
+is part of the string, and doesn't end it, when text
+follows its opening quote, as it does for the text of a
+note, so a string that ends with ^ or _ still ends at its
+quote (e.g. "x_"):
+
+\var line "\inst1 c'4^"dolce e" d'_"pp sub" e'"
+
 Inside a string, an argument of a function, or the $n of a
 \repeat, is written in curly brackets, as in an f-string of
 Python, so "{$1}" is a string of the first argument, and

@@ -1,5 +1,6 @@
 // the analysis of the text of LiveLily code that doesn't depend on an editor (see codetext.h)
 #include "codetext.h"
+#include "quotes.h"
 #include <algorithm>
 #include <cctype>
 
@@ -11,10 +12,11 @@ std::string CodeText::bracketsInLine(const std::string& str)
 	// (the parser strips everything after the first % in a line, even inside strings, so we do the same)
 	std::string brackets;
 	bool inString = false;
+	int quoteDepth = 0;
 	for (size_t i = 0; i < str.size(); i++) {
 		char c = str[i];
 		if (c == '%') break;
-		if (c == '"') inString = !inString;
+		if (c == '"') inString = stepQuotes(str, i, quoteDepth);
 		else if (!inString && (c == '{' || c == '}')) brackets += c;
 	}
 	return brackets;
@@ -65,8 +67,9 @@ static bool hasThenWord(const std::string& str)
 {
 	int depth = 0;
 	bool inString = false;
+	int quoteDepth = 0;
 	for (size_t i = 0; i < str.size(); i++) {
-		if (str[i] == '"') inString = !inString;
+		if (str[i] == '"') inString = stepQuotes(str, i, quoteDepth);
 		if (inString) continue;
 		if (str[i] == '{') depth++;
 		else if (str[i] == '}') depth = std::max(0, depth - 1);

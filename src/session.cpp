@@ -1,5 +1,6 @@
 // the engine functions of Session (see session.h) that are not the parser (parser.cpp): helpers of the commands
 // storing bars, loops, lists and instruments, sending to score parts, pyo and audio
+#include "quotes.h"
 #include "session.h"
 #include "system_command.h"
 #include "clock.h"
@@ -1686,8 +1687,9 @@ static std::string traverseLine(const std::string& line, const std::string& item
 	std::string itemText = (item.size() >= 2 && item.front() == '"' && item.back() == '"' ? item.substr(1, item.size() - 2) : item);
 	std::string out;
 	bool inString = false;
+	int quoteDepth = 0;
 	for (size_t i = 0; i < line.size(); i++) {
-		if (line[i] == '"') inString = !inString;
+		if (line[i] == '"') inString = stepQuotes(line, i, quoteDepth);
 		if (inString) {
 			if (line.compare(i, 3, "{$}") == 0) {
 				out += itemText;
@@ -1774,8 +1776,10 @@ std::string Session::storeList(std::string str, int lineNum, int numLines)
 		}
 		item.clear();
 	};
-	for (char c : str) {
-		if (c == '"') inQuotes = !inQuotes;
+	int quoteDepth = 0;
+	for (size_t ci = 0; ci < str.size(); ci++) {
+		char c = str[ci];
+		if (c == '"') inQuotes = stepQuotes(str, ci, quoteDepth);
 		if (!inQuotes && (isspace((unsigned char)c) || c == '{' || c == '}')) {
 			endItem();
 			continue;

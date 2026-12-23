@@ -12,6 +12,7 @@
 // in \bars, every bar (between the | separators) is aligned separately, with its own unit, so the separators are aligned too
 
 #include "workspace.h"
+#include "quotes.h"
 #include "session.h"
 #include "tokens.h"
 #include <numeric>
@@ -239,10 +240,11 @@ std::string singleSpaces(const std::string& str)
 	if (first == std::string::npos) return str;
 	std::string out = str.substr(0, first);
 	bool insideQuotes = false;
+	int quoteDepth = 0;
 	bool prevSpace = false;
 	for (size_t i = first; i < str.size(); i++) {
 		char c = str[i];
-		if (c == '"') insideQuotes = !insideQuotes;
+		if (c == '"') insideQuotes = stepQuotes(str, i, quoteDepth);
 		if (!insideQuotes && c == ' ') {
 			if (prevSpace) continue;
 			prevSpace = true;

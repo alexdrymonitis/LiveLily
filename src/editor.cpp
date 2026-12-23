@@ -1,4 +1,5 @@
 #include <iostream>
+#include "quotes.h"
 #include <fstream>
 #include <iterator> // std::make_reverse_iterator, see findMatchingBracket()
 #include <algorithm>
@@ -524,21 +525,28 @@ int Editor::commentStartOf(const std::string& str)
 std::vector<bool> Editor::codePositions(const std::string& str)
 {
 	// the positions of a line that are code: not in its comment (see commentStartOf()), and not in a string, in double quotes
-	// in LiveLily, and in single or double quotes in Python, where a backslash escapes a quote
+	// in LiveLily, where a pair of quotes after ^ or _ inside a string is part of it (see stepQuotes()), and in single or double
+	// quotes in Python, where a backslash escapes a quote
 	std::vector<bool> code(str.size(), true);
 	int commentStart = commentStartOf(str);
 	char quote = 0;
+	int quoteDepth = 0;
 	for (size_t i = 0; i < str.size(); i++) {
 		if ((int)i >= commentStart) {
 			code[i] = false;
 			continue;
 		}
 		char c = str[i];
+		if (thisLang == 0) {
+			if (c == '"') stepQuotes(str, i, quoteDepth), code[i] = false;
+			else if (quoteDepth > 0) code[i] = false;
+			continue;
+		}
 		if (quote) {
 			code[i] = false;
-			if (c == quote && (thisLang == 0 || i == 0 || str[i-1] != '\\')) quote = 0;
+			if (c == quote && (i == 0 || str[i-1] != '\\')) quote = 0;
 		}
-		else if (c == '"' || (thisLang == 1 && c == '\'')) {
+		else if (c == '"' || c == '\'') {
 			quote = c;
 			code[i] = false;
 		}
@@ -890,6 +898,17 @@ void Editor::drawText()
 			bool isCursorInsideKeyword = false;
 			int charAccum = 0;
 			int quotesCounter = 0;
+			// in LiveLily, the quotes of a pair after ^ or _ inside a string, which are part of the string (see stepQuotes())
+			std::vector<bool> nestedQuote(lineText.size(), false);
+			if (thisLang == 0) {
+				int quoteDepth = 0;
+				for (size_t q = 0; q < lineText.size(); q++) {
+					if (lineText[q] != '"') continue;
+					int before = quoteDepth;
+					stepQuotes(lineText, q, quoteDepth);
+					nestedQuote[q] = (before == 2 || quoteDepth == 2);
+				}
+			}
 			// the cursor drawn in the color of the token it is on, before the token, which is drawn over it (see GridCursor::splitCol)
 			auto cursorInRow = [&](Color color) {
 				int splitCol;
@@ -1012,7 +1031,9 @@ void Editor::drawText()
 					// quotes inside a comment are part of the comment, and don't start a string
 					else if ((*subit == "\"" || (thisLang == 1 && *subit == "'")) && !isComment) {
 						currentColor = Colors::aqua;
-						if (quotesCounter == 0) {
+						bool nested = (thisLang == 0 && charAccum >= 0 && charAccum < (int)nestedQuote.size() && nestedQuote[charAccum]);
+						if (nested) {}
+						else if (quotesCounter == 0) {
 							isString = true;
 							quotesCounter++;
 							stringChar = (*subit)[0];
@@ -1377,9 +1398,10 @@ bool Editor::insideListDefinition(int lineIndex)
 		if (it == allLines.end()) return false;
 		const std::string& str = it->second.str;
 		bool inString = false;
+		int quoteDepth = 0;
 		int opening = -1, closing = -1;
 		for (size_t k = 0; k < str.size(); k++) {
-			if (str[k] == '"') inString = !inString;
+			if (str[k] == '"') inString = stepQuotes(str, k, quoteDepth);
 			else if (inString) continue;
 			else if (str[k] == '%') break;
 			else if (str[k] == '{') opening = (int)k;
@@ -5314,9 +5336,11 @@ void Editor::setBracketErrorSpan(int lineNum, bool opening)
 	std::vector<int> open;
 	int found = -1;
 	bool inString = false;
+	int quoteDepth = 0;
 	for (size_t i = 0; i < text.size() && found < 0; i++) {
 		char c = text[i];
-		if (c == '"') inString = !inString;
+		// (a pair of quotes after ^ or _ inside a string is part of it in LiveLily, see stepQuotes())
+		if (c == '"') inString = (thisLang == 0 ? stepQuotes(text, i, quoteDepth) : !inString);
 		if (inString) continue;
 		if (c == '%') break;
 		if (c == '{') open.push_back((int)i);
