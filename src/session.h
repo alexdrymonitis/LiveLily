@@ -6,6 +6,8 @@
 #include <list>
 #include <memory>
 #include <map>
+#include <unordered_map>
+#include <unordered_set>
 #include <set>
 #include <utility>
 #include <vector>
@@ -152,7 +154,7 @@ class Session
 			CommandSpec spec;
 			bool takesMethods = false;
 		};
-		static const std::map<std::string, CommandEntry>& commandTable();
+		static const std::unordered_map<std::string, CommandEntry>& commandTable();
 		// the names defined in a session, whose methods have signatures of their own
 		enum class NameKind { none, loop, list, function, variable, instrument, oscClient, oscServer, group, ugen, envelope, table, mapping };
 		// a kind of name defined in a session, in one place (see nameKinds() in parser.cpp), which a new kind is added to:
@@ -384,8 +386,8 @@ class Session
 		void printVector(std::vector<float> v);
 		//---------------------------------
 		// string/char state query functions
-		bool isNumber(std::string str);
-		bool isFloat(std::string str);
+		bool isNumber(const std::string& str);
+		bool isFloat(const std::string& str);
 		//---------------------------------
 		// index/char location functinos
 		std::vector<int> findRepetitionInt(std::string str, int multIndex);
@@ -395,7 +397,7 @@ class Session
 		//---------------------------------
 		// string handling
 		std::vector<int> findIndexesOfCharInStr(std::string str, std::string charToFind);
-		std::vector<std::string> tokenizeString(std::string str, std::string delimiter, bool addDelimiter=false);
+		std::vector<std::string> tokenizeString(const std::string& str, const std::string& delimiter, bool addDelimiter=false);
 		std::map<size_t, std::string> tokenizeStringWithNdxs(std::string str, std::string delimiter);
 		int findMatchingBrace(const std::string& s, size_t openPos);
 		std::string genStrFromVec(const std::vector<std::string>& vec);
@@ -488,10 +490,10 @@ class Session
 		std::vector<std::string> tokenizeLine(const std::string& input);
 		// evaluates a sequence of tokens that starts with a command, which is left as it is: the commands after it are replaced by their outputs
 		// each with its arguments, according to its mode (see CommandSpec), e.g. a melodic line, or the arguments of a command (see evalArgs())
-		CmdOutput evaluateTokens(const std::vector<std::string>& tokens, int lineNum, int numLines);
+		CmdOutput evaluateTokens(std::vector<std::string> tokens, int lineNum, int numLines);
 		CmdOutput parseCommand(CmdInput cmdInput, int lineNum, int numLines);
 		// evaluates the arguments of a command according to its mode (see CommandSpec), before parseCommand() runs its handler
-		CmdOutput prepareArgs(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput prepareArgs(CmdInput& cmdInput, const CommandSpec& spec, int lineNum, int numLines);
 		CommandHandler commandHandler(const std::string& name);
 		CmdOutput cmdTime(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdTempo(CmdInput& cmdInput, int lineNum, int numLines);
@@ -615,7 +617,7 @@ class Session
 		// and otherwise the global one, or nullptr
 		variable* findVariable(const std::string& name);
 		// the variables a variable of a name is defined in: the local ones of the function that runs, unless it declares the name global
-		std::map<std::string, variable>& variableScopeFor(const std::string& name);
+		std::unordered_map<std::string, variable>& variableScopeFor(const std::string& name);
 		// \paths.init, \paths.add, \paths.remove, and \paths.clear, of the paths the user adds to the search paths, and \paths alone lists them all
 		CmdOutput cmdPaths(CmdInput& cmdInput, int lineNum, int numLines);
 		// \import file [file ...] runs LiveLily files, and \from file \import function [function ...] defines only functions of a file
@@ -789,7 +791,7 @@ class Session
 		// whether a function takes arguments when it is called: its body uses them ($1 etc.), and none are set with .setargs
 		bool functionTakesArgs(const std::string& name);
 		// evaluates the arguments of a command (see CommandSpec): the commands in them are replaced by their outputs
-		CmdOutput evalArgs(const std::vector<std::string>& args, int lineNum, int numLines);
+		CmdOutput evalArgs(std::vector<std::string> args, int lineNum, int numLines);
 		// evaluates the arguments of a command with names: instrument names are taken as written, and other commands are evaluated
 
 		// the data the sequencer plays (instruments, bars, loops, tempi, functions), which it shares with the parser (see utils.h)
@@ -823,7 +825,7 @@ class Session
 		std::vector<std::string> instrumentColors = {"magenta", "green", "yellow", "cyan", "violet", "orchid", "orange"};
 
 		// variables (e.g. x = 5), by their names
-		std::map<std::string, variable> variables;
+		std::unordered_map<std::string, variable> variables;
 		// the kinds of definitions, for checking that a name is free (see checkNameAvailability())
 		std::map<std::string, int> structTypes = {{"bar", 1}, {"bars", 2}, {"loop", 3}, {"function", 4}, {"list", 5}};
 

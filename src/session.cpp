@@ -1357,7 +1357,7 @@ void Session::printVector(std::vector<float> v)
 }
 
 //--------------------------------------------------------------
-bool Session::isNumber(std::string str)
+bool Session::isNumber(const std::string& str)
 {
 	if (str.empty()) return false;
 	// first check if there is a hyphen in the beginning
@@ -1374,7 +1374,7 @@ bool Session::isNumber(std::string str)
 }
 
 //--------------------------------------------------------------
-bool Session::isFloat(std::string str)
+bool Session::isFloat(const std::string& str)
 {
 	if (str.empty()) return false;
 	// first check if there is a hyphen in the beginning
@@ -1467,7 +1467,7 @@ std::string Session::genStrFromVec(const std::vector<std::string>& vec)
 }
 
 //---------------------------------------------------------------
-std::vector<std::string> Session::tokenizeString(std::string str, std::string delimiter, bool addDelimiter)
+std::vector<std::string> Session::tokenizeString(const std::string& str, const std::string& delimiter, bool addDelimiter)
 {
 	size_t prev = 0, pos;
 	std::vector<std::string> tokens;

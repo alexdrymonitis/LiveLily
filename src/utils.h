@@ -2,6 +2,7 @@
 #define UTILS_H
 
 #include <string>
+#include <string_view>
 #include <map>
 #include <vector>
 #include <mutex>
@@ -79,14 +80,15 @@ inline int tieAcrossBars(Instrument& inst, int fromBar, int toBar)
 // shared by the editor, the main app and the MusicXML loader
 
 // whether a string starts with another string
-inline bool startsWith(const std::string& a, const std::string& b)
+// (string views, so that a literal, e.g. startsWith(str, "\\"), is compared without making a string of it)
+inline bool startsWith(std::string_view a, std::string_view b)
 {
 	if (a.size() < b.size()) return false;
 	return a.compare(0, b.size(), b) == 0;
 }
 
 // whether a string ends with another string
-inline bool endsWith(const std::string& a, const std::string& b)
+inline bool endsWith(std::string_view a, std::string_view b)
 {
 	if (a.size() < b.size()) return false;
 	return a.compare(a.size() - b.size(), b.size(), b) == 0;
