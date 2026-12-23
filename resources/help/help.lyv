@@ -89,6 +89,27 @@ top. A click on a terminal makes it active, so you can type
 in it.
 
 
+Commands and their arguments
+
+Every line starts with a command. A line without curly
+brackets gives all its values to its command:
+
+\print "foo" "bar"
+
+Otherwise a command takes one argument (a value, a name,
+or a command with its own arguments), its arguments in
+curly brackets, or one argument and curly brackets after
+it, inside a line as at its start, and the curly brackets
+only group them:
+
+\print {"foo" "bar"}
+\print \random {1 6}
+\print {\add {1 2} \mult {2 3}}
+
+So \print {1 2} 3 is an error, as 3 is not an argument of
+\print, while \print {1 2 3} prints all three.
+
+
 Help files
 
 Every command has a help file. Write \help and the

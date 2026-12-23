@@ -79,6 +79,9 @@ struct CmdInput
 	bool isMainCmd;
 	// true for a command inside a line, whose arguments have been evaluated before it runs (see Session::evaluateTokens())
 	bool argsEvaluated = false;
+	// true for a line written without curly brackets (outside strings), whose command takes all of it (see Session::takeLineArgs())
+	// as written, before $[x] becomes \arg {x}
+	bool writtenWithoutBrackets = false;
 };
 
 struct CmdOutput
@@ -499,8 +502,13 @@ class Session
 		CmdOutput prepareArgs(CmdInput& cmdInput, const CommandSpec& spec, int lineNum, int numLines);
 		// the name of a definition given by an expression (see CommandSpec::evaluatesName), evaluated in place of the expression
 		CmdOutput evaluateName(CmdInput& cmdInput, int lineNum, int numLines);
+		// the value of $[x], the argument at the index x (see evalArgs())
+		CmdOutput argIndexValue(const std::string& token, int lineNum, int numLines);
 		// the end of the expression that starts at start: a token, or a command with its argument and the curly brackets after it
 		size_t expressionEnd(const std::vector<std::string>& tokens, size_t start);
+		// the arguments of a command at the start of a line, from first on: all of them in a line without curly brackets, and otherwise
+		// one argument, curly brackets, or both, whose curly brackets are dropped (grouped says so), and anything after them an error
+		CmdOutput takeLineArgs(std::vector<std::string>& tokens, size_t first, const std::string& command, bool& grouped);
 		CommandHandler commandHandler(const std::string& name);
 		CmdOutput cmdTime(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdTempo(CmdInput& cmdInput, int lineNum, int numLines);

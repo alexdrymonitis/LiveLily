@@ -88,6 +88,13 @@ The inner brackets are the `CommandSpec` (mode, takesNothing, takesRest, shape, 
     A name that has no value of its own (an instrument, a group, an OSC client or server, and `\all`) stands for itself
     inside a line, as a variable stands for its value, so `\mute \violin \viola` gets the two names, and
     `\mute \random {\violin \viola}` one of them. A command that takes instrument names needs nothing else.
+    The arguments of a command follow one rule everywhere: one argument (a value, a name, or a command with its own arguments),
+    the items in curly brackets, or one argument followed by curly brackets, whose curly brackets only group and are dropped
+    (`evaluateTokens()` inside a line, `Session::takeLineArgs()` at its start, using `expressionEnd()`). The one exception is a
+    line written without curly brackets, whose command takes all of it (`\print "foo" "bar"`, `CmdInput::writtenWithoutBrackets`);
+    in a line with them, anything after the arguments is an error (`\print {1 2} 3`). A command that takes the rest takes
+    everything after it, and `$[x]` is one token (see `argIndexValue()`). A command with a shape checks its curly brackets
+    itself (see `checkArgsShape()`), and `\var` and `\x.set` take their value by the same rule.
   - `ArgsMode::raw`: as written; the handler evaluates what it needs with `evalArgs()`. For definitions that store their lines,
     such as `\bar`, `\loop` and `\function`, and for arguments that are evaluated later, every time they are used.
 - **takesNothing**: `true` if the command takes no arguments. Inside a line it takes nothing written after it, which stays in

@@ -1133,8 +1133,8 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 		}
 		else {
 			// the command at the start of the line gets the whole line as it is written
-			// and evaluates its arguments when it runs (see CommandSpec and parseCommand()), with $[x] as \arg {x}
-			std::vector<std::string> tokens = tokenizeLine(rewriteArgIndexes(str));
+			// and evaluates its arguments when it runs (see CommandSpec and parseCommand()), $[x] among them (see argIndexValue())
+			std::vector<std::string> tokens = tokenizeLine(str);
 			if (tokens.empty()) {
 				releaseEditorTraceback(lineNum);
 				return std::make_pair(0, "");
@@ -1147,6 +1147,16 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 				setEditorTraceback(3, "\\then must come after the condition, in its line or in the next", ifConditionLine);
 			}
 			CmdInput cmdInput = {tokens, std::vector<std::string>(), false, true};
+			// a line without curly brackets, as it is written, gives all its values to its command (see takeLineArgs())
+			{
+				int quoteDepth = 0;
+				bool inQuotes = false, brackets = false;
+				for (size_t q = 0; q < str.size() && !brackets; q++) {
+					if (str[q] == '"') inQuotes = stepQuotes(str, q, quoteDepth);
+					else if (!inQuotes && (str[q] == '{' || str[q] == '}')) brackets = true;
+				}
+				cmdInput.writtenWithoutBrackets = !brackets;
+			}
 			// $.traverse goes through the arguments of the function the line is in, as \list.traverse through a list
 			CmdOutput cmdOutput = (tokens[0] == "$.traverse" ? traverseArgs(tokens, lineNum, numLines) : parseCommand(cmdInput, lineNum, numLines));
 			if (cmdOutput.errorCode > 0) {
@@ -1171,6 +1181,20 @@ std::vector<std::string> Session::tokenizeLine(const std::string& input)
 	std::vector<std::string> tokens;
 	std::string token;
 	for (size_t i = 0; i < input.size(); i++) {
+		// $[x], the argument at the index x (see argIndexValue()), is one token, with what is in its square brackets
+		if (!isString && input[i] == '$' && i + 1 < input.size() && input[i+1] == '[') {
+			int depth = 0;
+			size_t j = i + 1;
+			for (; j < input.size(); j++) {
+				if (input[j] == '[') depth++;
+				else if (input[j] == ']' && --depth == 0) break;
+			}
+			if (j < input.size()) {
+				token += input.substr(i, j - i + 1);
+				i = j;
+				continue;
+			}
+		}
 		if (isspace(input.at(i))) {
 			if (input.at(i) == '\t' || input.at(i) == '\n') {
 				token += input.at(i);
@@ -2075,6 +2099,13 @@ CmdOutput Session::evalArgs(std::vector<std::string> args, int lineNum, int numL
 	std::string starError = expandListStars(interpolated, starCause);
 	if (!starError.empty()) return genErrorAt(starCause, starError);
 	for (std::string& arg : interpolated) {
+		// $[x] is the argument at the index x, evaluated as an argument is
+		if (arg.size() > 3 && arg.compare(0, 2, "$[") == 0 && arg.back() == ']') {
+			CmdOutput value = argIndexValue(arg, lineNum, numLines);
+			if (value.errorCode == 3) return value;
+			if (value.outputVec.size() == 1) arg = value.outputVec[0];
+			continue;
+		}
 		CmdOutput error = interpolateArgIndexes(arg, lineNum, numLines);
 		if (error.errorCode == 3) return error;
 		truthValue(arg);
@@ -2193,7 +2224,18 @@ size_t Session::expressionEnd(const std::vector<std::string>& tokens, size_t sta
 	if (tokens[start] == "{") return closing(start);
 	if (!isCommandToken(tokens[start])) return start + 1;
 	CommandSpec spec = commandSpec(tokens[start]);
-	if (spec.takesNothing) return start + 1;
+	// (empty curly brackets after a command that takes nothing are its arguments, none, see CommandSpec::takesNothing)
+	if (spec.takesNothing) return (start + 2 < tokens.size() && tokens[start+1] == "{" && tokens[start+2] == "}" ? start + 3 : start + 1);
+	// a command that takes the rest takes everything up to the curly bracket that closes what it is in, or to the end, unless
+	// its arguments are in curly brackets right after it (see CommandSpec::takesRest, e.g. \print \and \equal {\x 3} \less {\x 5})
+	if (spec.takesRest && start + 1 < tokens.size() && tokens[start+1] != "{") {
+		int depth = 0;
+		for (size_t i = start + 1; i < tokens.size(); i++) {
+			if (tokens[i] == "{") depth++;
+			else if (tokens[i] == "}" && --depth < 0) return i;
+		}
+		return tokens.size();
+	}
 	size_t end = start + 1;
 	if (end < tokens.size() && tokens[end] != "{" && tokens[end] != "}") {
 		bool nested = (spec.args == ArgsMode::values && isCommandToken(tokens[end]) && !commandSpec(tokens[end]).takesNothing);
@@ -2202,6 +2244,51 @@ size_t Session::expressionEnd(const std::vector<std::string>& tokens, size_t sta
 	}
 	if (end < tokens.size() && tokens[end] == "{") end = closing(end);
 	return end;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::takeLineArgs(std::vector<std::string>& tokens, size_t first, const std::string& command, bool& grouped)
+{
+	// the arguments of a command at the start of a line: a line without curly brackets gives all its values to its command (the one
+	// exception of the language, e.g. \print "foo" "bar"), and a line with them follows the rule of the arguments of any command, as
+	// evaluateTokens() collects them inside a line: one argument (a value, a name, or a command with its own arguments), the items in
+	// curly brackets, or one argument followed by curly brackets (e.g. \print {"foo" "bar"}, or \print \random {1 6}), whose curly
+	// brackets only group them, so they are dropped; anything after them is an error, as it is not an argument of the command
+	grouped = false;
+	if (std::none_of(tokens.begin() + std::min(first, tokens.size()), tokens.end(),
+				[](const std::string& t) { return t == "{" || t == "}"; })) return CmdOutput();
+	auto dropGroup = [&](size_t open) {
+		size_t end = expressionEnd(tokens, open);
+		if (end <= open + 1 || tokens[end-1] != "}") return end;
+		tokens.erase(tokens.begin() + end - 1);
+		tokens.erase(tokens.begin() + open);
+		grouped = true;
+		return end - 2;
+	};
+	size_t end = first;
+	if (first < tokens.size()) {
+		if (tokens[first] == "{") end = dropGroup(first);
+		else {
+			end = expressionEnd(tokens, first);
+			if (end < tokens.size() && tokens[end] == "{") end = dropGroup(end);
+		}
+	}
+	if (end < tokens.size()) {
+		return genErrorAt(tokens[end], command + ": " + tokens[end] + " is left after its arguments; in a line with curly brackets, a command "
+				"takes one argument, curly brackets, or one argument and curly brackets, e.g. " + command + " {1 2 3}");
+	}
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::argIndexValue(const std::string& token, int lineNum, int numLines)
+{
+	// $[x], one token as it is written (see tokenizeLine()), is the argument at the index x of the function it is in, as \arg {x}
+	// gives it, with x evaluated as any argument (e.g. $[\add \i 1]), and its value takes its place among the arguments
+	std::vector<std::string> tokens = {"\\arg", "{"};
+	for (std::string& t : tokenizeLine(token.substr(2, token.size() - 3))) tokens.push_back(std::move(t));
+	tokens.push_back("}");
+	return evalArgs(std::move(tokens), lineNum, numLines);
 }
 
 //--------------------------------------------------------------
@@ -2249,6 +2336,14 @@ CmdOutput Session::prepareArgs(CmdInput& cmdInput, const CommandSpec& spec, int 
 	}
 	if (spec.evaluatesName) return evaluateName(cmdInput, lineNum, numLines);
 	if (spec.args == ArgsMode::raw) return CmdOutput();
+	// the arguments of a command at the start of a line (see takeLineArgs()), unless the command declares a shape, which checks its
+	// curly brackets itself (see checkArgsShape())
+	if (spec.shape == ArgsShape::any && !cmdInput.writtenWithoutBrackets) {
+		bool grouped = false;
+		CmdOutput taken = takeLineArgs(cmdInput.inputVec, 1, cmdInput.inputVec[0], grouped);
+		if (taken.errorCode == 3) return taken;
+		if (grouped) cmdInput.hasBrackets = true;
+	}
 	// with values, all the arguments are evaluated (a name that has no value of its own stands for itself, see nameKinds())
 	std::vector<std::string> args(std::make_move_iterator(cmdInput.inputVec.begin()+1), std::make_move_iterator(cmdInput.inputVec.end()));
 	cmdInput.inputVec.resize(1);
@@ -11909,8 +12004,14 @@ CmdOutput Session::variableValue(const std::vector<std::string>& valueTokens, co
 	// a variable holds a value: a function given to it runs, and it gets what the function returns (e.g. \var x \pick), as any
 	// command written as an argument gives its value, and bars, loops, functions, and lists are not stored by name in variables
 	std::string token = "0";
-	if (!valueTokens.empty()) {
-		CmdOutput evaluated = evalArgs(valueTokens, lineNum, numLines);
+	// the value is taken as the arguments of a command at the start of a line (see takeLineArgs()), so it can be in curly brackets
+	// (e.g. \var x {5}, or \x.set {\add \x 1})
+	std::vector<std::string> grouped = valueTokens;
+	bool inBrackets = false;
+	CmdOutput taken = takeLineArgs(grouped, 0, command, inBrackets);
+	if (taken.errorCode == 3) return taken;
+	if (!grouped.empty()) {
+		CmdOutput evaluated = evalArgs(grouped, lineNum, numLines);
 		if (evaluated.errorCode == 3) return evaluated;
 		if (evaluated.outputVec.size() != 1) {
 			// (e.g. a bar, which gives its notes, or a list, which gives its items, as a variable holds a value, not a name)
@@ -11928,7 +12029,7 @@ CmdOutput Session::variableValue(const std::vector<std::string>& valueTokens, co
 	else if (isFloat(token) || nameKind("\\" + token) != NameKind::none || nameKind(token) != NameKind::none) {
 		var.varStr = token;
 	}
-	else if (!valueTokens.empty() && isCommandToken(valueTokens[0])) {
+	else if (!grouped.empty() && isCommandToken(grouped[0])) {
 		var.varStr = token;
 		var.isString = true;
 	}
