@@ -36,9 +36,10 @@ class FrontendHost
 		virtual void showMouseCursor(bool show) = 0;
 		virtual float frameRate() = 0;
 		virtual void setFrameRate(int framesPerSecond) = 0;
-		// the amplitude range of the oscilloscope (\scope.range), greater than 0, 1 by default
-		virtual void setScopeRange(float range) = 0;
-		virtual float scopeRange() = 0;
+		// the amplitude range of the oscilloscope (\scope.range), greater than 0, 1 by default; a front end without an oscilloscope
+		// (e.g. LiveLily-part) keeps it here, and doesn't need to implement them
+		virtual void setScopeRange(float range) { defaultScopeRange = range; }
+		virtual float scopeRange() { return defaultScopeRange; }
 		// the language of the code of a pane: 0 for LiveLily, 1 for Python (\livelily, \python)
 		virtual void setPaneLanguage(int pane, int language) = 0;
 		// opens a help file in a pane, in place of its text, or in a new pane beside it (newPane is 1) or below it (newPane is 2)
@@ -122,6 +123,10 @@ class FrontendHost
 			(void)pane; (void)keys;
 			return "there are no panes to unbind keys in";
 		}
+
+	private:
+		// the range of the oscilloscope of a front end that doesn't have one (see setScopeRange())
+		float defaultScopeRange = 1;
 };
 
 #endif
