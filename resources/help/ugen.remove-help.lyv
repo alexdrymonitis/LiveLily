@@ -1,0 +1,13 @@
+\foo.remove takes a stage out of the stack of a ugen, by the
+name LiveLily prints for it, as \instname.remove does (see
+\help \instname.remove):
+
+\ugen foo {sine lowpass}
+\foo.remove lowpass
+
+Removing its last tone generator leaves its filters and
+effects without sound to process, with a warning, until one
+is added with \foo.stack. To remove the whole stack, see
+\help \ugen.clear.
+
+See also \help \ugen.

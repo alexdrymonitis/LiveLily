@@ -1846,7 +1846,7 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 			[](Session& s, CmdInput& in, int l, int n) { return s.isGroup(in.inputVec, l, n); }, nullptr},
 		// a ugen's methods take values (e.g. \foo.sineloop freq 220), play and stop take nothing, and stack takes a list of classes
 		// (its other methods are the stages of its stack, see isUgen())
-		{NameKind::ugen, "a ugen", true, {"amp", "freq", "out", "pan", "play", "rec", "stack", "stop"},
+		{NameKind::ugen, "a ugen", true, {"amp", "clear", "freq", "out", "pan", "play", "rec", "remove", "stack", "stop"},
 			{{"", standsForItself}, {"*", {A::values}}, {"play", takesNone}, {"stop", takesNone}, {"freq", takesNone}, {"stack", {A::values, false, false, S::list}}}, true,
 			[](Session& s, const std::string& n) { return s.ugens.count(n) > 0; },
 			[](Session& s, CmdInput& in, int, int) { return s.isUgen(in.inputVec); },
@@ -4269,6 +4269,35 @@ std::pair<bool, CmdOutput> Session::isUgen(std::vector<std::string>& commands)
 #endif
 		ugen.pan = position;
 		ugen.panUgen = (byUgen ? args[0] : std::string());
+		return std::make_pair(true, CmdOutput());
+	}
+	if (method == "remove" || method == "clear") {
+		// a stage of its stack, with a warning if filters and effects are left without a tone generator, or the whole stack
+		// (as \instname.remove and \instname.clear), which stack makes again
+		if (method == "clear") {
+			if (!args.empty()) return std::make_pair(true, genErrorAt(args[0], "clear takes no arguments, it clears the stack of " + ugenName));
+#ifdef USEPYO
+			sharedData.pyo.eval("_livelily_ugen_remove_('" + plainName + "')");
+#endif
+			ugen.stages.clear();
+			ugen.playing = false;
+			return std::make_pair(true, CmdOutput());
+		}
+		if (args.size() != 1) return std::make_pair(true, genError("remove takes the name of a stage of the stack, e.g. " + ugenName + ".remove lowpass"));
+		auto stage = std::find_if(ugen.stages.begin(), ugen.stages.end(), [&](const Instrument::PyoStage& s) { return s.name == args[0]; });
+		if (stage == ugen.stages.end()) {
+			std::string names;
+			for (const Instrument::PyoStage& s : ugen.stages) names += (names.empty() ? "" : ", ") + s.name;
+			return std::make_pair(true, genErrorAt(args[0], args[0] + ": " + ugenName + " has no such stage in its stack, its stages are " + names));
+		}
+#ifdef USEPYO
+		std::string answer = sharedData.pyo.eval("_livelily_stack_remove_stage_('" + plainName + "', '" + args[0] + "')");
+		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("remove: " + answer.substr(7)));
+		ugen.stages.erase(stage);
+		if (answer == "nosource") return std::make_pair(true, genWarning(noSourceWarning(ugen.stages, ugenName, false)));
+#else
+		ugen.stages.erase(stage);
+#endif
 		return std::make_pair(true, CmdOutput());
 	}
 	if (method == "out") {
@@ -9180,6 +9209,14 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						}
 						bank = stoi(commands[4]);
 					}
+					// a stack starts with a SoundFont or with ugen, so an instrument whose stack is made with ugen can't play a SoundFont
+					// (one whose stack is made on its SoundFont can load another, which goes through the stack)
+					if (!sharedData.instruments[lastInstrumentIndex].pyoStack.empty() && sharedData.instruments[lastInstrumentIndex].soundFontSlot < 0 &&
+							stackHasSource(sharedData.instruments[lastInstrumentIndex].getName())) {
+						const std::string instName = sharedData.instruments[lastInstrumentIndex].getName();
+						return std::make_pair(instrumentExists, genError("\\" + instName + " has a stack made with ugen, so it can't play a SoundFont, "
+									"as a stack starts with a SoundFont or with ugen"));
+					}
 					// the instrument plays on its own channel of the SoundFont synthesizer, which it keeps if it loads another SoundFont
 					int channel = sharedData.instruments[lastInstrumentIndex].getSoundFontChannel();
 					// the SoundFonts play through the audio output of LiveLily (see SoundFontPlayer::render()), which starts if it hasn't
@@ -9188,22 +9225,39 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					if (!error.empty()) {
 						return std::make_pair(instrumentExists, genError(error));
 					}
-					// where it plays, and its position, if they were set before it loaded a SoundFont (see \instname.out and \instname.pan)
-					if (sharedData.instruments[lastInstrumentIndex].out != 0) {
-						error = sharedData.soundFonts.setDestination(channel, sharedData.instruments[lastInstrumentIndex].out);
+					Instrument& soundFontInst = sharedData.instruments[lastInstrumentIndex];
+					// a SoundFont that goes through the stack already (another SoundFont loaded), stays in its slot (see routeSoundFont())
+					bool throughStack = (soundFontInst.soundFontSlot >= 0);
+					if (throughStack) {
+						error = sharedData.soundFonts.setDestination(channel, SoundFontPlayer::toStack + soundFontInst.soundFontSlot);
 						if (!error.empty()) return std::make_pair(instrumentExists, genError(error));
 					}
-					if (sharedData.instruments[lastInstrumentIndex].pan != 0) {
-						sharedData.soundFonts.setPan(channel, (int)std::lround((sharedData.instruments[lastInstrumentIndex].pan + 1.0) * 63.5));
+					// where it plays, and its position, if they were set before it loaded a SoundFont (see \instname.out and \instname.pan)
+					else if (soundFontInst.out != 0) {
+						error = sharedData.soundFonts.setDestination(channel, soundFontInst.out);
+						if (!error.empty()) return std::make_pair(instrumentExists, genError(error));
 					}
-					sharedData.instruments[lastInstrumentIndex].setSoundFontChannel(channel);
+					soundFontInst.setSoundFontChannel(channel);
+					// its position, if it was set before it loaded a SoundFont (see \instname.pan)
+					if (!throughStack) {
+						error = placeSoundFont(soundFontInst);
+						if (!error.empty()) return std::make_pair(instrumentExists, genError(error));
+					}
 					// its level, if it was set before it loaded a SoundFont (see \instname.level)
-					if (sharedData.instruments[lastInstrumentIndex].level >= 0) sharedData.soundFonts.setLevel(channel, sharedData.instruments[lastInstrumentIndex].level);
+					if (!throughStack && soundFontInst.level >= 0) sharedData.soundFonts.setLevel(channel, soundFontInst.level);
 					// and its bend range (see \instname.bendrange)
 					sharedData.soundFonts.setBendRange(channel, sharedData.instruments[lastInstrumentIndex].bendRange);
 					// the instrument sends MIDI, which the sequencer sends to its SoundFont instead of a MIDI port
 					sharedData.instruments[lastInstrumentIndex].setMidi(true);
 					sharedData.instruments[lastInstrumentIndex].setSendMIDI(true);
+					// a stack of filters and effects without a source (see \instname.remove) has the SoundFont as its first stage
+					if (!throughStack && !soundFontInst.pyoStack.empty()) {
+						CmdOutput routed = routeSoundFont(soundFontInst);
+						if (routed.errorCode == 3) return std::make_pair(instrumentExists, routed);
+						std::string stages;
+						for (const Instrument::PyoStage& stage : soundFontInst.pyoStack) stages += (stages.empty() ? "" : ", ") + stage.name;
+						return std::make_pair(instrumentExists, genNote("the SoundFont goes first in the stack of \\" + soundFontInst.getName() + ": " + stages));
+					}
 				}
 				else if (commands[1].compare("sendto") == 0) {
 					if (!hasDot) {
@@ -9377,8 +9431,9 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					inst.level = stoi(commands[2]);
 					// to all that it plays with: its SoundFont, its MIDI port, and its stack of pyo
 					bool applied = false;
+					// (a SoundFont that goes through the stack is at the level of the stack, see Session::routeSoundFont())
 					if (inst.getSoundFontChannel() >= 0) {
-						sharedData.soundFonts.setLevel(inst.getSoundFontChannel(), inst.level);
+						if (inst.soundFontSlot < 0) sharedData.soundFonts.setLevel(inst.getSoundFontChannel(), inst.level);
 						applied = true;
 					}
 					else if (inst.isMidi() && inst.getMidiPort() >= 0 && midi->isOpen(inst.getMidiPort())) {
@@ -9410,6 +9465,19 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 						return std::make_pair(instrumentExists, genError("\"pan\" takes one argument, left, center, right, a position from -1 (left) to 1 (right), or a ugen"));
 					}
 					return std::make_pair(instrumentExists, setPan(lastInstrumentIndex, commands[2]));
+				}
+				else if (commands[1] == "remove" || commands[1] == "clear") {
+					// a stage of its stack, or the whole stack and its SoundFont (see Session::removeStackStage() and clearStack())
+					if (!hasDot) {
+						return std::make_pair(instrumentExists, genError("\"" + commands[1] + "\" is a method, must be concatenated to instrument name with a dot"));
+					}
+					const std::string owner = "\\" + sharedData.instruments[lastInstrumentIndex].getName();
+					if (commands[1] == "clear") {
+						if (commands.size() != 2) return std::make_pair(instrumentExists, genErrorAt(commands[2], "clear takes no arguments, it clears the stack of " + owner + " and its SoundFont"));
+						return std::make_pair(instrumentExists, clearStack(lastInstrumentIndex));
+					}
+					if (commands.size() != 3) return std::make_pair(instrumentExists, genError("remove takes the name of a stage of the stack, e.g. " + owner + ".remove lowpass"));
+					return std::make_pair(instrumentExists, removeStackStage(lastInstrumentIndex, commands[2]));
 				}
 				else if (commands[1].compare("out") == 0) {
 					// the channels the instrument plays from, see Session::setOut()

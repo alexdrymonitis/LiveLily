@@ -68,6 +68,8 @@ class Instrument
 			std::vector<std::pair<std::string, std::string>> values;
 		};
 		std::vector<PyoStage> pyoStack;
+		// the slot of its SoundFont in the input of Pyo, when the SoundFont goes through its stack (see Session::routeSoundFont()), or -1
+		int soundFontSlot = -1;
 		// whether an attribute of its stack follows an envelope (e.g. \violin.fm index \myenv), which every note starts (see \env)
 		bool pyoEnvelopes = false;
 		// the most notes the stack plays at once (see \instname.stack), set when it is made

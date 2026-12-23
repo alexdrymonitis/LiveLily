@@ -1,0 +1,11 @@
+\instname.clear removes the whole stack of an instrument
+and its SoundFont, so that it plays neither, and can be
+given a stack with \instname.ugen, or a SoundFont with
+\instname.sndfont, again:
+
+\inst1.clear
+
+It takes no arguments. To remove one stage of the stack,
+see \help \instname.remove.
+
+See also \help \insts.

@@ -1,0 +1,10 @@
+\foo.clear removes the whole stack of a ugen, which stops,
+and is given a stack again with \foo.stack:
+
+\foo.clear
+\foo.stack {triangle}
+
+It takes no arguments. To remove one stage, see \help
+\ugen.remove.
+
+See also \help \ugen.

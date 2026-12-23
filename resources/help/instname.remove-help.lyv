@@ -1,0 +1,20 @@
+\instname.remove takes a stage out of the stack of an
+instrument, by the name LiveLily prints for it (e.g.
+lowpass, lowpass2, or soundfont):
+
+\inst1.ugen {sine lowpass freeverb}
+\inst1.remove lowpass
+
+The stages after it take the sound of the stages before it.
+soundfont is the SoundFont of the instrument (see \help
+\instname.stack), which the instrument doesn't play any
+more once it is removed.
+
+Removing the last source of a stack (its last tone
+generator, or soundfont) leaves its filters and effects
+without sound to process, with a warning, until a tone
+generator is added with \instname.stack, or a SoundFont
+with \instname.sndfont, which goes first. To remove the
+whole stack, see \help \instname.clear.
+
+See also \help \insts.

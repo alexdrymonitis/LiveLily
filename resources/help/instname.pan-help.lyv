@@ -8,7 +8,10 @@ SoundFont (see \help \instname.sndfont), from -1 (left) to
 \inst1.pan 0.3
 
 The two channels play at equal power, so the instrument is
-as loud wherever it is.
+as loud wherever it is. A SoundFont with a position is mixed
+to one (its left and right), and placed as a stack is; in
+the center, it plays in its own stereo. The SoundFonts of 8
+instruments can have a position.
 
 A ugen can move it, with its signal: -1 is left, 0 the
 center, and 1 right, so a ugen of the full range (e.g. a
@@ -22,8 +25,8 @@ The ugen doesn't need to play, and isn't heard: a copy of
 it moves the instrument, which follows the changes of the
 ugen (e.g. \lfo.sine freq 1). The stack moves with every
 sample of the signal, and the SoundFont with its value at
-every frame of the screen. A position stops the ugen from
-moving it.
+every frame of the screen, smoothly over every buffer of
+the audio. A position stops the ugen from moving it.
 
 An instrument that plays from one channel alone (e.g.
 \inst1.out 3) has no position. A pan set before the

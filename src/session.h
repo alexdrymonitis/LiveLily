@@ -339,6 +339,27 @@ class Session
 		std::string outputChannels(std::vector<std::string> args, const std::string& owner, int& destination);
 		// \instname.out: where an instrument plays, its stack and its SoundFont
 		CmdOutput setOut(int instNdx, std::vector<std::string> args);
+		// the SoundFont of an instrument goes through a stack made on it, as its first stage, soundfont (see \instname.stack), in a slot
+		// of the input of Pyo (see SoundFontPlayer::toStack), and its level, pan, and channels are those of the stack; freed when the stack
+		// is made again, or the instrument is removed, when the SoundFont plays from its own channels again
+		CmdOutput routeSoundFont(Instrument& inst);
+		// the position of the SoundFont of an instrument that doesn't go through a stack: its pan, or the value of the ugen that moves it
+		// (see updatePans()), or none in the center, where it plays in its own stereo (see SoundFontPlayer::setPosition()), or an error
+		std::string placeSoundFont(Instrument& inst);
+		void freeSoundFontSlot(Instrument& inst);
+		std::string soundFontStageNote(Instrument& inst);
+		// \instname.remove stage: a stage taken out of the stack of an instrument, soundfont its SoundFont, which it doesn't play any more
+		// (see releaseSoundFont()), with a warning if filters or effects are left without a tone generator or a SoundFont
+		CmdOutput removeStackStage(int instNdx, const std::string& stageName);
+		// \instname.clear: the stack of an instrument, and its SoundFont, all gone
+		CmdOutput clearStack(int instNdx);
+		void releaseSoundFont(Instrument& inst);
+		// whether the stack of an instrument or a ugen has a tone generator (or a SoundFont), for the warnings of remove, and for
+		// a SoundFont, which an instrument can play only if its stack has none (and then goes first)
+		bool stackHasSource(const std::string& name);
+		// the warning of filters and effects left without a source, by the name with its backslash, and the method that adds one
+		std::string noSourceWarning(const std::vector<Instrument::PyoStage>& stack, const std::string& owner, bool instrument);
+		std::vector<bool> soundFontSlots = std::vector<bool>(SoundFontPlayer::stackSlots, false);
 		// whether a name is the name of a stage of a stack: the name of a class of pyo_classes.cpp, numbered or not (e.g. lowpass2)
 		bool isPyoStageName(const std::string& name);
 		// whether the Python code of the stacks, and of each class, has been run in the interpreter

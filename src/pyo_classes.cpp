@@ -689,6 +689,24 @@ class _LiveLilyStack:
 				return stage
 		raise KeyError("no stage called " + name)
 
+	def hasSource(self):
+		return any(s["generator"] for s in self.stages)
+
+	def removeStage(self, name):
+		# a stage taken out of the stack (see \instname.remove), silent at once, and the stack routed without it; the answer is
+		# source if the stack has a tone generator still, nosource if it has filters and effects without one, or empty
+		stage = self.stage(name)
+		_livelily_halt_(stage["obj"])
+		self.stages.remove(stage)
+		for key in [k for k in self.follow if k[0] == name]:
+			del self.follow[key]
+		for key in [k for k in self.envs if k[0] == name]:
+			del self.envs[key]
+		self.route()
+		if not self.stages:
+			return "empty"
+		return "source" if self.hasSource() else "nosource"
+
 	def add(self, name, cls, inner, path=None):
 		# a filter or an effect takes an input, which its class has without a default value
 		params = _livelily_inspect_.signature(cls).parameters
@@ -743,6 +761,11 @@ class _LiveLilyStack:
 		elif self.voiced:
 			self.mix = sum(self.voiced[1:], self.voiced[0])
 			last = self.mix
+		elif any(not s["generator"] for s in self.stages):
+			# filters and effects without a tone generator (see removeStage()) process silence, until one is added
+			if getattr(self, "silence", None) is None:
+				self.silence = Sig(0)
+			last = self.silence
 		for s in self.stages:
 			if not s["generator"]:
 				if last is not None:
@@ -868,6 +891,13 @@ class _LiveLilyUgen(_LiveLilyStack):
 		control = _livelily_controls_.get(self.name)
 		if control is not None:
 			control.set(name, attr, value)
+
+	def removeStage(self, name):
+		answer = _LiveLilyStack.removeStage(self, name)
+		control = _livelily_controls_.get(self.name)
+		if control is not None:
+			control.attach()
+		return answer
 
 	def setEnv(self, name, attr, expression, envNames, copy):
 		_LiveLilyStack.setEnv(self, name, attr, expression, envNames, copy)
@@ -1068,6 +1098,10 @@ def _livelily_ugen_remove_(name):
 		if isinstance(ugen, _LiveLilyUgen):
 			ugen.remove()
 			del globals()[name]
+		# a control of the ugen goes silent, until the ugen has a stack again (see _LiveLilyControl)
+		control = _livelily_controls_.get(name)
+		if control is not None:
+			control.attach()
 		return ""
 	except Exception as e:
 		return "error: " + str(e)
@@ -1344,11 +1378,68 @@ def _livelily_stack_(name, voices=1):
 		globals()[name] = stack
 	return stack
 
+class _LiveLilySoundFont(PyoObject):
+	# the sound of the SoundFont of an instrument that goes through its stack (see \instname.stack), which LiveLily renders into two inputs
+	# of the server (its left and right, see SoundFontPlayer::render()), mixed to one stream, as a stack is: a tone generator of the stack
+	# that the notes of the stack don't play, as the sequencer plays them on the SoundFont, so setFreq() and setAmp() do nothing
+	def __init__(self, chnl, mul=1, add=0):
+		PyoObject.__init__(self, mul, add)
+		self._input = Input(chnl=[chnl, chnl + 1])
+		# its left and right summed at 0.85, as a SoundFont with a position (see SoundFontPlayer::monoMix)
+		self._mix = Mix(self._input, voices=1, mul=0.85)
+		self._inner = [self._input, self._mix]
+		self._base_objs = self._mix.getBaseObjects()
+	def setFreq(self, freq):
+		pass
+	def setAmp(self, amp):
+		pass
+	def play(self, dur=0, delay=0):
+		for o in self._inner:
+			o.play(dur, delay)
+		return PyoObject.play(self, dur, delay)
+	def stop(self, wait=0):
+		for o in self._inner:
+			o.stop(wait)
+		return PyoObject.stop(self, wait)
+	def out(self, chnl=0, inc=1, dur=0, delay=0):
+		for o in self._inner:
+			o.play(dur, delay)
+		return PyoObject.out(self, chnl, inc, dur, delay)
+
+class _LiveLilyNoAttributes:
+	# the inner object of a stage without attributes (see _livelily_stack_soundfont_())
+	pass
+
+def _livelily_stack_soundfont_(name, chnl, voices):
+	# the SoundFont of an instrument as the first stage of its stack, a tone generator, made with the stack if it has none
+	# (see \instname.stack), reading the inputs chnl and chnl + 1 of the server; it has no attributes, as its level is the level of
+	# the instrument (see \instname.level)
+	try:
+		stack = _livelily_stack_(name, voices)
+		obj = _LiveLilySoundFont(chnl)
+		stage = {"name": "soundfont", "obj": obj, "inner": _LiveLilyNoAttributes(), "generator": True, "cls": None, "path": None, "innerName": None}
+		stack.stages.insert(0, stage)
+		stack.route()
+		return "\n".join(stack.attributes(stage))
+	except Exception as e:
+		return "error: " + str(e)
+
 def _livelily_stack_add_(name, stage, cls, inner, voices, path=None):
 	try:
 		return "\n".join(_livelily_stack_(name, voices).add(stage, cls, inner, path))
 	except Exception as e:
 		return "error: " + str(e)
+
+def _livelily_stack_remove_stage_(name, stage):
+	# a stage taken out of the stack of an instrument or a ugen (see _LiveLilyStack.removeStage())
+	try:
+		return globals()[name].removeStage(stage)
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_stack_has_source_(name):
+	stack = globals().get(name)
+	return "1" if isinstance(stack, _LiveLilyStack) and stack.hasSource() else "0"
 
 def _livelily_stack_set_(name, stage, attr, value):
 	try:

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <fluidsynth.h>
 #include "soundfont.h"
 
@@ -15,8 +16,9 @@ SoundFontPlayer::~SoundFontPlayer()
 //--------------------------------------------------------------
 bool SoundFontPlayer::makeSynth()
 {
-	// a group for every destination: every pair of neighbouring channels of the output, and every channel alone (see groupOf())
-	int wanted = groupsFor(outputChannels);
+	// a group for every destination: every pair of neighbouring channels of the output, every channel alone, and every slot of the
+	// SoundFonts that go through stacks of Pyo (see groupOf())
+	int wanted = allGroupsFor(outputChannels);
 	fluid_settings_t* fluidSettings = (fluid_settings_t*)settings;
 	fluid_settings_setint(fluidSettings, "synth.audio-groups", wanted);
 	fluid_settings_setint(fluidSettings, "synth.audio-channels", wanted);
@@ -79,10 +81,19 @@ int SoundFontPlayer::groupsFor(int outputs)
 //--------------------------------------------------------------
 int SoundFontPlayer::groupOf(int destination)
 {
-	// the pairs first, from the pair of the first two channels (group 0), and then the channels alone
+	// the pairs first, from the pair of the first two channels (group 0), then the channels alone, and then the slots of the stacks
 	// a destination the output doesn't have plays from the first two channels
 	int outs = std::max(1, outputChannels);
-	if (outs == 1 || groups != groupsFor(outs)) return 0;
+	if (groups != allGroupsFor(outs)) return 0;
+	if (destination >= toPan) {
+		int slot = destination - toPan;
+		return (slot < panSlots ? groupsFor(outs) + stackSlots + slot : 0);
+	}
+	if (destination >= toStack) {
+		int slot = destination - toStack;
+		return (slot < stackSlots ? groupsFor(outs) + slot : 0);
+	}
+	if (outs == 1) return 0;
 	if (destination <= 0) {
 		int first = (destination == 0 ? 1 : -destination);
 		return (first + 1 <= outs ? first - 1 : 0);
@@ -126,8 +137,6 @@ bool SoundFontPlayer::selectProgram(int channel, const ChannelProgram& program)
 	fluid_synth_pitch_wheel_sens((fluid_synth_t*)synth, channel, program.bendRange);
 	// the level of the instrument, on every channel it gets (see setLevel())
 	if (program.level >= 0) fluid_synth_cc((fluid_synth_t*)synth, channel, 7, program.level);
-	// and its pan (see setPan()), center if it has none
-	fluid_synth_cc((fluid_synth_t*)synth, channel, 10, program.pan >= 0 ? program.pan : 64);
 	return true;
 }
 
@@ -147,8 +156,7 @@ bool SoundFontPlayer::placeInstrument(int handle)
 			channelOf[h] = -1;
 		}
 	}
-	auto destination = destinations.find(handle);
-	int to = (destination != destinations.end() ? destination->second : 0);
+	int to = routedDestination(handle);
 	int c = takeChannel(to);
 	if (c < 0) return false;
 	channelOf[handle] = c;
@@ -170,7 +178,7 @@ void SoundFontPlayer::setOutputs(int sampleRate, int numOutputChannels)
 	if (numOutputChannels > 0) outputChannels = numOutputChannels;
 	if (sampleRate > 0) outputRate = sampleRate;
 	if (!synth) return;
-	int wantedGroups = groupsFor(outputChannels);
+	int wantedGroups = allGroupsFor(outputChannels);
 	if ((outputRate <= 0 || outputRate == synthRate) && wantedGroups == groups) return;
 	// the audio thread plays silence from now (see render()), and the synthesizer is made again
 	ready = false;
@@ -198,16 +206,32 @@ void SoundFontPlayer::setOutputs(int sampleRate, int numOutputChannels)
 }
 
 //--------------------------------------------------------------
-void SoundFontPlayer::render(float* out, int numFrames, int numOutputChannels)
+void SoundFontPlayer::render(float* out, int numFrames, int numOutputChannels, double* pyoIn, int pyoInChannels, int pyoFirstInput)
 {
-	if (!ready || numOutputChannels < 1) return;
+	// the inputs of the slots in the input of Pyo are silent when the synthesizer doesn't render, so that they don't repeat the last buffer
+	auto silentSlots = [&]() {
+		if (!pyoIn) return;
+		for (int i = 0; i < numFrames; i++) {
+			for (int c = 0; c < stackSlots * 2 && pyoFirstInput + c < pyoInChannels; c++) pyoIn[(size_t)i * pyoInChannels + pyoFirstInput + c] = 0.0;
+		}
+	};
+	if (!ready || numOutputChannels < 1) {
+		silentSlots();
+		return;
+	}
 	// a note or a SoundFont being loaded holds the synthesizer for a moment, which is waited for
 	// but while it is made again (see setOutputs(), which sets ready to false), this buffer is silent, so that the audio thread doesn't wait
 	std::unique_lock<std::mutex> lock(synthMutex, std::try_to_lock);
 	if (!lock.owns_lock()) {
-		if (!ready) return;
+		if (!ready) {
+			silentSlots();
+			return;
+		}
 		lock.lock();
-		if (!ready) return;
+		if (!ready) {
+			silentSlots();
+			return;
+		}
 	}
 	fluid_synth_t* fluidSynth = (fluid_synth_t*)synth;
 	const float equalPower = 0.70710678f;
@@ -217,11 +241,60 @@ void SoundFontPlayer::render(float* out, int numFrames, int numOutputChannels)
 		for (std::vector<float>& buffer : groupBuffers) std::fill(buffer.begin(), buffer.begin() + frames, 0.0f);
 		fluid_synth_process(fluidSynth, frames, (int)effectPointers.size(), effectPointers.data(), (int)dryPointers.size(), dryPointers.data());
 		float* first = out + (size_t)done * numOutputChannels;
-		// the groups of the pairs of neighbouring channels, and then of the channels alone (see groupOf())
-		int pairs = (groups == groupsFor(numOutputChannels) && numOutputChannels >= 2 ? numOutputChannels - 1 : 0);
+		// the groups of the pairs of neighbouring channels, of the channels alone, and of the slots of the stacks (see groupOf())
+		bool laidOut = (groups == allGroupsFor(numOutputChannels));
+		int speakerGroups = (laidOut ? groupsFor(numOutputChannels) : groups);
+		int stackGroupsEnd = (laidOut ? speakerGroups + stackSlots : groups);
+		int pairs = (laidOut && numOutputChannels >= 2 ? numOutputChannels - 1 : 0);
 		for (int group = 0; group < groups; group++) {
 			const float* left = dryPointers[group * 2];
 			const float* right = dryPointers[group * 2 + 1];
+			// a pan slot, mixed to one (see monoMix), at its position between the two
+			// channels of its destination (or to its one channel), at equal power, its gains moving from where they were over the frames
+			if (group >= stackGroupsEnd) {
+				int slot = group - stackGroupsEnd;
+				int destination = panOut[slot].load();
+				double angle = (std::clamp((double)panPosition[slot].load(), -1.0, 1.0) + 1.0) * 0.7853981633974483;
+				float targetLeft = (float)std::cos(angle), targetRight = (float)std::sin(angle);
+				if (panFresh[slot].exchange(false)) {
+					panLeft[slot] = targetLeft;
+					panRight[slot] = targetRight;
+				}
+				float stepLeft = (targetLeft - panLeft[slot]) / (float)std::max(1, frames);
+				float stepRight = (targetRight - panRight[slot]) / (float)std::max(1, frames);
+				float* frame = first;
+				if (numOutputChannels < 2) {
+					for (int i = 0; i < frames; i++, frame += numOutputChannels) frame[0] += 0.5f * (left[i] + right[i]);
+				}
+				else if (destination > 0 && destination <= numOutputChannels) {
+					for (int i = 0; i < frames; i++, frame += numOutputChannels) frame[destination - 1] += equalPower * (left[i] + right[i]);
+				}
+				else {
+					int firstChannel = (destination < 0 && -destination + 1 <= numOutputChannels ? -destination - 1 : 0);
+					for (int i = 0; i < frames; i++, frame += numOutputChannels) {
+						panLeft[slot] += stepLeft;
+						panRight[slot] += stepRight;
+						float mono = monoMix * (left[i] + right[i]);
+						frame[firstChannel] += mono * panLeft[slot];
+						frame[firstChannel + 1] += mono * panRight[slot];
+					}
+				}
+				panLeft[slot] = targetLeft;
+				panRight[slot] = targetRight;
+				continue;
+			}
+			// a slot of a stack goes to its two inputs of Pyo, which its stack reads (see _LiveLilySoundFont in pyo_classes.cpp), and nowhere else
+			if (group >= speakerGroups) {
+				if (!pyoIn) continue;
+				int input = pyoFirstInput + (group - speakerGroups) * 2;
+				if (input + 1 >= pyoInChannels) continue;
+				for (int i = 0; i < frames; i++) {
+					double* frame = pyoIn + (size_t)(done + i) * pyoInChannels + input;
+					frame[0] = left[i];
+					frame[1] = right[i];
+				}
+				continue;
+			}
 			// a pair plays the left and right of its group from its two channels, as the synthesizer makes them, and a channel alone
 			// plays them together, at equal power; a mono output plays them together, and a destination the output doesn't have
 			// (e.g. after it has fewer channels) plays from the first two channels
@@ -298,11 +371,87 @@ std::string SoundFontPlayer::assign(const std::string& path, int bank, int prese
 }
 
 //--------------------------------------------------------------
+void SoundFontPlayer::release(int handle)
+{
+	std::lock_guard<std::mutex> channels(channelMutex);
+	if (handle < 0 || handle >= numChannels) return;
+	std::lock_guard<std::mutex> lock(synthMutex);
+	std::vector<int> handles = {handle};
+	auto voices = voiceHandles.find(handle);
+	if (voices != voiceHandles.end()) handles.insert(handles.end(), voices->second.begin(), voices->second.end());
+	for (int h : handles) {
+		if (h >= 0 && h < numChannels && channelOf[h] >= 0) {
+			if (synth) fluid_synth_all_sounds_off((fluid_synth_t*)synth, channelOf[h]);
+			channelTaken[channelOf[h]] = false;
+			channelOf[h] = -1;
+		}
+		voiceOwners.erase(h);
+	}
+	voiceHandles.erase(handle);
+	programs.erase(handle);
+	destinations.erase(handle);
+	auto slot = panSlotOf.find(handle);
+	if (slot != panSlotOf.end()) {
+		panTaken[slot->second] = false;
+		panSlotOf.erase(slot);
+	}
+}
+
+//--------------------------------------------------------------
+int SoundFontPlayer::routedDestination(int handle)
+{
+	auto slot = panSlotOf.find(handle);
+	if (slot != panSlotOf.end()) return toPan + slot->second;
+	auto destination = destinations.find(handle);
+	return (destination != destinations.end() ? destination->second : 0);
+}
+
+//--------------------------------------------------------------
+std::string SoundFontPlayer::setPosition(int handle, double position)
+{
+	std::lock_guard<std::mutex> channels(channelMutex);
+	if (handle < 0) return "";
+	auto slot = panSlotOf.find(handle);
+	if (std::isnan(position)) {
+		// in the stereo of its SoundFont again, in the group of its destination
+		if (slot == panSlotOf.end()) return "";
+		panTaken[slot->second] = false;
+		panSlotOf.erase(slot);
+	}
+	else if (slot != panSlotOf.end()) {
+		// another position, which the audio thread moves to over a buffer
+		panPosition[slot->second] = (float)position;
+		return "";
+	}
+	else {
+		auto free = std::find(panTaken.begin(), panTaken.end(), false);
+		if (free == panTaken.end()) return "the SoundFonts of " + std::to_string(panSlots) + " instruments have a position already, which is the most";
+		int taken = (int)(free - panTaken.begin());
+		panTaken[taken] = true;
+		panSlotOf[handle] = taken;
+		auto destination = destinations.find(handle);
+		panOut[taken] = (destination != destinations.end() ? destination->second : 0);
+		panPosition[taken] = (float)position;
+		panFresh[taken] = true;
+	}
+	if (!synth || programs.find(handle) == programs.end()) return "";
+	std::lock_guard<std::mutex> lock(synthMutex);
+	if (!placeInstrument(handle)) return "no more channels for SoundFonts in this destination of the output";
+	return "";
+}
+
+//--------------------------------------------------------------
 std::string SoundFontPlayer::setDestination(int handle, int destination)
 {
 	std::lock_guard<std::mutex> channels(channelMutex);
 	if (handle < 0) return "";
 	destinations[handle] = destination;
+	// an instrument with a position stays in its pan slot, which plays to its new destination
+	auto slot = panSlotOf.find(handle);
+	if (slot != panSlotOf.end()) {
+		panOut[slot->second] = destination;
+		return "";
+	}
 	if (!synth || programs.find(handle) == programs.end()) return "";
 	std::lock_guard<std::mutex> lock(synthMutex);
 	if (!placeInstrument(handle)) return "no more channels for SoundFonts in this destination of the output";
@@ -316,8 +465,7 @@ int SoundFontPlayer::voiceChannel(int handle, int voice)
 	std::lock_guard<std::mutex> channels(channelMutex);
 	auto program = programs.find(handle);
 	if (program == programs.end() || !synth) return handle;
-	auto destination = destinations.find(handle);
-	int to = (destination != destinations.end() ? destination->second : 0);
+	int to = routedDestination(handle);
 	std::vector<int>& voices = voiceHandles[handle];
 	while ((int)voices.size() < voice) {
 		// without free handles or channels, the voice plays on the channel of the instrument
@@ -404,27 +552,6 @@ bool SoundFontPlayer::setLevel(int handle, int level)
 	if (voices != voiceHandles.end()) handles.insert(handles.end(), voices->second.begin(), voices->second.end());
 	for (int h : handles) {
 		if (channelOf[h] >= 0) fluid_synth_cc((fluid_synth_t*)synth, channelOf[h], 7, program->second.level);
-	}
-	return true;
-}
-
-//--------------------------------------------------------------
-bool SoundFontPlayer::setPan(int handle, int pan)
-{
-	std::lock_guard<std::mutex> channels(channelMutex);
-	std::lock_guard<std::mutex> lock(synthMutex);
-	auto program = programs.find(handle);
-	if (program == programs.end()) return false;
-	int value = (pan < 0 ? -1 : std::max(0, std::min(127, pan)));
-	if (program->second.pan == value) return true;
-	program->second.pan = value;
-	if (!synth) return true;
-	// on the channel of the instrument and of its voices, as its level (see setLevel())
-	std::vector<int> handles = {handle};
-	auto voices = voiceHandles.find(handle);
-	if (voices != voiceHandles.end()) handles.insert(handles.end(), voices->second.begin(), voices->second.end());
-	for (int h : handles) {
-		if (channelOf[h] >= 0) fluid_synth_cc((fluid_synth_t*)synth, channelOf[h], 10, value >= 0 ? value : 64);
 	}
 	return true;
 }

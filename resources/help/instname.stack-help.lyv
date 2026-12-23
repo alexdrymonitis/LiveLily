@@ -1,11 +1,32 @@
 \instname.stack adds classes of Pyo, or ugens, to the stack
 an instrument has, after the ones already in it. The stack
-is made with \instname.ugen (see its help), and stack
-before it is an error. This needs a LiveLily built with
-Python and pyo:
+is made with \instname.ugen (see its help), or on the
+SoundFont of the instrument (see \help \instname.sndfont),
+and stack before them is an error. This needs a LiveLily
+built with Python and pyo:
 
 \inst1.ugen {sineloop lowpass}
 \inst1.stack freeverb
+
+With a SoundFont, the stack is made on it, and the
+SoundFont is its first stage, soundfont, which the filters
+and effects after it go through, e.g. a reverb:
+
+\inst1.sndfont "/usr/share/sounds/sf2/FluidR3_GM.sf2" 0
+\inst1.stack freeverb
+\inst1.freeverb size 0.8
+
+The SoundFont plays the notes as before. soundfont has no
+attributes: its level is the level of the instrument (see
+\help \instname.level), as is the level of the whole stack.
+Its left and right are mixed to one, as all the stacks are,
+which the pan and out of the instrument place. A stack
+starts with a SoundFont or with ugen, so ugen on an
+instrument with a SoundFont, and a SoundFont on an
+instrument with ugen, are errors. A stage is removed with
+\instname.remove, and the whole stack with \instname.clear
+(see their help).
+The SoundFonts of 8 instruments can go through stacks.
 
 The classes can be given in curly brackets or without
 them, and a ugen made with \ugen is copied with the values

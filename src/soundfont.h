@@ -31,8 +31,15 @@ class SoundFontPlayer
 		// returns an error, or an empty string
 		std::string assign(const std::string& path, int bank, int preset, int& handle, int sampleRate);
 		// the destination of an instrument: 0 for the first two channels of the output (left and right), -a for the pair of channels
-		// a and a + 1 (from 1), or a for the channel a alone, returns an error, or an empty string
+		// a and a + 1 (from 1), a for the channel a alone, or toStack + n for the slot n (from 0) of the SoundFonts that go through
+		// stacks of Pyo (see \instname.stack), which are rendered into the input of Pyo, returns an error, or an empty string
 		std::string setDestination(int handle, int destination);
+		// an instrument that plays no SoundFont any more (see \instname.remove and \instname.clear): its notes stop, and its channels,
+		// its voices, and its pan slot are free; its handle is not used again
+		void release(int handle);
+		// the slots of the SoundFonts that go through stacks of Pyo, a pair of inputs of the server of Pyo each (see Pyo::soundFontInputs)
+		static constexpr int toStack = 100000;
+		static constexpr int stackSlots = 8;
 		// MIDI messages, with handles of instruments (or their voices), keys and velocities from 0 to 127
 		void noteOn(int handle, int key, int velocity);
 		void noteOff(int handle, int key);
@@ -46,9 +53,16 @@ class SoundFontPlayer
 		// the level of an instrument (MIDI controller 7, the volume of its channel), from 0 to 127, which stays when it loads another
 		// SoundFont or plays to another destination (see \instname.level), returns false if the instrument has no SoundFont
 		bool setLevel(int handle, int level);
-		// the pan of an instrument within its stereo output (MIDI controller 10), from 0 (left) to 127 (right), 64 the center
-		// which a ugen moves (see \instname.pan), or -1 for none (FluidSynth's center), returns false if the instrument has no SoundFont
-		bool setPan(int handle, int pan);
+		// the position of an instrument between the two channels of its destination, from -1 (left) to 1 (right), which a ugen moves
+		// (see \instname.pan), or NaN for none, when it plays in the stereo of its SoundFont: a position puts it in a pan slot, a group of its
+		// own, which is mixed to one (see monoMix) and placed at equal power, moving smoothly over a buffer to a new
+		// position; returns an error if all the slots are taken, or an empty string
+		std::string setPosition(int handle, double position);
+		static constexpr int toPan = 200000;
+		// a SoundFont mixed to one, for a position or a stack: its left and right summed at 0.85, between 0.707, as loud as its own stereo
+		// where left and right differ (as in many stereo samples), and 1, where they are the same (mono samples), about 1.5 dB from either
+		static constexpr float monoMix = 0.85f;
+		static constexpr int panSlots = 8;
 		// the pitch bend range of the channel of an instrument and of its voices, in semitones up and down (see \instname.bendrange)
 		bool setBendRange(int handle, int semitones);
 		// the handle of a voice of an instrument, for the notes of chords with glissandi, which bend separately (see Sequencer::startGlissando())
@@ -56,7 +70,9 @@ class SoundFontPlayer
 		// with the same SoundFont, preset, and destination as the instrument
 		int voiceChannel(int handle, int voice);
 		// adds the sound of the synthesizer to an interleaved output, every destination to its channels, from the audio thread
-		void render(float* out, int numFrames, int numChannels);
+		// and the slots of the stacks (see toStack) to the input of the server of Pyo, if it is given, interleaved, from its input
+		// pyoFirstInput, before Pyo processes it
+		void render(float* out, int numFrames, int numChannels, double* pyoIn = nullptr, int pyoInChannels = 0, int pyoFirstInput = 0);
 		// the sample rate and the number of channels of the audio output, from the main thread, whenever it opens
 		// the synthesizer renders at that rate, with a group for every destination, and is made again if they change
 		// (with its SoundFonts and the presets of the instruments), as FluidSynth can't change them otherwise
@@ -94,8 +110,6 @@ class SoundFontPlayer
 			int preset;
 			// the level of the instrument (MIDI controller 7), FluidSynth's default if it has none
 			int level = -1;
-			// its pan (MIDI controller 10), FluidSynth's center if it has none
-			int pan = -1;
 			// the pitch bend range of its channels, in semitones up and down (see setBendRange())
 			int bendRange = 12;
 		};
@@ -118,6 +132,18 @@ class SoundFontPlayer
 		std::mutex channelMutex;
 		// the number of groups for a number of output channels: the pairs of neighbouring channels, and the channels alone
 		static int groupsFor(int outputs);
+		// all the groups: of the output channels, then the slots of the stacks, and then the pan slots
+		static int allGroupsFor(int outputs) { return groupsFor(outputs) + stackSlots + panSlots; }
+		// the pan slot of every instrument that has one (see setPosition()), which slots are taken, and for the audio thread, the destination
+		// of every slot, its position, and the gains it has reached (with fresh for a slot whose gains start at its position)
+		std::map<int, int> panSlotOf;
+		std::vector<bool> panTaken = std::vector<bool>(panSlots, false);
+		std::atomic<int> panOut[panSlots] = {};
+		std::atomic<float> panPosition[panSlots] = {};
+		std::atomic<bool> panFresh[panSlots] = {};
+		float panLeft[panSlots] = {}, panRight[panSlots] = {};
+		// the destination its channels are taken in: its pan slot, or its destination, with channelMutex locked
+		int routedDestination(int handle);
 		// a free channel of the group of a destination, or -1, and the channel of a handle (-1 for none), with synthMutex locked
 		int takeChannel(int destination);
 		int channel(int handle);

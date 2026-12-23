@@ -36,6 +36,14 @@ class Pyo {
 		bool isProcessing();
 		// whether the interpreter has been created (see setup())
 		bool isSetup() const { return interpreter != nullptr; }
+		// the inputs of the server after those of the audio input, which the SoundFonts that go through stacks are rendered into
+		// (see \instname.stack), a pair of inputs (left and right) for each of them, so 8 at most
+		static constexpr int soundFontInputs = 16;
+		// the input buffer of the server (interleaved, inputChannels() channels), the first input of the SoundFonts in it
+		// and the number of its channels, the inputs of the audio input and the inputs of the SoundFonts
+		double* inputBuffer() { return pyoInBuffer; }
+		int soundFontInput() const { return inChannels; }
+		int inputChannels() const { return inChannels + soundFontInputs; }
 		// for the autocompletion of Python panes (see Workspace::refreshPythonTable())
 		// the number of executions of code (exec(), exec_main(), and loadfile(), from any thread), so that what is known of the interpreter
 		// is asked again only after code that might have changed it has been executed
@@ -65,7 +73,8 @@ class Pyo {
 		// whether the helper functions of autocompletion are defined in the interpreter (see names() and signature())
 		bool helpersDefined = false;
 		std::atomic<unsigned> executions{0};
-		float *pyoInBuffer = nullptr;
+		// the server is pyo64 (see pyo_new_interpreter() in m_pyo.h), whose input buffer has doubles, and its output buffer floats
+		double *pyoInBuffer = nullptr;
 		float *pyoOutBuffer = nullptr;
 		callPtr *pyoCallback = nullptr;
 		void *pyoId = nullptr;

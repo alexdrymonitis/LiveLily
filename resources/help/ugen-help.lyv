@@ -43,6 +43,9 @@ and play at once if it plays:
 
 \foo.stack {lowpass freeverb}
 
+A stage is removed with remove, and the whole stack with
+clear (see \help \ugen.remove and \help \ugen.clear).
+
 An instrument plays a copy of a ugen with \instname.ugen,
 with the values of its attributes, while the ugen stays as
 it is, and is played and stopped on its own:

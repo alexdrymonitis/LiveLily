@@ -324,6 +324,9 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		Limiter limiter;
 		// the overall volume the last buffer ended at, which the next one ramps from (see \score.volume), on the audio thread only
 		float lastVolume = 1.0f;
+		// the SoundFonts that play to the output, rendered before Pyo processes, and added to the output after it (see onAudioOut())
+		// sized for the buffer the first time (the only allocation of the audio thread for it)
+		std::vector<float> soundFontBuffer = std::vector<float>(8192 * 8, 0.0f);
 
 		// a mutex to avoid accessing the same data by different threads at the same time
 		std::mutex mutex;

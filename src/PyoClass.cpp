@@ -26,8 +26,9 @@ void Pyo::setup(int _inChannels, int _outChannels, int _bufferSize, int _sampleR
 	bufferSize = _bufferSize;
 	sampleRate = _sampleRate;
 	debug = 0;
-	interpreter = pyo_new_interpreter(sampleRate, bufferSize, inChannels, outChannels);
-	pyoInBuffer = reinterpret_cast<float*>(pyo_get_input_buffer_address(interpreter));
+	// the inputs of the audio input, and after them the inputs of the SoundFonts (see soundFontInputs)
+	interpreter = pyo_new_interpreter(sampleRate, bufferSize, inChannels + soundFontInputs, outChannels);
+	pyoInBuffer = reinterpret_cast<double*>(pyo_get_input_buffer_address(interpreter));
 	pyoOutBuffer = reinterpret_cast<float*>(pyo_get_output_buffer_address(interpreter));
 	pyoCallback = reinterpret_cast<callPtr*>(pyo_get_embedded_callback_address(interpreter));
 	pyoId = reinterpret_cast<void *>(pyo_get_server_address(interpreter));
@@ -52,8 +53,13 @@ Pyo::~Pyo() {
 **   *buffer : float *, float pointer pointing to the host's input buffers.
 */
 void Pyo::fillin(float *buffer) {
+	// the channels of the audio input, into the first channels of every frame of the input of the server, which has the inputs of the
+	// SoundFonts after them (see soundFontInputs)
 	processing = true;
-	for (int i=0; i<(bufferSize*inChannels); i++) pyoInBuffer[i] = buffer[i];
+	int serverChannels = inChannels + soundFontInputs;
+	for (int frame = 0; frame < bufferSize; frame++) {
+		for (int c = 0; c < inChannels; c++) pyoInBuffer[frame * serverChannels + c] = buffer[frame * inChannels + c];
+	}
 	processing = false;
 }
 

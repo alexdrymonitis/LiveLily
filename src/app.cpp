@@ -1113,15 +1113,24 @@ void App::onAudioOut(float* out, int numFrames, int numChannels, int sampleRate)
 	bool pyoProcessed = false;
 #ifdef USEPYO
 	if (session.pyoSet && !exiting) {
+		// the SoundFonts first, as the ones that go through stacks of Pyo (see \instname.stack) are rendered into the input of Pyo
+		// before it processes it, and the others into a buffer of their own, which is added to the output after Pyo has written it
+		size_t samples = (size_t)numFrames * numChannels;
+		if (soundFontBuffer.size() < samples) soundFontBuffer.resize(samples);
+		std::fill(soundFontBuffer.begin(), soundFontBuffer.begin() + samples, 0.0f);
+		Pyo& pyo = session.sharedData.pyo;
+		session.sharedData.soundFonts.render(soundFontBuffer.data(), numFrames, numChannels, pyo.inputBuffer(), pyo.inputChannels(), pyo.soundFontInput());
 		// process and get new audio samples from pyo
-		session.sharedData.pyo.process(out);
+		pyo.process(out);
+		for (size_t i = 0; i < samples; i++) out[i] += soundFontBuffer[i];
 		pyoProcessed = true;
 	}
 #endif
-	// without pyo, the stream plays the SoundFonts and the click track only
-	if (!pyoProcessed) std::fill(out, out + (size_t)numFrames * numChannels, 0.0f);
-	// the SoundFonts are added to the output (see \instname.sndfont)
-	if (!exiting) session.sharedData.soundFonts.render(out, numFrames, numChannels);
+	// without pyo, the stream plays the SoundFonts and the click track only (see \instname.sndfont)
+	if (!pyoProcessed) {
+		std::fill(out, out + (size_t)numFrames * numChannels, 0.0f);
+		if (!exiting) session.sharedData.soundFonts.render(out, numFrames, numChannels);
+	}
 	// the click track is added to the output (see \clicktrack)
 	if (!exiting) session.sharedData.clickTrack.process(out, numFrames, numChannels, sampleRate);
 	// all of it goes through the limiter, so that summed it doesn't go over the full scale of the outputs (see limiter.h)

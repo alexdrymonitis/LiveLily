@@ -399,6 +399,11 @@ void Session::clearInstruments()
 		commandsMap[livelily][s[0]].erase("\\"+s);
 	}
 	sequencer.clearDelayedVisuals();
+	// the slots of the SoundFonts that went through stacks are free again (see routeSoundFont())
+	for (auto& it : sharedData.instruments) {
+		freeSoundFontSlot(it.second);
+		if (it.second.getSoundFontChannel() >= 0) sharedData.soundFonts.setPosition(it.second.getSoundFontChannel(), std::nan(""));
+	}
 	sharedData.instruments.clear();
 	sharedData.instrumentIndexes.clear();
 	sharedData.instrumentIndexesOrdered.clear();
@@ -476,8 +481,8 @@ const std::map<Session::NameKind, std::vector<std::string>>& Session::nameMethod
 //--------------------------------------------------------------
 const std::vector<std::string>& Session::instrumentMethodNames()
 {
-	static const std::vector<std::string> names = {"accoffset", "ahead", "beatcolor", "bendrange", "brightness", "buffersize", "clicktrack", "cursor",
-		"fullscreen", "level", "listaudiodev", "midichan", "midiport", "note", "numbars", "out", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
+	static const std::vector<std::string> names = {"accoffset", "ahead", "beatcolor", "bendrange", "brightness", "buffersize", "clear", "clicktrack", "cursor",
+		"fullscreen", "level", "listaudiodev", "midichan", "midiport", "note", "numbars", "out", "remove", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
 		"setoutaudiodev", "size", "sndfont", "stack", "transpose", "ugen", "update", "volume", "pan", "xnote"};
 	return names;
 }
@@ -602,9 +607,17 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes, bool 
 #else
 	Instrument& inst = sharedData.instruments[instNdx];
 	const std::string instName = inst.getName();
-	// the stack is made with \instname.ugen, and \instname.stack adds to it
-	if (!make && inst.pyoStack.empty()) {
-		return genError("\\" + instName + " has no stack to add to, which is made with \\" + instName + ".ugen, e.g. \\" + instName + ".ugen {sineloop lowpass}");
+	// the stack is made with \instname.ugen, or with \instname.stack after a SoundFont, which is its first stage (see routeSoundFont())
+	// and \instname.stack adds to it
+	bool hasSoundFont = (inst.getSoundFontChannel() >= 0);
+	// a stack starts with a SoundFont or with ugen, so an instrument with a SoundFont adds to its stack with stack
+	if (make && hasSoundFont) {
+		return genError("\\" + instName + " plays a SoundFont, which its stack starts with, so classes are added after it with \\" + instName +
+				".stack, e.g. \\" + instName + ".stack {freeverb}");
+	}
+	if (!make && inst.pyoStack.empty() && !hasSoundFont) {
+		return genError("\\" + instName + " has nothing to stack on, which is made with \\" + instName + ".ugen, e.g. \\" + instName +
+				".ugen {sineloop lowpass}, or a SoundFont, with \\" + instName + ".sndfont");
 	}
 	// the classes can be in curly brackets, as any arguments (e.g. \violin.ugen {sineloop lowpass 3})
 	if (classes.size() >= 2 && classes.front() == "{" && classes.back() == "}") {
@@ -637,6 +650,14 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes, bool 
 		sharedData.pyo.eval("_livelily_stack_remove_('" + instName + "')");
 		inst.pyoStack.clear();
 		inst.pyoEnvelopes = false;
+		freeSoundFontSlot(inst);
+	}
+	// the SoundFont, the first stage of a stack made on it, whose attributes the note of the stack shows first
+	std::string soundFontNote;
+	if (!make && inst.pyoStack.empty()) {
+		CmdOutput routed = routeSoundFont(inst);
+		if (routed.errorCode == 3) return routed;
+		soundFontNote = soundFontStageNote(inst);
 	}
 	// the stages copied from ugens with envelopes (see addResolvedStages())
 	for (const auto& values : resolved.values) {
@@ -648,6 +669,7 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes, bool 
 	// the most notes are set with its first stage, also if a stage after it fails
 	if (!inst.pyoStack.empty()) inst.pyoVoices = voices;
 	if (built.errorCode == 3) return built;
+	if (!soundFontNote.empty() && built.errorCode == 1) built.errorStr = soundFontNote + "\n" + built.errorStr;
 	// where it plays and its position, if they were set before the stack was made (see \instname.out and \instname.pan)
 	// or the ugen that moves it
 	if (inst.out != 0) sharedData.pyo.eval("_livelily_stack_out_('" + instName + "', " + std::to_string(inst.out) + ")");
@@ -718,8 +740,10 @@ CmdOutput Session::setPan(int instNdx, const std::string& where)
 	}
 	inst.pan = position;
 	inst.panUgen = (byUgen ? where : std::string());
-	// its SoundFont, if it has one, or when it loads one (see \instname.sndfont), from 0 (left) to 127 (right), with 64 the center
-	if (!byUgen && inst.getSoundFontChannel() >= 0) sharedData.soundFonts.setPan(inst.getSoundFontChannel(), (int)std::lround((position + 1.0) * 63.5));
+	// its SoundFont, if it has one, or when it loads one (see \instname.sndfont), which a SoundFont that goes through the stack is placed by
+	// (see routeSoundFont())
+	std::string placed = placeSoundFont(inst);
+	if (!placed.empty()) return genErrorAt(where, "pan: " + placed);
 #ifdef USEPYO
 	// its stack, at once if it has one, or when it is made (see stackPyo())
 	if (!inst.pyoStack.empty()) {
@@ -740,7 +764,7 @@ CmdOutput Session::setOut(int instNdx, std::vector<std::string> args)
 	std::string error = outputChannels(args, "\\" + inst.getName(), destination);
 	if (!error.empty()) return genError("out: " + error);
 	inst.out = destination;
-	if (inst.getSoundFontChannel() >= 0) {
+	if (inst.getSoundFontChannel() >= 0 && inst.soundFontSlot < 0) {
 		error = sharedData.soundFonts.setDestination(inst.getSoundFontChannel(), inst.out);
 		if (!error.empty()) return genError("out: " + error);
 	}
@@ -754,18 +778,176 @@ CmdOutput Session::setOut(int instNdx, std::vector<std::string> args)
 }
 
 //--------------------------------------------------------------
+CmdOutput Session::routeSoundFont(Instrument& inst)
+{
+#ifdef USEPYO
+	if (inst.getSoundFontChannel() < 0 || inst.soundFontSlot >= 0) return CmdOutput();
+	auto free = std::find(soundFontSlots.begin(), soundFontSlots.end(), false);
+	if (free == soundFontSlots.end()) {
+		return genError("the SoundFonts of " + std::to_string(SoundFontPlayer::stackSlots) + " instruments go through stacks already, which is the most");
+	}
+	int slot = (int)(free - soundFontSlots.begin());
+	int channel = inst.getSoundFontChannel();
+	// out of its pan slot, if it has one, as the stack places it
+	sharedData.soundFonts.setPosition(channel, std::nan(""));
+	std::string error = sharedData.soundFonts.setDestination(channel, SoundFontPlayer::toStack + slot);
+	if (!error.empty()) return genError(error);
+	int input = sharedData.pyo.soundFontInput() + slot * 2;
+	int voices = (inst.pyoStack.empty() ? 1 : inst.pyoVoices);
+	std::string answer = sharedData.pyo.eval("_livelily_stack_soundfont_('" + inst.getName() + "', " + std::to_string(input) + ", " + std::to_string(voices) + ")");
+	if (startsWith(answer, "error: ")) {
+		sharedData.soundFonts.setDestination(channel, inst.out);
+		return genError("soundfont: " + answer.substr(7));
+	}
+	soundFontSlots[slot] = true;
+	inst.soundFontSlot = slot;
+	inst.pyoStack.insert(inst.pyoStack.begin(), {"soundfont", "soundfont", tokenizeString(answer, "\n"), "", {}});
+	// its level and position are those of the stack (see \instname.level and \instname.pan), so the SoundFont's own are neutral
+	sharedData.soundFonts.setLevel(channel, 100);
+	sharedData.soundFonts.setPosition(channel, std::nan(""));
+	// and the stack, made on it, gets them
+	if (inst.out != 0) sharedData.pyo.eval("_livelily_stack_out_('" + inst.getName() + "', " + std::to_string(inst.out) + ")");
+	if (!inst.panUgen.empty()) sharedData.pyo.eval("_livelily_stack_panugen_('" + inst.getName() + "', '" + inst.panUgen.substr(1) + "')");
+	else if (inst.pan != 0) sharedData.pyo.eval("_livelily_stack_pan_('" + inst.getName() + "', " + std::to_string(inst.pan) + ")");
+	if (inst.level >= 0) sharedData.pyo.eval("_livelily_stack_level_('" + inst.getName() + "', " + std::to_string(inst.level) + ")");
+	inst.setSendToPython(true);
+	return CmdOutput();
+#else
+	(void)inst;
+	return genError("a SoundFont goes through a stack with Python and pyo, which this LiveLily is built without");
+#endif
+}
+
+//--------------------------------------------------------------
+std::string Session::soundFontStageNote(Instrument& inst)
+{
+	// the stage of the SoundFont and its attributes, as the note of a stack shows its stages (e.g. soundfont: add, mul)
+	for (const Instrument::PyoStage& stage : inst.pyoStack) {
+		if (stage.name != "soundfont") continue;
+		// it has no attributes, as its level is the level of the instrument (see \instname.level)
+		return "soundfont (its level is set with level)";
+	}
+	return "";
+}
+
+//--------------------------------------------------------------
+bool Session::stackHasSource(const std::string& name)
+{
+#ifdef USEPYO
+	return sharedData.pyo.eval("_livelily_stack_has_source_('" + name + "')") == "1";
+#else
+	(void)name;
+	return false;
+#endif
+}
+
+//--------------------------------------------------------------
+std::string Session::noSourceWarning(const std::vector<Instrument::PyoStage>& stack, const std::string& owner, bool instrument)
+{
+	std::string names;
+	for (const Instrument::PyoStage& stage : stack) names += (names.empty() ? "" : ", ") + stage.name;
+	return names + (stack.size() == 1 ? " has" : " have") + " no sound to process, until a tone generator is added with " + owner + ".stack" +
+		(instrument ? ", or a SoundFont with " + owner + ".sndfont, which goes first" : "");
+}
+
+//--------------------------------------------------------------
+void Session::releaseSoundFont(Instrument& inst)
+{
+	// out of its stack slot, if it went through its stack, and out of the synthesizer, so the instrument plays no SoundFont
+	int channel = inst.getSoundFontChannel();
+	if (channel < 0) return;
+	freeSoundFontSlot(inst);
+	sharedData.soundFonts.release(channel);
+	inst.setSoundFontChannel(-1);
+	// it sends MIDI only to a MIDI port, if it has one
+	if (inst.getMidiPort() < 0) inst.setMidi(false);
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::removeStackStage(int instNdx, const std::string& stageName)
+{
+	Instrument& inst = sharedData.instruments[instNdx];
+	const std::string owner = "\\" + inst.getName();
+	if (inst.pyoStack.empty()) return genError(owner + " has no stack to remove from (see " + owner + ".ugen, and " + owner + ".stack)");
+	auto stage = std::find_if(inst.pyoStack.begin(), inst.pyoStack.end(), [&](const Instrument::PyoStage& s) { return s.name == stageName; });
+	if (stage == inst.pyoStack.end()) {
+		std::string names;
+		for (const Instrument::PyoStage& s : inst.pyoStack) names += (names.empty() ? "" : ", ") + s.name;
+		return genErrorAt(stageName, stageName + ": " + owner + " has no such stage in its stack, its stages are " + names);
+	}
+#ifdef USEPYO
+	// the SoundFont, which the instrument doesn't play any more (its stage goes with it, see releaseSoundFont())
+	bool soundFont = (stageName == "soundfont" && inst.soundFontSlot >= 0);
+	std::string answer = sharedData.pyo.eval("_livelily_stack_remove_stage_('" + inst.getName() + "', '" + stageName + "')");
+	if (startsWith(answer, "error: ")) return genError("remove: " + answer.substr(7));
+	inst.pyoStack.erase(stage);
+	if (soundFont) releaseSoundFont(inst);
+	if (answer == "empty") {
+		inst.pyoEnvelopes = false;
+		inst.setSendToPython(false);
+		return CmdOutput();
+	}
+	if (answer == "nosource") return genWarning(noSourceWarning(inst.pyoStack, owner, true));
+	return CmdOutput();
+#else
+	return genError("remove needs Python and pyo, which this LiveLily is built without");
+#endif
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::clearStack(int instNdx)
+{
+	// its stack, and its SoundFont, if it has one
+	Instrument& inst = sharedData.instruments[instNdx];
+	const std::string owner = "\\" + inst.getName();
+	if (inst.pyoStack.empty() && inst.getSoundFontChannel() < 0) return genError(owner + " has no stack or SoundFont to clear");
+#ifdef USEPYO
+	if (!inst.pyoStack.empty()) {
+		sharedData.pyo.eval("_livelily_stack_remove_('" + inst.getName() + "')");
+		inst.pyoStack.clear();
+		inst.pyoEnvelopes = false;
+		inst.setSendToPython(false);
+	}
+#endif
+	releaseSoundFont(inst);
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+void Session::freeSoundFontSlot(Instrument& inst)
+{
+	if (inst.soundFontSlot < 0) return;
+	if (inst.soundFontSlot < (int)soundFontSlots.size()) soundFontSlots[inst.soundFontSlot] = false;
+	inst.soundFontSlot = -1;
+	// the SoundFont plays from its own channels again, at its level and position
+	int channel = inst.getSoundFontChannel();
+	if (channel < 0) return;
+	sharedData.soundFonts.setDestination(channel, inst.out);
+	if (inst.level >= 0) sharedData.soundFonts.setLevel(channel, inst.level);
+	placeSoundFont(inst);
+}
+
+//--------------------------------------------------------------
+std::string Session::placeSoundFont(Instrument& inst)
+{
+	int channel = inst.getSoundFontChannel();
+	if (channel < 0 || inst.soundFontSlot >= 0) return "";
+	if (!inst.panUgen.empty()) return sharedData.soundFonts.setPosition(channel, 0);
+	return sharedData.soundFonts.setPosition(channel, inst.pan != 0 ? inst.pan : std::nan(""));
+}
+
+//--------------------------------------------------------------
 void Session::updatePans()
 {
 #ifdef USEPYO
-	// the pan of a SoundFont from -1 (left) to 1 (right), as MIDI controller 10 takes it, from 0 to 127, which the player sends
-	// only when it changes (see SoundFontPlayer::setPan())
+	// the position of a SoundFont from -1 (left) to 1 (right), which the player moves to over a buffer (see SoundFontPlayer::setPosition())
 	for (auto& it : sharedData.instruments) {
 		Instrument& inst = it.second;
-		if (inst.panUgen.empty() || inst.getSoundFontChannel() < 0) continue;
+		if (inst.panUgen.empty() || inst.getSoundFontChannel() < 0 || inst.soundFontSlot >= 0) continue;
 		std::string answer = sharedData.pyo.eval("_livelily_control_value_('" + inst.panUgen.substr(1) + "')");
 		if (answer.empty() || startsWith(answer, "error: ")) continue;
 		double value = std::clamp(std::stod(answer), -1.0, 1.0);
-		sharedData.soundFonts.setPan(inst.getSoundFontChannel(), (int)std::lround((value + 1.0) * 63.5));
+		sharedData.soundFonts.setPosition(inst.getSoundFontChannel(), value);
 	}
 #endif
 }
@@ -809,6 +991,11 @@ CmdOutput Session::setStackStage(const std::string& name, std::vector<Instrument
 		if (s.name == stageName) stage = &s;
 	}
 	if (stage == nullptr) return genErrorAt(stageName, stageName + ": no such stage in the stack of " + name);
+	// the SoundFont of an instrument in its stack has no attributes, as its level is the level of the instrument
+	if (stage->name == "soundfont" && stage->attributes.empty()) {
+		return genErrorAt(stageName, "soundfont is the SoundFont of \\" + name + " in its stack, which has no attributes, its level is set with \\" +
+				name + ".level");
+	}
 	std::string attributes;
 	for (const std::string& attribute : stage->attributes) attributes += (attributes.empty() ? "" : ", ") + attribute;
 	// the arguments can be in curly brackets, all of them, or the value after the attribute, as any arguments
@@ -3054,6 +3241,9 @@ void Session::removeInstrument(int instNdx)
 	std::string name = "\\" + removedIt->second.getName();
 	int removedGroup = removedIt->second.getGroup();
 	sequencer.silenceInstrument(removedIt->second);
+	// the slot of its SoundFont, if it went through its stack, and its pan slot, are free again (see routeSoundFont())
+	freeSoundFontSlot(removedIt->second);
+	if (removedIt->second.getSoundFontChannel() >= 0) sharedData.soundFonts.setPosition(removedIt->second.getSoundFontChannel(), std::nan(""));
 	// the highlights of instruments with a delay that haven't been shown yet refer to the indexes of the instruments, which change
 	sequencer.clearDelayedVisuals();
 	// its name is not a command any more
