@@ -1100,10 +1100,13 @@ static constexpr float SEQBEATVIZCOEFF = 0.35f;
 void Views::updateBeatVizDegrade()
 {
 	// the beat visualization dims after its ramp starts, by the elapsed time and the steps per millisecond, until it goes off
+	// (the time stamp can be later than the clock of the score, e.g. after the score restarts, when nothing dims yet, and the
+	// dimming is computed in floating point, so that a long time doesn't overflow an int)
 	uint64_t beatNow = session.sequencer.scoreMillis();
-	if ((beatNow - view.beatVizTimeStamp) >= view.beatVizRampStart) {
-		int brightnessDegrade = (int)((beatNow-(view.beatVizTimeStamp+view.beatVizRampStart))*view.beatVizStepsPerMs);
-		view.beatVizDegrade = BEATVIZBRIGHTNESS - brightnessDegrade;
+	uint64_t rampStart = view.beatVizTimeStamp + view.beatVizRampStart;
+	if (beatNow >= rampStart) {
+		double brightnessDegrade = (double)(beatNow - rampStart) * view.beatVizStepsPerMs;
+		view.beatVizDegrade = (brightnessDegrade > BEATVIZBRIGHTNESS ? -1 : BEATVIZBRIGHTNESS - (int)brightnessDegrade);
 		if (view.beatVizDegrade < 0) {
 			view.beatViz = false;
 			view.beatVizDegrade = BEATVIZBRIGHTNESS;

@@ -2584,8 +2584,8 @@ void Notes::storeDynamicsCoords(int bar)
 									allNotesMaxYPos[bar][k] = dynsRampStartYCoords[bar][i];
 								}
 							}
-							// check if the currect ramp ends at the next dynamic
-							if (nextRampEndNdx == nextDynNdx) {
+							// check if the currect ramp ends at the next dynamic (there is none at the last index when no dynamic comes after this one)
+							if (nextRampEndNdx == nextDynNdx && dynamicsIndexes[bar][nextDynNdx] > -1 && dynamics[bar][nextDynNdx] > -1) {
 								dynsRampEndXCoords[bar][nextRampEndNdx] -= dynSymsWidths[dynamics[bar][nextDynNdx]]/2.0;
 								dynsRampStartYCoords[bar][i] = std::max(dynsRampStartYCoords[bar][i], dynsYCoords[bar][nextDynNdx]);
 								dynsRampEndYCoords[bar][nextRampEndNdx] = std::max(dynsRampStartYCoords[bar][i], dynsRampEndYCoords[bar][nextRampEndNdx]);
