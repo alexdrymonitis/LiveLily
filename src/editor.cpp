@@ -2794,6 +2794,13 @@ void Editor::downArrow(int lineIndex)
 }
 
 //--------------------------------------------------------------
+bool Editor::isWordStop(char c)
+{
+	// where Ctrl with the arrows stops: white spaces, and in LiveLily dots, between names and their methods
+	return c == ' ' || (thisLang == 0 && c == '.');
+}
+
+//--------------------------------------------------------------
 void Editor::rightArrow()
 {
 	int numPosToMove = 1;
@@ -2801,17 +2808,13 @@ void Editor::rightArrow()
 		numPosToMove = TABSIZE;
 	}
 	else if (ctrlPressed) {
-		// find the next white space from the position of the cursor
-		size_t whiteSpaceIndex = 0;
-		while ((int)whiteSpaceIndex <= cursorPos) {
-			whiteSpaceIndex = allLines[cursorLineIndex].str.find(" ", whiteSpaceIndex+1);
-			if (whiteSpaceIndex == std::string::npos) {
-				whiteSpaceIndex = allLines[cursorLineIndex].str.size();
-				break;
-			}
-		}
-		numPosToMove = (int)whiteSpaceIndex - cursorPos;
-		if (numPosToMove == 0) numPosToMove = 1;
+		// the cursor goes to the next white space, or in LiveLily also to the next dot, the end of a name before its method
+		// (e.g. from the start of \score.show to the dot), or to the end of the line
+		const std::string& str = allLines[cursorLineIndex].str;
+		int pos = cursorPos + allLines[cursorLineIndex].startPos;
+		int stop = pos + 1;
+		while (stop < (int)str.size() && !isWordStop(str[stop])) stop++;
+		numPosToMove = std::max(1, std::min(stop, (int)str.size()) - pos);
 	}
 	// store a temporary copy of the position of the cursor before we update it to use it if shift is pressed (see further below)
 	int tempCursorPos = cursorPos;
@@ -2877,21 +2880,23 @@ void Editor::leftArrow()
 		numPosToMove = TABSIZE;
 	}
 	else if (ctrlPressed) {
-		// find the previous white space from the position of the cursor
-		size_t whiteSpaceIndex = allLines[cursorLineIndex].str.size();
-		while ((int)whiteSpaceIndex >= cursorPos) {
-			if (whiteSpaceIndex < 2) {
-				whiteSpaceIndex = 0;
+		// the cursor goes to the previous white space, or in LiveLily also to the right of the previous dot, the start
+		// of a method (e.g. from the end of \score.show to the s of show), or to the start of the line
+		const std::string& str = allLines[cursorLineIndex].str;
+		int pos = std::min(cursorPos + allLines[cursorLineIndex].startPos, (int)str.size());
+		int stop = 0;
+		for (int i = pos - 1; i >= 0; i--) {
+			if (str[i] == ' ') {
+				stop = i;
 				break;
 			}
-			whiteSpaceIndex = allLines[cursorLineIndex].str.rfind(" ", whiteSpaceIndex-1);
-			if (whiteSpaceIndex == std::string::npos) {
-				whiteSpaceIndex = 0;
+			// the right of a dot that is right before the cursor is where the cursor already is
+			if (isWordStop(str[i]) && i + 1 < pos) {
+				stop = i + 1;
 				break;
 			}
 		}
-		numPosToMove = cursorPos - (int)whiteSpaceIndex;
-		if (numPosToMove == 0) numPosToMove = 1;
+		numPosToMove = std::max(1, pos - stop);
 	}
 	// store a temporary copy of the position of the cursor before we update it to use it if shift is pressed (see further below)
 	int tempCursorPos = cursorPos;
@@ -5329,6 +5334,97 @@ void Editor::setBracketErrorSpan(int lineNum, bool opening)
 	if (found < 0) return;
 	it->second.errorCol = found;
 	it->second.errorText = (opening ? "{" : "}");
+}
+
+//--------------------------------------------------------------
+void Editor::wordMotion(char motion)
+{
+	// w, b, and e of normal mode, as in Vim: w goes to the start of the next word, b to the start of the word, or of
+	// the previous one, and e to the end of the word, or of the next one, across lines, and w and b stop at empty lines
+	// a word is letters, digits, and underscores (in LiveLily with the backslash of a name, e.g. \score), and other
+	// characters are words of their own kind, so that \score.show is three words, \score, the dot, and show
+	auto kindOf = [this](int lineNdx, int pos) -> int {
+		const std::string& str = allLines[lineNdx].str;
+		if (pos < 0 || pos >= (int)str.size()) return 0;
+		unsigned char c = (unsigned char)str[pos];
+		if (isspace(c)) return 0;
+		if (isalnum(c) || c == '_') return 1;
+		if (thisLang == 0 && c == '\\' && pos + 1 < (int)str.size() && (isalnum((unsigned char)str[pos+1]) || str[pos+1] == '_')) return 1;
+		return 2;
+	};
+	auto sizeOf = [this](int lineNdx) { return (int)allLines[lineNdx].str.size(); };
+	int lineNdx = cursorLineIndex;
+	int pos = cursorPos + allLines[lineNdx].startPos;
+	// one step forward or backward, across lines, returning false at the end or the start of the text
+	// (the end of a line is one position after its last character, so that a word doesn't continue in the next line)
+	auto forward = [&]() {
+		if (pos < sizeOf(lineNdx)) {
+			pos++;
+			return true;
+		}
+		if (lineNdx >= lineCount - 1) return false;
+		lineNdx++;
+		pos = 0;
+		return true;
+	};
+	auto backward = [&]() {
+		if (pos > 0) {
+			pos--;
+			return true;
+		}
+		if (lineNdx <= 0) return false;
+		lineNdx--;
+		pos = sizeOf(lineNdx);
+		return true;
+	};
+	int startLine = lineNdx, startPos = pos;
+	if (motion == 'w') {
+		int kind = kindOf(lineNdx, pos);
+		// past the word under the cursor
+		if (kind != 0) {
+			while (pos < sizeOf(lineNdx) && kindOf(lineNdx, pos) == kind) pos++;
+		}
+		// and past white spaces and line ends, stopping at an empty line
+		while (kindOf(lineNdx, pos) == 0) {
+			if (!forward()) break;
+			if (sizeOf(lineNdx) == 0) break;
+		}
+	}
+	else if (motion == 'e') {
+		forward();
+		while (kindOf(lineNdx, pos) == 0) {
+			if (!forward()) break;
+		}
+		int kind = kindOf(lineNdx, pos);
+		if (kind != 0) {
+			while (kindOf(lineNdx, pos + 1) == kind) pos++;
+		}
+	}
+	else if (motion == 'b') {
+		backward();
+		while (kindOf(lineNdx, pos) == 0) {
+			if (sizeOf(lineNdx) == 0 && !(lineNdx == startLine && pos == startPos)) break;
+			if (!backward()) break;
+		}
+		int kind = kindOf(lineNdx, pos);
+		if (kind != 0) {
+			while (pos > 0 && kindOf(lineNdx, pos - 1) == kind) pos--;
+		}
+	}
+	// in normal mode the cursor is on a character, and not after the last one
+	if (pos >= sizeOf(lineNdx)) pos = std::max(0, sizeOf(lineNdx) - 1);
+	// to the line of the word, as the arrows move (which scroll the pane, and in visual mode extend the selection)
+	if (lineNdx > cursorLineIndex) downArrow(lineNdx);
+	else if (lineNdx < cursorLineIndex) upArrow(lineNdx);
+	// and to its column, scrolling a long line so that it shows
+	line& target = allLines[cursorLineIndex];
+	if (!wrapLines) {
+		if (pos < target.startPos) target.startPos = pos;
+		else if (pos - target.startPos >= maxCharactersPerString) target.startPos = pos - maxCharactersPerString + 1;
+	}
+	cursorPos = pos - target.startPos;
+	arrowCursorPos = cursorPos;
+	updateModeSelection();
 }
 
 //--------------------------------------------------------------

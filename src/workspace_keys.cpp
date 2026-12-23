@@ -509,6 +509,12 @@ void Workspace::executeKeyPressed(int key)
 					editors[session.whichPane].jumpToMatchingBracket();
 					editors[session.whichPane].setShiftPressed(shiftPressed);
 				}
+				// w, b, and e move by words, as in Vim (see Editor::wordMotion())
+				else if ((key == 119 || key == 98 || key == 101) && !editors[session.whichPane].isCtrlPressed()) { // w, b, e
+					setNormalModeShift();
+					editors[session.whichPane].wordMotion((char)key);
+					editors[session.whichPane].setShiftPressed(shiftPressed);
+				}
 				else if (key == 71) { // G moves the cursor to the last line
 					// G is typed with Shift, which makes the editor select text when moving the cursor
 					// so Shift is considered pressed only in visual mode, where the selection extends

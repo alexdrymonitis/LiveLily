@@ -169,6 +169,7 @@ class Editor
 		// % in normal mode, as in Vim: moves the cursor to the bracket that pairs with the bracket under it, or with the first
 		// bracket after it in its line (see findMatchingBracket())
 		void jumpToMatchingBracket();
+		void wordMotion(char motion);
 		std::vector<int> findEnclosingBraceIndexes();
 		// get the number of digits of line count, used in the text drawing function
 		int getNumDigitsOfLineCount();
@@ -260,6 +261,7 @@ class Editor
 		void downArrow(int lineIndex);
 		void rightArrow();
 		void leftArrow();
+		bool isWordStop(char c);
 		void pageUp();
 		void pageDown();
 		void setShiftPressed(bool state);
