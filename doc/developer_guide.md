@@ -157,8 +157,9 @@ steps through playback without waiting and writes what it sends, for the tests.
 
 The language is a sequence of lines, each starting with a command. A command's arguments are none, one token, several
 in curly brackets, or a first argument followed by curly brackets, and methods are joined with a dot (e.g.
-`\score.show`, `\violin.pan 3`). The command that starts a line takes the whole line, while a command inside a line
-takes one argument or brackets (`\print \rand {1 10}`).
+`\score.show`, `\violin.out 3`). The command that starts a line takes the whole line, while a command inside a line
+takes one argument or brackets (`\print \rand {1 10}`). A command that takes arguments, written as the one argument of a
+command of values, runs first with its own arguments, and gives its value to it (`\mstohz \note 4` is `\mstohz {\note 4}`).
 
 How arguments are evaluated depends on the command's mode (`CommandSpec` in `session.h`): `values` (all evaluated
 before the command runs), `names` (instrument names as written), or `raw` (the command evaluates what it needs, e.g.

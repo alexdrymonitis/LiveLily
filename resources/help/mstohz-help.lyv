@@ -1,0 +1,16 @@
+\mstohz converts milliseconds to a frequency in Hz, the
+frequency of a cycle that lasts that long (1000 divided by
+the milliseconds), and \hztoms converts back:
+
+\print \mstohz 500
+\print \hztoms 2
+
+print 2 and 500. With \note (see \help \note), a
+ugen can move at the rate of the notes of the score, e.g.
+once every quarter:
+
+\lfo.sine freq {\mstohz {\note 4}}
+
+They take a number greater than 0.
+
+See also \help \hztoms.

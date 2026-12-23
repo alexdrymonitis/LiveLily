@@ -941,6 +941,15 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 		errorHint.clear();
 		errorCause.clear();
 	}
+	// the line, and whether \note is evaluated in it, for the attributes that follow the tempo (see trackNoteFollower()), restored
+	// after it, for the line that runs it (e.g. a function in a line), which has used \note if this line has
+	struct LineGuard {
+		Session& session;
+		std::string line;
+		bool note;
+		LineGuard(Session& s, const std::string& str) : session(s), line(s.currentLine), note(s.noteInLine) { s.currentLine = str; s.noteInLine = false; }
+		~LineGuard() { session.currentLine = line; session.noteInLine = note || session.noteInLine; }
+	} lineGuard(*this, str);
 	struct DepthGuard {
 		int& depth;
 		DepthGuard(int& d) : depth(d) { depth++; }
@@ -1224,6 +1233,11 @@ CmdOutput Session::evaluateTokens(const std::vector<std::string>& writtenTokens,
 		// a command that takes no arguments takes nothing written after it (see CommandSpec::takesNothing)
 		CommandSpec spec = commandSpec(tokens[p]);
 		if (spec.takesNothing) continue;
+		// a command that takes arguments, written as the argument of a command whose arguments are values, runs first with its own
+		// arguments, and the command gets its value (e.g. \mstohz \note 4 is \mstohz {\note 4}), so it is not left as written
+		if (spec.args == ArgsMode::values && q < tokens.size() && isCommandToken(tokens[q]) && !commandSpec(tokens[q]).takesNothing) {
+			continue;
+		}
 		// (a closing curly bracket is never an argument, as it closes the brackets the command is in)
 		if (q < tokens.size() && tokens[q] != "{" && tokens[q] != "}") asWritten[q++] = true;
 		if (q < tokens.size() && tokens[q] == "{") {
@@ -2282,6 +2296,9 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\mtol", {&Session::cmdMtol, {ArgsMode::values}}},
 		{"\\ltom", {&Session::cmdLtom, {ArgsMode::values}}},
 		{"\\round", {&Session::cmdRound, {ArgsMode::values}}},
+		{"\\note", {&Session::cmdNote, {ArgsMode::values}}},
+		{"\\mstohz", {&Session::cmdMsHz, {ArgsMode::values}}},
+		{"\\hztoms", {&Session::cmdMsHz, {ArgsMode::values}}},
 		{"\\map", {&Session::cmdMap, {ArgsMode::values, false, false, ArgsShape::nameThenList}}},
 		{"\\rand", {&Session::cmdRandom, {ArgsMode::values}}},
 		{"\\random", {&Session::cmdRandom, {ArgsMode::values}}},
@@ -5246,6 +5263,115 @@ CmdOutput Session::cmdLtom(CmdInput& cmdInput, int lineNum, int numLines)
 		return genErrorAt(cmdInput.inputVec[1], cmdInput.inputVec[0] + ": " + cmdInput.inputVec[1] + " is not in the range of MIDI notes, from 0 to 127");
 	}
 	return genOutput(formatNumber(midi, quarterTones % 2 != 0));
+}
+
+//--------------------------------------------------------------
+double Session::noteWholeMs()
+{
+	// the bar that plays, while the sequencer plays (with its tempo, see \tempo), divided by the speed of the score (see \score.speed)
+	if (sequencer.isThreadRunning()) {
+		auto loop = sharedData.loopData.find(sharedData.loopIndex);
+		if (loop != sharedData.loopData.end() && sharedData.thisBarIndex >= 0 && sharedData.thisBarIndex < (int)loop->second.size()) {
+			auto tempo = sharedData.tempo.find(loop->second[sharedData.thisBarIndex]);
+			if (tempo != sharedData.tempo.end() && tempo->second > 0) {
+				double rate = sequencer.scoreClock.getRate();
+				return tempo->second * (double)MINDUR / (rate > 0 ? rate : 1.0);
+			}
+		}
+	}
+	return 2000.0;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdNote(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \note 4 is the milliseconds of a quarter, \note 8 of an eighth, and dots add half of what is before them, as in a duration
+	// (\note 4. is a dotted quarter); used in a line that sets an attribute of a stack, the attribute follows the tempo (see trackNoteFollower())
+	const std::string usage = "\\note takes a duration, e.g. \\note 4 for a quarter, \\note 8 for an eighth, or \\note 4. for a dotted quarter";
+	if (cmdInput.inputVec.size() != 2) return genError(usage);
+	std::string arg = cmdInput.inputVec[1];
+	size_t digits = arg.find_first_not_of("0123456789");
+	std::string base = arg.substr(0, digits);
+	std::string dots = (digits == std::string::npos ? "" : arg.substr(digits));
+	if (base.empty() || base.size() > 6 || dots.find_first_not_of('.') != std::string::npos || std::stoi(base) < 1) {
+		return genErrorAt(arg, usage + ", not " + arg);
+	}
+	double ms = noteWholeMs() / std::stoi(base);
+	double added = ms;
+	for (size_t i = 0; i < dots.size(); i++) {
+		added /= 2;
+		ms += added;
+	}
+	noteInLine = true;
+	return genOutput(formatNumber(ms, true));
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdMsHz(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \mstohz 500 is 2 (Hz, of a period of 500 milliseconds), and \hztoms 2 is 500, the same division, the other way
+	const std::string& command = cmdInput.inputVec[0];
+	bool toHz = (command == "\\mstohz");
+	const std::string example = (toHz ? "e.g. \\mstohz 500, or \\mstohz {\\note 4}" : "e.g. \\hztoms 2");
+	if (cmdInput.inputVec.size() != 2) return genError(command + " takes one argument, " + (toHz ? "milliseconds" : "a frequency in Hz") + ", " + example);
+	const std::string& arg = cmdInput.inputVec[1];
+	if ((!isNumber(arg) && !isFloat(arg)) || std::stod(arg) <= 0) {
+		return genErrorAt(arg, command + " takes a number greater than 0, not " + arg + ", " + example);
+	}
+	return genOutput(formatNumber(1000.0 / std::stod(arg), true));
+}
+
+//--------------------------------------------------------------
+void Session::trackNoteFollower(const std::string& owner, const std::string& stage, const std::string& attribute)
+{
+	// the line, if it has evaluated \note, runs again when the tempo changes (see updateNoteFollowers()), and a line without it ends that
+	std::lock_guard<std::mutex> lock(noteFollowersMutex);
+	std::string key = owner + " " + stage + " " + attribute;
+	if (noteInLine && !currentLine.empty()) noteFollowers[key] = {currentLine, whichPane};
+	else noteFollowers.erase(key);
+}
+
+//--------------------------------------------------------------
+void Session::updateNoteFollowers()
+{
+	// what the durations depend on: whether the sequencer plays, the bar that plays and its tempo, and the speed of the score
+	std::map<std::string, NoteFollower> followers;
+	{
+		std::lock_guard<std::mutex> lock(noteFollowersMutex);
+		if (noteFollowers.empty()) return;
+		std::string state = std::to_string(noteWholeMs());
+		if (state == noteFollowersState) return;
+		noteFollowersState = state;
+		followers = noteFollowers;
+	}
+	for (const auto& follower : followers) {
+		// the lines are not lines of the pane, as those of an imported file (see importFile()), so their messages are kept from it
+		// and a line that gives an error doesn't run again
+		int pane = whichPane;
+		whichPane = follower.second.pane;
+		ImportState captured{bodyFrames.size()};
+		CmdOutput output;
+		{
+			struct ImportGuard {
+				std::vector<ImportState>& states;
+				ImportGuard(std::vector<ImportState>& s, size_t level) : states(s) { states.push_back(ImportState{level}); }
+				~ImportGuard() { states.pop_back(); }
+			} importGuard(importStates, bodyFrames.size());
+			struct OutsideGuard {
+				int& depth;
+				OutsideGuard(int& d) : depth(d) { depth++; }
+				~OutsideGuard() { depth--; }
+			} outsideGuard(codeOutsideEditor);
+			output = runLines({{0, follower.second.line}}, 1, "\\note");
+			captured = importStates.back();
+		}
+		whichPane = pane;
+		if (output.errorCode == 3 || captured.firstError.first == 3) {
+			std::lock_guard<std::mutex> lock(noteFollowersMutex);
+			auto it = noteFollowers.find(follower.first);
+			if (it != noteFollowers.end() && it->second.line == follower.second.line) noteFollowers.erase(it);
+		}
+	}
 }
 
 //--------------------------------------------------------------

@@ -1,0 +1,27 @@
+\note gives the duration of a note in milliseconds, at the
+tempo of the bar that plays: 4 for a quarter, 8 for an
+eighth, 1 for a whole note, and dots as in a duration
+(4. for a dotted quarter):
+
+\print \note 4
+\print \note 8.
+
+While the sequencer plays, it takes the tempo of the bar
+that plays, and the speed of the score (see \help
+\score.speed); otherwise, and before any bar is made, 120
+BPM, where \note 4 is 500.
+
+Used in a line that sets an attribute of the stack of an
+instrument or a ugen, the attribute follows the tempo: the
+line runs again whenever the bar that plays changes its
+tempo, or the sequencer starts or stops, e.g. a sine that
+moves once every bar of 4/4:
+
+\ugen lfo {sine}
+\lfo.sine freq {\mstohz {\note 1}}
+
+Setting the attribute again without \note stops it from
+following the tempo. A line that gives an error when it
+runs again (e.g. its stage has been removed) stops too.
+
+See also \help \mstohz.

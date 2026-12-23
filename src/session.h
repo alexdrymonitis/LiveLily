@@ -536,6 +536,29 @@ class Session
 		CmdOutput cmdMtol(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdLtom(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdRound(CmdInput& cmdInput, int lineNum, int numLines);
+		// \note 4: the duration of a note in milliseconds (4 a quarter, 8 an eighth, 4. a dotted quarter), at the tempo of the bar that plays
+		// and the speed of the score, or at 120 BPM when the sequencer doesn't play (see noteWholeMs())
+		CmdOutput cmdNote(CmdInput& cmdInput, int lineNum, int numLines);
+		// \mstohz and \hztoms: 1000 divided by the value, a period in milliseconds to a frequency, and back
+		CmdOutput cmdMsHz(CmdInput& cmdInput, int lineNum, int numLines);
+		// the duration of a whole note in milliseconds now: of the bar that plays, at the speed of the score, or 2000 (120 BPM)
+		double noteWholeMs();
+		// the lines that set an attribute of a stage of a stack (of an instrument or a ugen) with \note, which run again whenever the bar
+		// that plays, its tempo, or the speed changes, or the sequencer starts or stops, so that the attribute follows the tempo; by the
+		// owner, the stage, and the attribute, with the pane of the line; a line set without \note, or that gives an error, is dropped
+		struct NoteFollower {
+			std::string line;
+			int pane;
+		};
+		std::map<std::string, NoteFollower> noteFollowers;
+		std::mutex noteFollowersMutex;
+		std::string noteFollowersState;
+		// the line that runs (as parseString() gets it), and whether \note has been evaluated in it (see trackNoteFollower())
+		std::string currentLine;
+		bool noteInLine = false;
+		void trackNoteFollower(const std::string& owner, const std::string& stage, const std::string& attribute);
+		// runs the lines of noteFollowers again, if what they depend on has changed, from the main thread (see App::update())
+		void updateNoteFollowers();
 		CmdOutput cmdMap(CmdInput& cmdInput, int lineNum, int numLines);
 		// \map x {-1 1 0 200}: a map of a value from one range to another, called by its name with the value (e.g. \x 0.5 gives 150)
 		struct Mapping {

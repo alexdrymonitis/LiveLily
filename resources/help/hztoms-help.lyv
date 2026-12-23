@@ -1,0 +1,9 @@
+\hztoms converts a frequency in Hz to the milliseconds of
+one of its cycles (1000 divided by the frequency), the
+reverse of \mstohz (see \help \mstohz):
+
+\print \hztoms 4
+
+prints 250. It takes a number greater than 0.
+
+See also \help \note.

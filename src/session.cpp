@@ -1012,6 +1012,8 @@ CmdOutput Session::setStackStage(const std::string& name, std::vector<Instrument
 	if (std::find(stage->attributes.begin(), stage->attributes.end(), attribute) == stage->attributes.end()) {
 		return genErrorAt(attribute, attribute + ": " + stageName + " has no such attribute, its attributes are " + attributes);
 	}
+	// a value of \note follows the tempo (see trackNoteFollower())
+	trackNoteFollower(name, stageName, attribute);
 	// an envelope (see \env), or an envelope times a number (e.g. \foo.lowpass freq {\myenv * 2000}, or {2000 * \myenv})
 	// a ugen takes it, and it is started on its own, and an instrument a copy of it, which its notes start
 	// an envelope (see \env), or arithmetic of envelopes (e.g. \mult \myenv 8 gives (\myenv*8), see cmdArithmetic())

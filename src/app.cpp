@@ -157,6 +157,8 @@ void App::update()
 	session.runScheduledLines();
 	// the pans of the SoundFonts that ugens move
 	session.updatePans();
+	// the attributes set with \note, which follow the tempo
+	session.updateNoteFollowers();
 	// the welcome text disappears after its time (see Workspace::showTimedMessage())
 	workspace.updateTimedMessage();
 	workspace.updateTerminals();
