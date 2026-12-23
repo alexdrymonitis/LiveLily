@@ -85,7 +85,8 @@ its own speed again:
 To show the score or one of its views, call \score.show
 with one of the arguments notes, pianoroll, scope, seq
 (or sequencer), or polygon. Without an argument it shows
-the notes.
+the notes. The amplitude range of the oscilloscope (scope)
+is set with \scope.range (see \help \scope.range).
 
 \score.show pianoroll
 

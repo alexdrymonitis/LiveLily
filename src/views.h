@@ -110,6 +110,8 @@ class Views
 		// the waveforms of the channels, as points, which the front end makes from scopeSamples
 		std::vector<std::vector<std::pair<float, float>>> scopeWaveforms;
 		float scopeRms = 0;
+		// the amplitude the height of the oscilloscope shows (\scope.range), 1 by default, and 0.5 makes the waveforms twice as tall
+		float scopeRange = 1;
 
 		Color backgroundColor = Colors::black;
 		Color foregroundColor = Colors::white;

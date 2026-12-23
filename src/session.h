@@ -286,6 +286,8 @@ class Session
 			bool playing = false;
 			double amp = 1.0;
 			int pan = 0;
+			// the ugen that moves where it plays (\name.pan \otherugen), with its backslash, or empty
+			std::string panUgen;
 		};
 		// the classes of \ugen and \ugenname.stack checked, without a number of notes (see resolveStackClasses())
 		CmdOutput checkUgenClasses(const std::vector<std::string>& classes, ResolvedStages& resolved);
@@ -517,6 +519,9 @@ class Session
 		AudioRecorder recorder;
 		// stops the recording once the sequencer has stopped, and its tail has passed, every frame (see App::update())
 		void updateRecording();
+		// the pans of the SoundFonts of the instruments that a ugen moves (\instname.pan \ugenname), from the signal of the ugen
+		// in every frame, as a SoundFont is not a stream of Pyo
+		void updatePans();
 		// the milliseconds a recording goes on after the sequencer stops (\score.record "file.wav" tail 2000), and when it stops
 		long recordTailMs = 0;
 		uint64_t recordStopAtMs = 0;
@@ -562,6 +567,8 @@ class Session
 		CmdOutput cmdPaths(CmdInput& cmdInput, int lineNum, int numLines);
 		// \import file [file ...] runs LiveLily files, and \from file \import function [function ...] defines only functions of a file
 		CmdOutput cmdImport(CmdInput& cmdInput, int lineNum, int numLines);
+		// \scope.range x: the amplitude range of the oscilloscope, or the range, without x
+		CmdOutput cmdScope(CmdInput& cmdInput, int lineNum, int numLines);
 		// \after ms { lines }: runs the lines once that many milliseconds have passed, and goes on at once (see runScheduledLines())
 		CmdOutput cmdAfter(CmdInput& cmdInput, int lineNum, int numLines);
 		// the lines of \after, when they run, the pane and the line of the editor that ran \after (-1 for none, e.g. a bound function)

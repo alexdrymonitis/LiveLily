@@ -1,0 +1,8 @@
+\scope sets the oscilloscope, which \score.show scope shows
+in place of the score (see \help \score). It takes a
+method:
+
+\scope.range 0.5
+
+range is the amplitude range the height of the oscilloscope
+shows (see \help \scope.range).

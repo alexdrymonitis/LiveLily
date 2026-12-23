@@ -36,6 +36,9 @@ class FrontendHost
 		virtual void showMouseCursor(bool show) = 0;
 		virtual float frameRate() = 0;
 		virtual void setFrameRate(int framesPerSecond) = 0;
+		// the amplitude range of the oscilloscope (\scope.range), greater than 0, 1 by default
+		virtual void setScopeRange(float range) = 0;
+		virtual float scopeRange() = 0;
 		// the language of the code of a pane: 0 for LiveLily, 1 for Python (\livelily, \python)
 		virtual void setPaneLanguage(int pane, int language) = 0;
 		// opens a help file in a pane, in place of its text, or in a new pane beside it (newPane is 1) or below it (newPane is 2)

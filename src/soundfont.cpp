@@ -110,6 +110,8 @@ bool SoundFontPlayer::selectProgram(int channel, const ChannelProgram& program)
 	fluid_synth_pitch_wheel_sens((fluid_synth_t*)synth, channel, program.bendRange);
 	// the level of the instrument, on every channel it gets (see setLevel())
 	if (program.level >= 0) fluid_synth_cc((fluid_synth_t*)synth, channel, 7, program.level);
+	// and its pan (see setPan()), center if it has none
+	fluid_synth_cc((fluid_synth_t*)synth, channel, 10, program.pan >= 0 ? program.pan : 64);
 	return true;
 }
 
@@ -385,6 +387,27 @@ bool SoundFontPlayer::setLevel(int handle, int level)
 	if (voices != voiceHandles.end()) handles.insert(handles.end(), voices->second.begin(), voices->second.end());
 	for (int h : handles) {
 		if (channelOf[h] >= 0) fluid_synth_cc((fluid_synth_t*)synth, channelOf[h], 7, program->second.level);
+	}
+	return true;
+}
+
+//--------------------------------------------------------------
+bool SoundFontPlayer::setPan(int handle, int pan)
+{
+	std::lock_guard<std::mutex> channels(channelMutex);
+	std::lock_guard<std::mutex> lock(synthMutex);
+	auto program = programs.find(handle);
+	if (program == programs.end()) return false;
+	int value = (pan < 0 ? -1 : std::max(0, std::min(127, pan)));
+	if (program->second.pan == value) return true;
+	program->second.pan = value;
+	if (!synth) return true;
+	// on the channel of the instrument and of its voices, as its level (see setLevel())
+	std::vector<int> handles = {handle};
+	auto voices = voiceHandles.find(handle);
+	if (voices != voiceHandles.end()) handles.insert(handles.end(), voices->second.begin(), voices->second.end());
+	for (int h : handles) {
+		if (channelOf[h] >= 0) fluid_synth_cc((fluid_synth_t*)synth, channelOf[h], 10, value >= 0 ? value : 64);
 	}
 	return true;
 }

@@ -155,6 +155,8 @@ void App::update()
 	session.updateRecording();
 	// the lines of \after whose time has come
 	session.runScheduledLines();
+	// the pans of the SoundFonts that ugens move
+	session.updatePans();
 	// the welcome text disappears after its time (see Workspace::showTimedMessage())
 	workspace.updateTimedMessage();
 	workspace.updateTerminals();
@@ -556,7 +558,8 @@ void App::update()
 				// the place of the sample across the oscilloscope, as openFrameworks' ofMap() computes it
 				float x = (((float)i - 0.0f) / ((float)numFrames - 0.0f) * ((scoreBackgroundWidth + scoreXOffset) - scoreXOffset)) + scoreXOffset;
 				// positive samples above the middle, as y grows downwards on the screen
-				float y = (scoreBackgroundHeight / 2) - ((sample * (scoreBackgroundHeight / 2)) * scopeRms);
+				// divided by the range (\scope.range), so that a smaller range makes the waveforms taller
+				float y = (scoreBackgroundHeight / 2) - ((sample * (scoreBackgroundHeight / 2)) * scopeRms / views.scopeRange);
 				if (scoreOrientation == 1) y += scoreYOffset;
 				scopeWaveforms[j].push_back({x, y});
 			}

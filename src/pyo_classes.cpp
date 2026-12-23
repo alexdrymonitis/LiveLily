@@ -584,6 +584,11 @@ class _LiveLilyStack:
 		self.output = None
 		self.mono = None
 		self.pan = 0
+		# a control that moves where it plays (see setPanSource()), its gains for the left and the right, and its parts in the Mixer
+		self.panSource = None
+		self.panGains = None
+		self.panParts = None
+		self.panMono = None
 		# the gain of its level (see setLevel())
 		self.level = 1.0
 		# whether its objects play: a stack of an instrument always plays, and a ugen when it is played (see _LiveLilyUgen)
@@ -592,8 +597,36 @@ class _LiveLilyStack:
 		self.envs = {}
 
 	def setPan(self, pan):
+		self.clearPanSource()
 		self.pan = pan
 		self.applyPan()
+
+	def setPanSource(self, control):
+		# where it plays moved by the signal of a ugen (see _LiveLilyControl), between the first two outputs, at equal power
+		# (-1 is left, 0 the center, and 1 right)
+		self.clearPanSource()
+		self.panSource = control
+		control.listeners.append(self)
+		position = Clip((control.signal + 1) * 0.5, 0, 1)
+		self.panGains = [Cos(position * 1.5707963267948966), Sin(position * 1.5707963267948966)]
+		self.pan = 0
+		self.applyPan()
+
+	def clearPanSource(self):
+		self.removePanParts()
+		if self.panSource is not None and self in self.panSource.listeners:
+			self.panSource.listeners.remove(self)
+		self.panSource = None
+		self.panGains = None
+
+	def removePanParts(self):
+		# the left and right parts of the stack in the Mixer, moved by the control (see applyPan())
+		if self.panParts is not None:
+			mixer = _livelily_the_mixer_()
+			mixer.delInput(self.name + "~left")
+			mixer.delInput(self.name + "~right")
+			self.panParts = None
+			self.panMono = None
 
 	def setLevel(self, level):
 		# its level, from 0 to 127, as MIDI controller 7 sets the level of a SoundFont (see \instname.level), with the same curve
@@ -608,6 +641,20 @@ class _LiveLilyStack:
 			return
 		mixer = _livelily_the_mixer_()
 		outs = max(1, _livelily_outs_)
+		if self.panSource is not None and outs >= 2:
+			# moved by a control: its left part to the first output and its right part to the second, and itself nowhere
+			if self.panMono is not self.mono:
+				self.removePanParts()
+				self.panParts = [self.mono * self.panGains[0], self.mono * self.panGains[1]]
+				mixer.addInput(self.name + "~left", self.panParts[0])
+				mixer.addInput(self.name + "~right", self.panParts[1])
+				self.panMono = self.mono
+			for out in range(outs):
+				mixer.setAmp(self.name, out, 0)
+				mixer.setAmp(self.name + "~left", out, self.level if out == 0 else 0)
+				mixer.setAmp(self.name + "~right", out, self.level if out == 1 else 0)
+			return
+		self.removePanParts()
 		for out in range(outs):
 			if 1 <= self.pan <= outs:
 				level = 1 if out == self.pan - 1 else 0
@@ -754,6 +801,7 @@ class _LiveLilyStack:
 		self.running = False
 		for s in self.stages:
 			_livelily_halt_(s["obj"])
+		self.removePanParts()
 		if self.mono is not None:
 			self.mono.stop()
 			_livelily_the_mixer_().delInput(self.name)
@@ -790,7 +838,23 @@ class _LiveLilyUgen(_LiveLilyStack):
 			self.startGenerator(stage)
 		else:
 			stage["obj"].play()
+		# its control, if it moves where something plays, is made again with the new stack (see _LiveLilyControl)
+		control = _livelily_controls_.get(self.name)
+		if control is not None:
+			control.attach()
 		return attributes
+
+	def set(self, name, attr, value):
+		_LiveLilyStack.set(self, name, attr, value)
+		control = _livelily_controls_.get(self.name)
+		if control is not None:
+			control.set(name, attr, value)
+
+	def setEnv(self, name, attr, expression, envNames, copy):
+		_LiveLilyStack.setEnv(self, name, attr, expression, envNames, copy)
+		control = _livelily_controls_.get(self.name)
+		if control is not None:
+			control.set(name, attr, getattr(self.stage(name)["inner"], attr))
 
 	def startGenerator(self, stage):
 		# its envelope starts at the amplitude of the ugen
@@ -814,6 +878,9 @@ class _LiveLilyUgen(_LiveLilyStack):
 		# (of a sound file, samp, its TrigEnv), but an amplitude after 0 starts them, as 0 releases them
 		was = self.amp
 		self.amp = amp
+		control = _livelily_controls_.get(self.name)
+		if control is not None:
+			control.setAmp(amp)
 		for s in self.stages:
 			if not s["generator"]:
 				continue
@@ -831,11 +898,23 @@ class _LiveLilyUgen(_LiveLilyStack):
 				s["obj"].stop()
 		return self
 
-def _livelily_ugen_record_(ugen, table):
-	# the waveform of a ugen recorded into a table, intact: a copy of its stack (its classes, files, and the values of their attributes)
-	# made at once, so that its tone generators start at phase 0, without their envelopes, at the amplitude of the ugen, which plays
-	# only into the table, never to the speakers, whether the ugen plays or not, and is removed when the table is full
+def _livelily_copy_amp_(obj, inner, amp):
+	# a tone generator of a copy of a ugen at an amplitude, without its envelope
+	if isinstance(inner, _LiveLilyOutput):
+		# the tone generators have their envelope before the Sig of their output (see _LiveLilyOutput)
+		inner._envelope = amp
+	elif getattr(obj, "adsr", None) is not None:
+		inner.mul = amp
+	else:
+		# a sound file, from its start
+		obj.setAmp(amp)
+
+def _livelily_ugen_copy_(ugen):
+	# a copy of the stack of a ugen (its classes, files, and the values of their attributes), made at once, so that its tone generators
+	# start at phase 0, without their envelopes, at the amplitude of the ugen, which goes nowhere: all its objects, its stages (the name
+	# of the stage, whether it is a tone generator, and the copies of its object and of its inner object), and the last of its objects
 	objects = []
+	stages = []
 	def copyAttributes(stage, obj):
 		inner = getattr(obj, stage["innerName"])
 		for attr in ugen.attributes(stage):
@@ -854,17 +933,10 @@ def _livelily_ugen_record_(ugen, table):
 		obj = cls(path=path) if path is not None else cls()
 		inner = copyAttributes(stage, obj)
 		obj.play()
-		if isinstance(inner, _LiveLilyOutput):
-			# the tone generators have their envelope before the Sig of their output (see _LiveLilyOutput)
-			inner._envelope = ugen.amp
-		elif getattr(obj, "adsr", None) is not None:
-			# without its envelope, at the amplitude of the ugen
-			inner.mul = ugen.amp
-		else:
-			# a sound file, from its start
-			obj.setAmp(ugen.amp)
+		_livelily_copy_amp_(obj, inner, ugen.amp)
 		generators.append(obj)
 		objects.append(obj)
+		stages.append((stage["name"], True, obj, inner))
 	if not generators:
 		raise ValueError(ugen.name + " has no tone generator")
 	last = generators[0] if len(generators) == 1 else sum(generators[1:], generators[0])
@@ -874,17 +946,92 @@ def _livelily_ugen_record_(ugen, table):
 			continue
 		cls, path = stage["cls"], stage["path"]
 		obj = cls(last, path=path) if path is not None else cls(last)
-		copyAttributes(stage, obj)
+		inner = copyAttributes(stage, obj)
 		obj.play()
 		objects.append(obj)
+		stages.append((stage["name"], False, obj, inner))
 		last = obj
+	return (objects, stages, last)
+
+def _livelily_stop_copy_(objects):
+	for o in objects:
+		_livelily_halt_(o) if hasattr(o, "_internal") else o.stop()
+
+def _livelily_ugen_record_(ugen, table):
+	# the waveform of a ugen recorded into a table, intact: a copy of its stack (see _livelily_ugen_copy_()), which plays only into the
+	# table, never to the speakers, whether the ugen plays or not, and is removed when the table is full
+	objects, stages, last = _livelily_ugen_copy_(ugen)
 	rec = TableRec(last, table)
 	rec.play()
-	def done():
-		for o in objects:
-			_livelily_halt_(o) if hasattr(o, "_internal") else o.stop()
-	end = CallAfter(done, table.getDur() + 0.05)
+	end = CallAfter(lambda: _livelily_stop_copy_(objects), table.getDur() + 0.05)
 	return (rec, objects, end)
+
+# the controls of the ugens that move where stacks and SoundFonts play (see \instname.pan), by the names of the ugens
+_livelily_controls_ = {}
+
+class _LiveLilyControl:
+	# a copy of a ugen that runs all the time, never heard (see _livelily_ugen_copy_()), whose signal, one stream, moves where stacks
+	# and SoundFonts play: -1 is left, 0 the center, and 1 right (see _LiveLilyStack.setPanSource()); it follows the attributes and
+	# the amplitude of the ugen, and is made again when its stack changes, or the ugen is made again, when the stacks it moves
+	# (its listeners) take its new signal
+	def __init__(self, name):
+		self.name = name
+		self.objects = []
+		self.stages = []
+		self.signal = Sig(0)
+		self.listeners = []
+		self.attach()
+
+	def attach(self):
+		old = self.objects
+		ugen = globals().get(self.name)
+		if isinstance(ugen, _LiveLilyUgen) and any(s["generator"] for s in ugen.stages):
+			self.objects, self.stages, last = _livelily_ugen_copy_(ugen)
+			self.signal = Mix(last, voices=1)
+			self.objects.append(self.signal)
+		else:
+			self.objects, self.stages = [], []
+			self.signal = Sig(0)
+		for stack in list(self.listeners):
+			stack.setPanSource(self)
+		_livelily_stop_copy_(old)
+
+	def set(self, name, attr, value):
+		for stageName, generator, obj, inner in self.stages:
+			if stageName == name:
+				try:
+					setattr(inner, attr, value)
+				except Exception:
+					pass
+
+	def setAmp(self, amp):
+		for stageName, generator, obj, inner in self.stages:
+			if generator:
+				_livelily_copy_amp_(obj, inner, amp)
+
+def _livelily_control_(name):
+	# the control of a ugen, made the first time it is asked for
+	control = _livelily_controls_.get(name)
+	if control is None:
+		if not isinstance(globals().get(name), _LiveLilyUgen):
+			raise ValueError(name + " is not a ugen")
+		control = _LiveLilyControl(name)
+		_livelily_controls_[name] = control
+	return control
+
+def _livelily_control_value_(name):
+	# the value of the signal of the control of a ugen, for the pan of a SoundFont, which LiveLily sets in every frame
+	try:
+		return repr(float(_livelily_control_(name).signal.get()))
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_stack_panugen_(name, ugen):
+	try:
+		_livelily_stack_(name).setPanSource(_livelily_control_(ugen))
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
 
 def _livelily_ugen_add_(name, stage, cls, inner, path=None):
 	try:

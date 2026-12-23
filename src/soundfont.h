@@ -45,6 +45,9 @@ class SoundFontPlayer
 		// the level of an instrument (MIDI controller 7, the volume of its channel), from 0 to 127, which stays when it loads another
 		// SoundFont or plays to another destination (see \instname.level), returns false if the instrument has no SoundFont
 		bool setLevel(int handle, int level);
+		// the pan of an instrument within its stereo output (MIDI controller 10), from 0 (left) to 127 (right), 64 the center
+		// which a ugen moves (see \instname.pan), or -1 for none (FluidSynth's center), returns false if the instrument has no SoundFont
+		bool setPan(int handle, int pan);
 		// the pitch bend range of the channel of an instrument and of its voices, in semitones up and down (see \instname.bendrange)
 		bool setBendRange(int handle, int semitones);
 		// the handle of a voice of an instrument, for the notes of chords with glissandi, which bend separately (see Sequencer::startGlissando())
@@ -90,6 +93,8 @@ class SoundFontPlayer
 			int preset;
 			// the level of the instrument (MIDI controller 7), FluidSynth's default if it has none
 			int level = -1;
+			// its pan (MIDI controller 10), FluidSynth's center if it has none
+			int pan = -1;
 			// the pitch bend range of its channels, in semitones up and down (see setBendRange())
 			int bendRange = 12;
 		};

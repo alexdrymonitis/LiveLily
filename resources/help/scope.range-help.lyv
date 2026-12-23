@@ -1,0 +1,16 @@
+\scope.range sets the amplitude range the height of the
+oscilloscope shows (see \help \scope), 1 by default. A
+smaller range makes the waveforms taller, and a greater one
+shorter:
+
+\scope.range 0.5
+\scope.range 2
+
+0.5 makes them twice as tall, e.g. to see quiet sounds, and
+2 half as tall. It takes one number greater than 0, which
+can be the value of a command (e.g. \scope.range \divide
+{1 4}). Without a number, it gives the range, also inside a
+line with empty curly brackets after it (e.g. \mult
+{\scope.range {} 2}).
+
+See also \help \score.

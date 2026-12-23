@@ -75,6 +75,9 @@ class Instrument
 		// where the instrument plays (its stack of Pyo and its SoundFont): 0 for center (the first two channels of the output, the main left
 		// and right speakers), or a channel of the output, from 1 (left is 1, and right is 2), see \instname.pan
 		int pan = 0;
+		// the ugen that moves where the instrument plays (e.g. \inst1.pan \lfo), with its backslash, or empty: -1 is left, 0 the center
+		// and 1 right, its stack moved by its signal, and its SoundFont in every frame (see Session::updatePans())
+		std::string panUgen;
 		// the level of the instrument (MIDI controller 7), from 0 to 127, or -1 if it has none (see \instname.level)
 		int level = -1;
 		void setDelay(int64_t dur);

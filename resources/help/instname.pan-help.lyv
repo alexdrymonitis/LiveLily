@@ -11,6 +11,22 @@ main left speaker (so left is 1, and right is 2):
 
 \inst1.pan 3
 
+A ugen can move it between left and right, with its
+signal: -1 is left, 0 the center, and 1 right, so a ugen
+of the full range (e.g. a sine, at amp 1) moves it from
+one side to the other:
+
+\ugen lfo {sine}
+\lfo.sine freq 0.2
+\inst1.pan \lfo
+
+The ugen doesn't need to play, and isn't heard: a copy of
+it moves the instrument, which follows the changes of the
+ugen (e.g. \lfo.sine freq 1). The stack moves with every
+sample of the signal, and the SoundFont with its value at
+every frame of the screen. left, right, center, or a
+channel stop the ugen from moving it.
+
 The number of channels of the output is set with
 \outchannels, before the audio starts, and a channel
 beyond it is an error. A pan set before the instrument has

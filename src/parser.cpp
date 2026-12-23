@@ -2342,6 +2342,7 @@ const std::map<std::string, Session::CommandEntry>& Session::commandTable()
 		{"\\global", {&Session::cmdGlobal, {ArgsMode::raw}}},
 		// \import and \from take the names of files and of functions as they are written (see cmdImport())
 		{"\\import", {&Session::cmdImport, {ArgsMode::raw}}},
+		{"\\scope", {&Session::cmdScope, {ArgsMode::values}, true}},
 		{"\\after", {&Session::cmdAfter, {ArgsMode::raw}}},
 		{"\\reload", {&Session::cmdReload, {ArgsMode::raw}}},
 		// \eval runs the code of a string (see cmdEval())
@@ -3813,7 +3814,8 @@ CmdOutput Session::cmdUgen(CmdInput& cmdInput, int lineNum, int numLines)
 		return built;
 	}
 	if (ugen.amp != 1.0) sharedData.pyo.eval("_livelily_ugen_amp_('" + plainName + "', " + std::to_string(ugen.amp) + ")");
-	if (ugen.pan != 0) sharedData.pyo.eval("_livelily_stack_pan_('" + plainName + "', " + std::to_string(ugen.pan) + ")");
+	if (!ugen.panUgen.empty()) sharedData.pyo.eval("_livelily_stack_panugen_('" + plainName + "', '" + ugen.panUgen.substr(1) + "')");
+	else if (ugen.pan != 0) sharedData.pyo.eval("_livelily_stack_pan_('" + plainName + "', " + std::to_string(ugen.pan) + ")");
 	if (wasPlaying) {
 		std::string answer = sharedData.pyo.eval("_livelily_ugen_play_('" + plainName + "', True)");
 		if (startsWith(answer, "error: ")) return genError("play: " + answer.substr(7));
@@ -4248,14 +4250,19 @@ std::pair<bool, CmdOutput> Session::isUgen(std::vector<std::string>& commands)
 	}
 	if (method == "pan") {
 		// where it plays, as \instname.pan (see outputDestination())
-		if (args.size() != 1) return std::make_pair(true, genError("pan takes one argument, left, right, center, or a channel of the output from 1"));
+		if (args.size() != 1) return std::make_pair(true, genError("pan takes one argument, left, right, center, a channel of the output from 1, or a ugen"));
 		std::pair<int, std::string> destination = outputDestination(args[0]);
 		if (!destination.second.empty()) return std::make_pair(true, genErrorAt(args[0], "pan: " + destination.second));
+		// another ugen moves it between left and right (-1 is left, 0 the center, and 1 right)
+		bool byUgen = (ugens.count(args[0]) > 0);
+		if (byUgen && args[0] == ugenName) return std::make_pair(true, genErrorAt(args[0], "pan: a ugen can't move where it plays itself, it takes another ugen"));
 #ifdef USEPYO
-		std::string answer = sharedData.pyo.eval("_livelily_stack_pan_('" + plainName + "', " + std::to_string(destination.first) + ")");
+		std::string answer = (byUgen ? sharedData.pyo.eval("_livelily_stack_panugen_('" + plainName + "', '" + args[0].substr(1) + "')") :
+				sharedData.pyo.eval("_livelily_stack_pan_('" + plainName + "', " + std::to_string(destination.first) + ")"));
 		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("pan: " + answer.substr(7)));
 #endif
 		ugen.pan = destination.first;
+		ugen.panUgen = (byUgen ? args[0] : std::string());
 		return std::make_pair(true, CmdOutput());
 	}
 	if (method == "rec") {
@@ -5084,6 +5091,27 @@ CmdOutput Session::cmdSndfont(CmdInput& cmdInput, int lineNum, int numLines)
 	double gain = std::stod(cmdInput.inputVec[1]);
 	if (gain < 0 || gain > 10) return genErrorAt(cmdInput.inputVec[1], "the gain of the SoundFonts must be from 0 to 10, not " + cmdInput.inputVec[1]);
 	sharedData.soundFonts.setGain(gain);
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdScope(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// \scope.range 0.5 sets the amplitude range of the oscilloscope (\score.show scope), which the height of the oscilloscope shows
+	// 1 by default, so 0.5 makes the waveforms twice as tall, and 2 half as tall, and \scope.range alone (or with {}) gives it
+	const std::string& command = cmdInput.inputVec[0];
+	if (command == "\\scope") return genError("\\scope takes a method, e.g. \\scope.range 0.5");
+	std::string method = command.substr(command.find('.') + 1);
+	if (method != "range") return genErrorAt(method, method + ": unknown method of \\scope, its method is range");
+	std::vector<std::string> args = {cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end()};
+	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
+	if (args.empty()) return genOutput(formatNumber(frontend->scopeRange(), true));
+	if (args.size() != 1 || (!isNumber(args[0]) && !isFloat(args[0]))) {
+		return genError("\\scope.range takes one argument, the amplitude range of the oscilloscope, greater than 0 (1 by default), e.g. \\scope.range 0.5");
+	}
+	double range = std::stod(args[0]);
+	if (range <= 0) return genErrorAt(args[0], "the range of the oscilloscope must be greater than 0, not " + args[0]);
+	frontend->setScopeRange((float)range);
 	return CmdOutput();
 }
 

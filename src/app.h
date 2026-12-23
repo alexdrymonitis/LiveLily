@@ -217,6 +217,8 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		void showMouseCursor(bool show) override { window.showMouseCursor(show); }
 		float frameRate() override { return window.frameRate(); }
 		void setFrameRate(int framesPerSecond) override { window.setFrameRate(framesPerSecond); }
+		void setScopeRange(float range) override { views.scopeRange = range; }
+		float scopeRange() override { return views.scopeRange; }
 		void setPaneLanguage(int pane, int language) override { workspace.setPaneLanguage(pane, language); }
 		bool openHelp(int pane, const std::string& filePath, int newPane) override { return workspace.openHelp(pane, filePath, newPane); }
 		void setEditorOption(int pane, const std::string& option, const std::string& value) override { workspace.setEditorOption(pane, option, value); }

@@ -449,6 +449,7 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 		{"\\python", {"send"}},
 		{"\\clicktrack", {"pan", "tune", "volume"}},
 		{"\\sndfont", {"gain"}},
+		{"\\scope", {"range"}},
 		{"\\cluster", {"microtones"}},
 		{"\\maestro", {"levareaddr", "mainaddr", "toggleaddr", "valndx", "valthresh"}},
 		{"\\notedur", {"normal", "portato", "staccatissimo", "staccato", "tenuto"}},
@@ -647,8 +648,9 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes, bool 
 	// the most notes are set with its first stage, also if a stage after it fails
 	if (!inst.pyoStack.empty()) inst.pyoVoices = voices;
 	if (built.errorCode == 3) return built;
-	// where it plays, if it was set before the stack was made (see \instname.pan)
-	if (inst.pan != 0) sharedData.pyo.eval("_livelily_stack_pan_('" + instName + "', " + std::to_string(inst.pan) + ")");
+	// where it plays, if it was set before the stack was made (see \instname.pan), or the ugen that moves it
+	if (!inst.panUgen.empty()) sharedData.pyo.eval("_livelily_stack_panugen_('" + instName + "', '" + inst.panUgen.substr(1) + "')");
+	else if (inst.pan != 0) sharedData.pyo.eval("_livelily_stack_pan_('" + instName + "', " + std::to_string(inst.pan) + ")");
 	// and its level, if it was set before (see \instname.level)
 	if (inst.level >= 0) sharedData.pyo.eval("_livelily_stack_level_('" + instName + "', " + std::to_string(inst.level) + ")");
 	// the sequencer sends the notes of the instrument to its stack, as with \instname.sendto python
@@ -662,9 +664,10 @@ std::pair<int, std::string> Session::outputDestination(const std::string& where)
 {
 	// with one channel, left, right and center are the same, the only channel
 	if (where == "center") return {0, ""};
+	if (ugens.count(where)) return {0, ""};
 	if (where == "left") return {(outChannels < 2 ? 0 : 1), ""};
 	if (where == "right") return {(outChannels < 2 ? 0 : 2), ""};
-	if (!isNumber(where)) return {0, where + " is not left, right, center, or the number of a channel of the output, from 1"};
+	if (!isNumber(where)) return {0, where + " is not left, right, center, the number of a channel of the output, from 1, or a ugen"};
 	int channel = std::stoi(where);
 	if (channel < 1 || channel > outChannels) {
 		return {0, "the audio output has " + std::to_string(outChannels) + " channel" + (outChannels == 1 ? "" : "s") +
@@ -680,6 +683,10 @@ CmdOutput Session::setPan(int instNdx, const std::string& where)
 	std::pair<int, std::string> destination = outputDestination(where);
 	if (!destination.second.empty()) return genError("pan: " + destination.second);
 	inst.pan = destination.first;
+	// a ugen moves it between left and right (see updatePans()), from the center, where its SoundFont and its stack play
+	bool byUgen = (ugens.count(where) > 0);
+	inst.panUgen = (byUgen ? where : std::string());
+	if (!byUgen && inst.getSoundFontChannel() >= 0) sharedData.soundFonts.setPan(inst.getSoundFontChannel(), -1);
 	// its SoundFont, if it has one, or when it loads one (see \instname.sndfont)
 	if (inst.getSoundFontChannel() >= 0) {
 		std::string error = sharedData.soundFonts.setDestination(inst.getSoundFontChannel(), inst.pan);
@@ -688,11 +695,29 @@ CmdOutput Session::setPan(int instNdx, const std::string& where)
 #ifdef USEPYO
 	// its stack, at once if it has one, or when it is made (see stackPyo())
 	if (!inst.pyoStack.empty()) {
-		std::string answer = sharedData.pyo.eval("_livelily_stack_pan_('" + inst.getName() + "', " + std::to_string(inst.pan) + ")");
+		std::string answer = (byUgen ? sharedData.pyo.eval("_livelily_stack_panugen_('" + inst.getName() + "', '" + where.substr(1) + "')") :
+				sharedData.pyo.eval("_livelily_stack_pan_('" + inst.getName() + "', " + std::to_string(inst.pan) + ")"));
 		if (startsWith(answer, "error: ")) return genError("pan: " + answer.substr(7));
 	}
 #endif
 	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+void Session::updatePans()
+{
+#ifdef USEPYO
+	// the pan of a SoundFont from -1 (left) to 1 (right), as MIDI controller 10 takes it, from 0 to 127, which the player sends
+	// only when it changes (see SoundFontPlayer::setPan())
+	for (auto& it : sharedData.instruments) {
+		Instrument& inst = it.second;
+		if (inst.panUgen.empty() || inst.getSoundFontChannel() < 0) continue;
+		std::string answer = sharedData.pyo.eval("_livelily_control_value_('" + inst.panUgen.substr(1) + "')");
+		if (answer.empty() || startsWith(answer, "error: ")) continue;
+		double value = std::clamp(std::stod(answer), -1.0, 1.0);
+		sharedData.soundFonts.setPan(inst.getSoundFontChannel(), (int)std::lround((value + 1.0) * 63.5));
+	}
+#endif
 }
 
 //--------------------------------------------------------------
