@@ -304,23 +304,24 @@ generator, after the envelope of its notes). The amplitude
 of the tone generators comes from the dynamics of the notes.
 
 The stacks of all the instruments are mixed, and play from
-both speakers. To play an instrument's stack from one
-speaker only, call:
+both speakers, in the center. pan sets the position of an
+instrument between them, from -1 (left) to 1 (right), or
+left, center, or right, and a ugen can move it:
 
 \inst1.pan left
+\inst1.pan 0.3
+\inst1.pan \lfo
 
-with left, right, or center (both speakers, the default).
-With an audio interface of more channels, an instrument
-can play from any of them, by its number, from 1 for the
-main left speaker (so left is 1, and right is 2):
+out sets the channels of the output it plays from, two
+neighbouring ones (its left and right, the first two by
+default), or one alone, with an audio interface of more
+channels (set with \outchannels before the audio starts):
 
-\inst1.pan 3
+\inst1.out {3 4}
+\inst1.out 3
 
-The number of channels of the output is set with
-\outchannels, before the audio starts (see its help).
-pan also sets where an instrument that plays a SoundFont
-plays, and the click track has its own pan (see
-\help \clicktrack).
+pan and out apply to the SoundFont of an instrument too, and
+the click track has its own (see \help \clicktrack).
 All that LiveLily plays (the stacks, the objects of the
 Python panes, the SoundFonts, and the click track) goes
 through a limiter before the speakers, which turns it down

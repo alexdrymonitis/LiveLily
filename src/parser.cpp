@@ -1846,7 +1846,7 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 			[](Session& s, CmdInput& in, int l, int n) { return s.isGroup(in.inputVec, l, n); }, nullptr},
 		// a ugen's methods take values (e.g. \foo.sineloop freq 220), play and stop take nothing, and stack takes a list of classes
 		// (its other methods are the stages of its stack, see isUgen())
-		{NameKind::ugen, "a ugen", true, {"amp", "freq", "pan", "play", "rec", "stack", "stop"},
+		{NameKind::ugen, "a ugen", true, {"amp", "freq", "out", "pan", "play", "rec", "stack", "stop"},
 			{{"", standsForItself}, {"*", {A::values}}, {"play", takesNone}, {"stop", takesNone}, {"freq", takesNone}, {"stack", {A::values, false, false, S::list}}}, true,
 			[](Session& s, const std::string& n) { return s.ugens.count(n) > 0; },
 			[](Session& s, CmdInput& in, int, int) { return s.isUgen(in.inputVec); },
@@ -3791,7 +3791,9 @@ CmdOutput Session::cmdUgen(CmdInput& cmdInput, int lineNum, int numLines)
 	if (existing != ugens.end()) {
 		wasPlaying = existing->second.playing;
 		ugen.amp = existing->second.amp;
+		ugen.out = existing->second.out;
 		ugen.pan = existing->second.pan;
+		ugen.panUgen = existing->second.panUgen;
 	}
 	// the classes are checked, and the ugens among them copied (e.g. \ugen bar {\foo freeverb}), before the one it replaces is removed
 	// so that it can be made from itself (e.g. \ugen foo {\foo freeverb})
@@ -3814,6 +3816,7 @@ CmdOutput Session::cmdUgen(CmdInput& cmdInput, int lineNum, int numLines)
 		return built;
 	}
 	if (ugen.amp != 1.0) sharedData.pyo.eval("_livelily_ugen_amp_('" + plainName + "', " + std::to_string(ugen.amp) + ")");
+	if (ugen.out != 0) sharedData.pyo.eval("_livelily_stack_out_('" + plainName + "', " + std::to_string(ugen.out) + ")");
 	if (!ugen.panUgen.empty()) sharedData.pyo.eval("_livelily_stack_panugen_('" + plainName + "', '" + ugen.panUgen.substr(1) + "')");
 	else if (ugen.pan != 0) sharedData.pyo.eval("_livelily_stack_pan_('" + plainName + "', " + std::to_string(ugen.pan) + ")");
 	if (wasPlaying) {
@@ -4249,20 +4252,35 @@ std::pair<bool, CmdOutput> Session::isUgen(std::vector<std::string>& commands)
 		return std::make_pair(true, CmdOutput());
 	}
 	if (method == "pan") {
-		// where it plays, as \instname.pan (see outputDestination())
-		if (args.size() != 1) return std::make_pair(true, genError("pan takes one argument, left, right, center, a channel of the output from 1, or a ugen"));
-		std::pair<int, std::string> destination = outputDestination(args[0]);
-		if (!destination.second.empty()) return std::make_pair(true, genErrorAt(args[0], "pan: " + destination.second));
-		// another ugen moves it between left and right (-1 is left, 0 the center, and 1 right)
+		// its position between the two channels it plays from, as \instname.pan (see panPosition()), or another ugen that moves it
+		// (-1 is left, 0 the center, and 1 right)
+		if (args.size() != 1) return std::make_pair(true, genError("pan takes one argument, left, center, right, a position from -1 (left) to 1 (right), or a ugen"));
 		bool byUgen = (ugens.count(args[0]) > 0);
 		if (byUgen && args[0] == ugenName) return std::make_pair(true, genErrorAt(args[0], "pan: a ugen can't move where it plays itself, it takes another ugen"));
+		double position = 0;
+		if (!byUgen) {
+			std::string error = panPosition(args[0], ugenName, position);
+			if (!error.empty()) return std::make_pair(true, genErrorAt(args[0], "pan: " + error));
+		}
 #ifdef USEPYO
 		std::string answer = (byUgen ? sharedData.pyo.eval("_livelily_stack_panugen_('" + plainName + "', '" + args[0].substr(1) + "')") :
-				sharedData.pyo.eval("_livelily_stack_pan_('" + plainName + "', " + std::to_string(destination.first) + ")"));
+				sharedData.pyo.eval("_livelily_stack_pan_('" + plainName + "', " + std::to_string(position) + ")"));
 		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("pan: " + answer.substr(7)));
 #endif
-		ugen.pan = destination.first;
+		ugen.pan = position;
 		ugen.panUgen = (byUgen ? args[0] : std::string());
+		return std::make_pair(true, CmdOutput());
+	}
+	if (method == "out") {
+		// the channels it plays from, as \instname.out (see outputChannels())
+		int destination = 0;
+		std::string error = outputChannels(args, ugenName, destination);
+		if (!error.empty()) return std::make_pair(true, genError("out: " + error));
+#ifdef USEPYO
+		std::string answer = sharedData.pyo.eval("_livelily_stack_out_('" + plainName + "', " + std::to_string(destination) + ")");
+		if (startsWith(answer, "error: ")) return std::make_pair(true, genError("out: " + answer.substr(7)));
+#endif
+		ugen.out = destination;
 		return std::make_pair(true, CmdOutput());
 	}
 	if (method == "rec") {
@@ -6232,13 +6250,22 @@ CmdOutput Session::cmdClicktrack(CmdInput& cmdInput, int lineNum, int numLines)
 			return cmdOutput;
 		}
 		if (method.compare("pan") == 0) {
-			// where the clicks play, as \instname.pan sets where an instrument plays (see Session::outputDestination())
+			// the position of the clicks between the two channels they play from, as \instname.pan (see Session::panPosition())
 			if (cmdInput.inputVec.size() != 2) {
-				return genError("\\clicktrack.pan takes one argument, left, right, center, or the number of a channel of the output, from 1");
+				return genError("\\clicktrack.pan takes one argument, left, center, right, or a position from -1 (left) to 1 (right)");
 			}
-			std::pair<int, std::string> destination = outputDestination(cmdInput.inputVec[1]);
-			if (!destination.second.empty()) return genErrorAt(cmdInput.inputVec[1], "\\clicktrack.pan: " + destination.second);
-			sharedData.clickTrack.setDestination(destination.first);
+			double position = 0;
+			std::string error = panPosition(cmdInput.inputVec[1], "\\clicktrack", position);
+			if (!error.empty()) return genErrorAt(cmdInput.inputVec[1], "\\clicktrack.pan: " + error);
+			sharedData.clickTrack.setPosition((float)position);
+			return cmdOutput;
+		}
+		if (method.compare("out") == 0) {
+			// the channels the clicks play from, as \instname.out (see Session::outputChannels())
+			int destination = 0;
+			std::string error = outputChannels({cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end()}, "\\clicktrack", destination);
+			if (!error.empty()) return genError("\\clicktrack.out: " + error);
+			sharedData.clickTrack.setDestination(destination);
 			return cmdOutput;
 		}
 		if (method.compare("tune") != 0) {
@@ -9161,10 +9188,13 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					if (!error.empty()) {
 						return std::make_pair(instrumentExists, genError(error));
 					}
-					// where it plays, if it was set before it loaded a SoundFont (see \instname.pan)
-					if (sharedData.instruments[lastInstrumentIndex].pan != 0) {
-						error = sharedData.soundFonts.setDestination(channel, sharedData.instruments[lastInstrumentIndex].pan);
+					// where it plays, and its position, if they were set before it loaded a SoundFont (see \instname.out and \instname.pan)
+					if (sharedData.instruments[lastInstrumentIndex].out != 0) {
+						error = sharedData.soundFonts.setDestination(channel, sharedData.instruments[lastInstrumentIndex].out);
 						if (!error.empty()) return std::make_pair(instrumentExists, genError(error));
+					}
+					if (sharedData.instruments[lastInstrumentIndex].pan != 0) {
+						sharedData.soundFonts.setPan(channel, (int)std::lround((sharedData.instruments[lastInstrumentIndex].pan + 1.0) * 63.5));
 					}
 					sharedData.instruments[lastInstrumentIndex].setSoundFontChannel(channel);
 					// its level, if it was set before it loaded a SoundFont (see \instname.level)
@@ -9372,14 +9402,21 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 					}
 				}
 				else if (commands[1].compare("pan") == 0) {
-					// where the instrument plays (its stack of Pyo and its SoundFont), see Session::setPan()
+					// the position of the instrument between the two channels it plays from (its stack of Pyo and its SoundFont), see Session::setPan()
 					if (!hasDot) {
 						return std::make_pair(instrumentExists, genError("\"pan\" is a method, must be concatenated to instrument name with a dot"));
 					}
 					if (commands.size() != 3) {
-						return std::make_pair(instrumentExists, genError("\"pan\" takes one argument, left, right, center, or the number of a channel of the output, from 1"));
+						return std::make_pair(instrumentExists, genError("\"pan\" takes one argument, left, center, right, a position from -1 (left) to 1 (right), or a ugen"));
 					}
 					return std::make_pair(instrumentExists, setPan(lastInstrumentIndex, commands[2]));
+				}
+				else if (commands[1].compare("out") == 0) {
+					// the channels the instrument plays from, see Session::setOut()
+					if (!hasDot) {
+						return std::make_pair(instrumentExists, genError("\"out\" is a method, must be concatenated to instrument name with a dot"));
+					}
+					return std::make_pair(instrumentExists, setOut(lastInstrumentIndex, {commands.begin() + 2, commands.end()}));
 				}
 				else if (commands[1].compare("stack") == 0 || commands[1].compare("ugen") == 0) {
 					// classes of Pyo (pyo_classes.cpp), or ugens, in the stack of the instrument, which the sequencer sends its notes to

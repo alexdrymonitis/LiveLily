@@ -1,0 +1,19 @@
+\instname.out sets the channels of the output an instrument
+plays from, its stack of Pyo and its SoundFont: two
+neighbouring channels, its left and right, between which
+\instname.pan sets its position (see \help \instname.pan),
+or one channel alone, by their numbers from 1:
+
+\inst1.out {3 4}
+\inst1.out 3
+\inst1.out {1 2}
+
+The first two channels (the main left and right speakers)
+are the default. The channels of the output are set with
+\outchannels, before the audio starts, and a channel the
+output doesn't have, two channels that are not neighbours,
+or the right one first, are errors. An out set before the
+instrument has a stack or a SoundFont applies to them when
+they are made.
+
+See also \help \insts.

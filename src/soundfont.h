@@ -30,7 +30,8 @@ class SoundFontPlayer
 		// sampleRate is the sample rate of the audio output, which the synthesizer is made with, the first time
 		// returns an error, or an empty string
 		std::string assign(const std::string& path, int bank, int preset, int& handle, int sampleRate);
-		// the destination of an instrument (0 for center, or a channel of the output from 1), returns an error, or an empty string
+		// the destination of an instrument: 0 for the first two channels of the output (left and right), -a for the pair of channels
+		// a and a + 1 (from 1), or a for the channel a alone, returns an error, or an empty string
 		std::string setDestination(int handle, int destination);
 		// MIDI messages, with handles of instruments (or their voices), keys and velocities from 0 to 127
 		void noteOn(int handle, int key, int velocity);
@@ -115,6 +116,8 @@ class SoundFontPlayer
 		// handles and channels are given out from the main thread (assign(), setDestination()) and the sequencer thread (voiceChannel())
 		// channelMutex is always locked before synthMutex, so that they never wait for each other
 		std::mutex channelMutex;
+		// the number of groups for a number of output channels: the pairs of neighbouring channels, and the channels alone
+		static int groupsFor(int outputs);
 		// a free channel of the group of a destination, or -1, and the channel of a handle (-1 for none), with synthMutex locked
 		int takeChannel(int destination);
 		int channel(int handle);

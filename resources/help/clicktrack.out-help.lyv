@@ -1,0 +1,13 @@
+\clicktrack.out sets the channels of the output the clicks
+of the click track play from, as the out method of the
+instruments does (see \help \instname.out): two
+neighbouring channels, or one alone, by their numbers from
+1, the first two by default:
+
+\outchannels 4
+\clicktrack.out {3 4}
+\clicktrack.out 3
+
+A channel beyond the channels of the output gives an error.
+
+See also \help \clicktrack.

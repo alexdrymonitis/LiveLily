@@ -48,8 +48,8 @@ class ClickTrack
 			return tune;
 		}
 
-		// where the clicks play: 0 for center (the first two channels of the output, or its only one), or a channel of the output from 1
-		// (see \clicktrack.pan), a channel the output doesn't have playing from center
+		// where the clicks play (see \clicktrack.out): 0 for the first two channels of the output (or its only one), -a for the pair of
+		// channels a and a + 1 (from 1), or a for the channel a alone, a destination the output doesn't have playing from the first two
 		void setDestination(int destination)
 		{
 			this->destination = destination;
@@ -58,6 +58,12 @@ class ClickTrack
 		int getDestination()
 		{
 			return destination;
+		}
+
+		// the position of the clicks between the two channels they play from, from -1 (left) to 1 (right), at equal power (see \clicktrack.pan)
+		void setPosition(float pos)
+		{
+			position = pos;
 		}
 
 		// the peak amplitude of the clicks, from 0 to 1
@@ -119,9 +125,12 @@ class ClickTrack
 			int attackSamples = std::max(1, (int)(sampleRate * ATTACK_SECS));
 			int clickSamples = std::max(attackSamples + 1, (int)(sampleRate * CLICK_SECS));
 			size_t nextClick = 0;
-			// the channel it plays to, or -1 for center
+			// the channel it plays to alone, or -1 for two channels, the left one leftChannel, at equal power at their position
 			int where = destination.load();
 			int toChannel = (where >= 1 && where <= numChannels ? where - 1 : -1);
+			int leftChannel = (where < 0 && -where + 1 <= numChannels ? -where - 1 : 0);
+			double angle = (std::clamp((double)position.load(), -1.0, 1.0) + 1.0) * 0.7853981633974483;
+			float leftGain = (float)std::cos(angle), rightGain = (float)std::sin(angle);
 			for (int frame = 0; frame < numFrames; frame++) {
 				int64_t absoluteFrame = framesDone + frame;
 				currentVolume += (targetVolume - currentVolume) * volumeCoef;
@@ -152,9 +161,12 @@ class ClickTrack
 				if (toChannel >= 0) {
 					out[toChannel] += sample;
 				}
+				else if (numChannels >= 2) {
+					out[leftChannel] += sample * leftGain;
+					out[leftChannel + 1] += sample * rightGain;
+				}
 				else {
 					out[0] += sample;
-					if (numChannels >= 2) out[1] += sample;
 				}
 				samplePos++;
 			}
@@ -186,6 +198,7 @@ class ClickTrack
 		std::atomic<float> tune{440.0f};
 		std::atomic<float> volume{0.5f};
 		std::atomic<int> destination{0};
+		std::atomic<float> position{0};
 		std::atomic<bool> clearScheduled{false};
 		std::mutex pendingMutex;
 		std::vector<PendingClick> pending;

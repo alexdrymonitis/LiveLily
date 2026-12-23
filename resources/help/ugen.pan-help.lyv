@@ -1,20 +1,19 @@
-\foo.pan sets where a ugen plays from, as \instname.pan
-does: left, right, center (the default), or a channel of the
-output, by its number from 1:
+\foo.pan sets the position of a ugen between the two
+channels it plays from (see \help \ugen.out), as
+\instname.pan does (see \help \instname.pan): from -1
+(left) to 1 (right), or left, center (the default), or
+right:
 
 \foo.pan left
-\foo.pan 2
+\foo.pan -0.5
 
-Another ugen can move it between left and right, as with
-\instname.pan (see \help \instname.pan): -1 is left, 0
-the center, and 1 right:
+Another ugen can move it, with its signal (-1 is left, 0
+the center, and 1 right):
 
 \foo.pan \lfo
 
-A ugen can't move itself. With one channel of output, left,
-right, and center are the same, the only channel. A channel
-the output doesn't have is an error (see \outchannels).
-Made again with the same name (see \help \ugen), a ugen
-keeps its pan, also the ugen that moves it.
+A ugen can't move itself. Made again with the same name
+(see \help \ugen), a ugen keeps its pan, also the ugen that
+moves it.
 
 See also \help \ugen.

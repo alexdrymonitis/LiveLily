@@ -447,7 +447,7 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 		{"\\insts", {"add", "clear", "init", "remove"}},
 		{"\\paths", {"append", "clear", "remove"}},
 		{"\\python", {"send"}},
-		{"\\clicktrack", {"pan", "tune", "volume"}},
+		{"\\clicktrack", {"out", "pan", "tune", "volume"}},
 		{"\\sndfont", {"gain"}},
 		{"\\scope", {"range"}},
 		{"\\cluster", {"microtones"}},
@@ -477,7 +477,7 @@ const std::map<Session::NameKind, std::vector<std::string>>& Session::nameMethod
 const std::vector<std::string>& Session::instrumentMethodNames()
 {
 	static const std::vector<std::string> names = {"accoffset", "ahead", "beatcolor", "bendrange", "brightness", "buffersize", "clicktrack", "cursor",
-		"fullscreen", "level", "listaudiodev", "midichan", "midiport", "note", "numbars", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
+		"fullscreen", "level", "listaudiodev", "midichan", "midiport", "note", "numbars", "out", "rhythm", "samplerate", "sendmidi", "sendto", "setaudiodev",
 		"setoutaudiodev", "size", "sndfont", "stack", "transpose", "ugen", "update", "volume", "pan", "xnote"};
 	return names;
 }
@@ -648,7 +648,9 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes, bool 
 	// the most notes are set with its first stage, also if a stage after it fails
 	if (!inst.pyoStack.empty()) inst.pyoVoices = voices;
 	if (built.errorCode == 3) return built;
-	// where it plays, if it was set before the stack was made (see \instname.pan), or the ugen that moves it
+	// where it plays and its position, if they were set before the stack was made (see \instname.out and \instname.pan)
+	// or the ugen that moves it
+	if (inst.out != 0) sharedData.pyo.eval("_livelily_stack_out_('" + instName + "', " + std::to_string(inst.out) + ")");
 	if (!inst.panUgen.empty()) sharedData.pyo.eval("_livelily_stack_panugen_('" + instName + "', '" + inst.panUgen.substr(1) + "')");
 	else if (inst.pan != 0) sharedData.pyo.eval("_livelily_stack_pan_('" + instName + "', " + std::to_string(inst.pan) + ")");
 	// and its level, if it was set before (see \instname.level)
@@ -660,44 +662,92 @@ CmdOutput Session::stackPyo(int instNdx, std::vector<std::string> classes, bool 
 }
 
 //--------------------------------------------------------------
-std::pair<int, std::string> Session::outputDestination(const std::string& where)
+std::string Session::panPosition(const std::string& arg, const std::string& owner, double& position)
 {
-	// with one channel, left, right and center are the same, the only channel
-	if (where == "center") return {0, ""};
-	if (ugens.count(where)) return {0, ""};
-	if (where == "left") return {(outChannels < 2 ? 0 : 1), ""};
-	if (where == "right") return {(outChannels < 2 ? 0 : 2), ""};
-	if (!isNumber(where)) return {0, where + " is not left, right, center, the number of a channel of the output, from 1, or a ugen"};
-	int channel = std::stoi(where);
-	if (channel < 1 || channel > outChannels) {
-		return {0, "the audio output has " + std::to_string(outChannels) + " channel" + (outChannels == 1 ? "" : "s") +
-			", from 1 to " + std::to_string(outChannels) + " (see \\outchannels)"};
+	if (arg == "left") position = -1;
+	else if (arg == "center") position = 0;
+	else if (arg == "right") position = 1;
+	else if (isNumber(arg) || isFloat(arg)) {
+		position = std::stod(arg);
+		if (position < -1 || position > 1) {
+			// a whole number, as the channel pan took before out, is pointed to out
+			if (isNumber(arg)) return "the position is from -1 (left) to 1 (right), not " + arg + ", and the channels it plays from are set with out, e.g. " +
+				owner + ".out " + arg;
+			return "the position is from -1 (left) to 1 (right), not " + arg;
+		}
 	}
-	return {channel, ""};
+	else return arg + " is not left, center, right, a position from -1 (left) to 1 (right), or a ugen";
+	return "";
+}
+
+//--------------------------------------------------------------
+std::string Session::outputChannels(std::vector<std::string> args, const std::string& owner, int& destination)
+{
+	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
+	const std::string usage = "out takes a channel of the output, or two neighbouring ones, from 1, e.g. " + owner + ".out 3, or " + owner + ".out {3 4}";
+	if (args.empty() || args.size() > 2) return usage;
+	for (const std::string& arg : args) {
+		if (!isNumber(arg)) return usage + ", not " + arg;
+		int channel = std::stoi(arg);
+		if (channel < 1 || channel > outChannels) {
+			return "the audio output has " + std::to_string(outChannels) + " channel" + (outChannels == 1 ? "" : "s") +
+				", from 1 to " + std::to_string(outChannels) + ", not " + arg + " (see \\outchannels)";
+		}
+	}
+	int first = std::stoi(args[0]);
+	if (args.size() == 1) {
+		destination = first;
+		return "";
+	}
+	if (std::stoi(args[1]) != first + 1) return "the two channels of out are neighbours, the left one first, e.g. {3 4}, not {" + args[0] + " " + args[1] + "}";
+	destination = (first == 1 ? 0 : -first);
+	return "";
 }
 
 //--------------------------------------------------------------
 CmdOutput Session::setPan(int instNdx, const std::string& where)
 {
+	// the position between the two channels it plays from (see \instname.out), or the ugen that moves it (see updatePans())
 	Instrument& inst = sharedData.instruments[instNdx];
-	std::pair<int, std::string> destination = outputDestination(where);
-	if (!destination.second.empty()) return genError("pan: " + destination.second);
-	inst.pan = destination.first;
-	// a ugen moves it between left and right (see updatePans()), from the center, where its SoundFont and its stack play
+	const std::string owner = "\\" + inst.getName();
 	bool byUgen = (ugens.count(where) > 0);
-	inst.panUgen = (byUgen ? where : std::string());
-	if (!byUgen && inst.getSoundFontChannel() >= 0) sharedData.soundFonts.setPan(inst.getSoundFontChannel(), -1);
-	// its SoundFont, if it has one, or when it loads one (see \instname.sndfont)
-	if (inst.getSoundFontChannel() >= 0) {
-		std::string error = sharedData.soundFonts.setDestination(inst.getSoundFontChannel(), inst.pan);
-		if (!error.empty()) return genError("pan: " + error);
+	double position = 0;
+	if (!byUgen) {
+		std::string error = panPosition(where, owner, position);
+		if (!error.empty()) return genErrorAt(where, "pan: " + error);
 	}
+	inst.pan = position;
+	inst.panUgen = (byUgen ? where : std::string());
+	// its SoundFont, if it has one, or when it loads one (see \instname.sndfont), from 0 (left) to 127 (right), with 64 the center
+	if (!byUgen && inst.getSoundFontChannel() >= 0) sharedData.soundFonts.setPan(inst.getSoundFontChannel(), (int)std::lround((position + 1.0) * 63.5));
 #ifdef USEPYO
 	// its stack, at once if it has one, or when it is made (see stackPyo())
 	if (!inst.pyoStack.empty()) {
 		std::string answer = (byUgen ? sharedData.pyo.eval("_livelily_stack_panugen_('" + inst.getName() + "', '" + where.substr(1) + "')") :
-				sharedData.pyo.eval("_livelily_stack_pan_('" + inst.getName() + "', " + std::to_string(inst.pan) + ")"));
+				sharedData.pyo.eval("_livelily_stack_pan_('" + inst.getName() + "', " + std::to_string(position) + ")"));
 		if (startsWith(answer, "error: ")) return genError("pan: " + answer.substr(7));
+	}
+#endif
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::setOut(int instNdx, std::vector<std::string> args)
+{
+	// the channels it plays from, its stack and its SoundFont (see outputChannels())
+	Instrument& inst = sharedData.instruments[instNdx];
+	int destination = 0;
+	std::string error = outputChannels(args, "\\" + inst.getName(), destination);
+	if (!error.empty()) return genError("out: " + error);
+	inst.out = destination;
+	if (inst.getSoundFontChannel() >= 0) {
+		error = sharedData.soundFonts.setDestination(inst.getSoundFontChannel(), inst.out);
+		if (!error.empty()) return genError("out: " + error);
+	}
+#ifdef USEPYO
+	if (!inst.pyoStack.empty()) {
+		std::string answer = sharedData.pyo.eval("_livelily_stack_out_('" + inst.getName() + "', " + std::to_string(inst.out) + ")");
+		if (startsWith(answer, "error: ")) return genError("out: " + answer.substr(7));
 	}
 #endif
 	return CmdOutput();

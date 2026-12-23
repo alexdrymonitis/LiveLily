@@ -72,9 +72,11 @@ class Instrument
 		bool pyoEnvelopes = false;
 		// the most notes the stack plays at once (see \instname.stack), set when it is made
 		int pyoVoices = 1;
-		// where the instrument plays (its stack of Pyo and its SoundFont): 0 for center (the first two channels of the output, the main left
-		// and right speakers), or a channel of the output, from 1 (left is 1, and right is 2), see \instname.pan
-		int pan = 0;
+		// where the instrument plays (its stack of Pyo and its SoundFont), see \instname.out: 0 for the first two channels of the output
+		// (the main left and right speakers), -a for the pair of channels a and a + 1 (from 1), or a for the channel a alone
+		int out = 0;
+		// its position between the two channels it plays from, from -1 (left) to 1 (right), 0 the center, see \instname.pan
+		double pan = 0;
 		// the ugen that moves where the instrument plays (e.g. \inst1.pan \lfo), with its backslash, or empty: -1 is left, 0 the center
 		// and 1 right, its stack moved by its signal, and its SoundFont in every frame (see Session::updatePans())
 		std::string panUgen;

@@ -1,0 +1,12 @@
+\foo.out sets the channels of the output a ugen plays from,
+as \instname.out does (see \help \instname.out): two
+neighbouring channels, its left and right, or one alone,
+by their numbers from 1:
+
+\foo.out {3 4}
+\foo.out 3
+
+The first two channels are the default. Made again with the
+same name (see \help \ugen), a ugen keeps its out.
+
+See also \help \ugen.

@@ -285,7 +285,9 @@ class Session
 			std::vector<Instrument::PyoStage> stages;
 			bool playing = false;
 			double amp = 1.0;
-			int pan = 0;
+			// where it plays, and its position between the two channels (\name.out and \name.pan, as Instrument::out and pan)
+			int out = 0;
+			double pan = 0;
 			// the ugen that moves where it plays (\name.pan \otherugen), with its backslash, or empty
 			std::string panUgen;
 		};
@@ -329,7 +331,14 @@ class Session
 		// where an instrument plays, its stack of Pyo and its SoundFont: left, right, center, or a channel of the output from 1 (see Instrument::pan)
 		CmdOutput setPan(int instNdx, const std::string& where);
 		// a destination of the output (see Instrument::pan) from left, right, center, or a channel number from 1, or an error
-		std::pair<int, std::string> outputDestination(const std::string& where);
+		// the position of \instname.pan, \ugenname.pan, and \clicktrack.pan: left, center, right, or a number from -1 (left) to 1 (right)
+		// or an error (which says that a channel is set with out)
+		std::string panPosition(const std::string& arg, const std::string& owner, double& position);
+		// the channels of \instname.out, \ugenname.out, and \clicktrack.out: one channel, or two neighbouring ones (a pair, its left and right)
+		// from 1, as a destination (0 for the first two, -a for the channels a and a + 1, or a for the channel a alone), or an error
+		std::string outputChannels(std::vector<std::string> args, const std::string& owner, int& destination);
+		// \instname.out: where an instrument plays, its stack and its SoundFont
+		CmdOutput setOut(int instNdx, std::vector<std::string> args);
 		// whether a name is the name of a stage of a stack: the name of a class of pyo_classes.cpp, numbered or not (e.g. lowpass2)
 		bool isPyoStageName(const std::string& name);
 		// whether the Python code of the stacks, and of each class, has been run in the interpreter

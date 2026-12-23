@@ -485,6 +485,7 @@ class WGVerbEffect:
 // the functions called by LiveLily answer with what LiveLily needs, or with an error that starts with "error: "
 const char* pyoStackHelpers = R"PY(
 import inspect as _livelily_inspect_
+import math as _livelily_math_
 
 def _livelily_play_(obj, out):
 	# a signal generator's own play() and out() would start its envelope (a note), so its objects are started without it
@@ -583,7 +584,9 @@ class _LiveLilyStack:
 		self.mix = None
 		self.output = None
 		self.mono = None
+		# its position between its two outputs, and its outputs (see setPan() and setOut())
 		self.pan = 0
+		self.out = 0
 		# a control that moves where it plays (see setPanSource()), its gains for the left and the right, and its parts in the Mixer
 		self.panSource = None
 		self.panGains = None
@@ -597,8 +600,14 @@ class _LiveLilyStack:
 		self.envs = {}
 
 	def setPan(self, pan):
+		# its position between its two outputs, from -1 (left) to 1 (right)
 		self.clearPanSource()
 		self.pan = pan
+		self.applyPan()
+
+	def setOut(self, out):
+		# its outputs: 0 for the first two, -a for the outputs a and a + 1 (from 1), or a for the output a alone
+		self.out = out
 		self.applyPan()
 
 	def setPanSource(self, control):
@@ -634,35 +643,45 @@ class _LiveLilyStack:
 		self.level = (max(0, min(127, level)) / 100.0) ** 2
 		self.applyPan()
 
+	def outChannels(self, outs):
+		# the outputs it plays from, from 0, from its destination (see setOut()): two (its left and right), or one
+		# a destination the Mixer doesn't have plays from the first two, and a mono output from its only one
+		if outs < 2:
+			return [0]
+		if self.out > 0:
+			return [self.out - 1] if self.out <= outs else [0, 1]
+		first = 1 if self.out == 0 else -self.out
+		return [first - 1, first] if first + 1 <= outs else [0, 1]
+
 	def applyPan(self):
-		# where it plays, and its level (see setLevel()), as the levels of this input of the Mixer: 0 for center, the first two outputs at equal power
-		# (the only one of a mono output), or an output, from 1, which plays from center if the Mixer doesn't have it
+		# where it plays, its position between its two outputs, and its level (see setLevel()), as the levels of this input of the Mixer:
+		# two outputs at equal power at its position (-1 left, 0 the center, 1 right), or one output alone
 		if self.mono is None:
 			return
 		mixer = _livelily_the_mixer_()
 		outs = max(1, _livelily_outs_)
-		if self.panSource is not None and outs >= 2:
-			# moved by a control: its left part to the first output and its right part to the second, and itself nowhere
+		channels = self.outChannels(outs)
+		def setAmps(name, amps):
+			for out in range(outs):
+				mixer.setAmp(name, out, amps.get(out, 0))
+		if self.panSource is not None and len(channels) == 2:
+			# moved by a control: its left part to its left output and its right part to its right output, and itself nowhere
 			if self.panMono is not self.mono:
 				self.removePanParts()
 				self.panParts = [self.mono * self.panGains[0], self.mono * self.panGains[1]]
 				mixer.addInput(self.name + "~left", self.panParts[0])
 				mixer.addInput(self.name + "~right", self.panParts[1])
 				self.panMono = self.mono
-			for out in range(outs):
-				mixer.setAmp(self.name, out, 0)
-				mixer.setAmp(self.name + "~left", out, self.level if out == 0 else 0)
-				mixer.setAmp(self.name + "~right", out, self.level if out == 1 else 0)
+			setAmps(self.name, {})
+			setAmps(self.name + "~left", {channels[0]: self.level})
+			setAmps(self.name + "~right", {channels[1]: self.level})
 			return
 		self.removePanParts()
-		for out in range(outs):
-			if 1 <= self.pan <= outs:
-				level = 1 if out == self.pan - 1 else 0
-			elif outs == 1:
-				level = 1
-			else:
-				level = 0.707 if out < 2 else 0
-			mixer.setAmp(self.name, out, level * self.level)
+		if len(channels) == 2:
+			angle = (max(-1.0, min(1.0, self.pan)) + 1.0) * 0.7853981633974483
+			setAmps(self.name, {channels[0]: _livelily_math_.cos(angle) * self.level, channels[1]: _livelily_math_.sin(angle) * self.level})
+		else:
+			setAmps(self.name, {channels[0]: self.level})
 
 	def stage(self, name):
 		for stage in self.stages:
@@ -1341,6 +1360,13 @@ def _livelily_stack_set_(name, stage, attr, value):
 def _livelily_stack_pan_(name, pan):
 	try:
 		_livelily_stack_(name).setPan(pan)
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_stack_out_(name, out):
+	try:
+		_livelily_stack_(name).setOut(out)
 		return ""
 	except Exception as e:
 		return "error: " + str(e)

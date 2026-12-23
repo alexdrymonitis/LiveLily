@@ -31,9 +31,10 @@ with amp (1 by default), at once, also while it plays:
 \foo.amp 0.2
 
 A ugen plays from both speakers, mixed with the stacks of
-the instruments. As with \instname.pan, it can play from
-left, right, center (the default), or a channel of the
-output, by its number from 1:
+the instruments. As with an instrument, pan sets its
+position between them, from -1 (left) to 1 (right), and
+out the channels it plays from (see \help \ugen.pan and
+\help \ugen.out):
 
 \foo.pan left
 
@@ -64,8 +65,8 @@ A ugen can have more than one tone generator, and a class
 can be stacked more than once, as in a stack (e.g. lowpass
 and lowpass2). It takes no number of notes, as it plays no
 notes. Made again with the same name, a ugen is replaced,
-keeps its amp and pan, and plays if the one it replaces
-played:
+keeps its amp, pan, and out, and plays if the one it
+replaces played:
 
 \ugen foo {sine lowpass}
 

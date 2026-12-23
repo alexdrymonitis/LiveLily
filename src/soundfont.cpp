@@ -15,8 +15,8 @@ SoundFontPlayer::~SoundFontPlayer()
 //--------------------------------------------------------------
 bool SoundFontPlayer::makeSynth()
 {
-	// a group for every destination: center, and every channel of the output (see groupOf())
-	int wanted = std::max(1, outputChannels) + 1;
+	// a group for every destination: every pair of neighbouring channels of the output, and every channel alone (see groupOf())
+	int wanted = groupsFor(outputChannels);
 	fluid_settings_t* fluidSettings = (fluid_settings_t*)settings;
 	fluid_settings_setint(fluidSettings, "synth.audio-groups", wanted);
 	fluid_settings_setint(fluidSettings, "synth.audio-channels", wanted);
@@ -69,9 +69,25 @@ std::string SoundFontPlayer::start(int sampleRate)
 }
 
 //--------------------------------------------------------------
+int SoundFontPlayer::groupsFor(int outputs)
+{
+	// a pair for every channel but the last, and every channel alone, or the only channel of a mono output
+	int outs = std::max(1, outputs);
+	return (outs == 1 ? 1 : (outs - 1) + outs);
+}
+
+//--------------------------------------------------------------
 int SoundFontPlayer::groupOf(int destination)
 {
-	return (destination > 0 && destination < groups ? destination : 0);
+	// the pairs first, from the pair of the first two channels (group 0), and then the channels alone
+	// a destination the output doesn't have plays from the first two channels
+	int outs = std::max(1, outputChannels);
+	if (outs == 1 || groups != groupsFor(outs)) return 0;
+	if (destination <= 0) {
+		int first = (destination == 0 ? 1 : -destination);
+		return (first + 1 <= outs ? first - 1 : 0);
+	}
+	return (destination <= outs ? (outs - 1) + (destination - 1) : 0);
 }
 
 //--------------------------------------------------------------
@@ -154,7 +170,7 @@ void SoundFontPlayer::setOutputs(int sampleRate, int numOutputChannels)
 	if (numOutputChannels > 0) outputChannels = numOutputChannels;
 	if (sampleRate > 0) outputRate = sampleRate;
 	if (!synth) return;
-	int wantedGroups = std::max(1, outputChannels) + 1;
+	int wantedGroups = groupsFor(outputChannels);
 	if ((outputRate <= 0 || outputRate == synthRate) && wantedGroups == groups) return;
 	// the audio thread plays silence from now (see render()), and the synthesizer is made again
 	ready = false;
@@ -201,26 +217,27 @@ void SoundFontPlayer::render(float* out, int numFrames, int numOutputChannels)
 		for (std::vector<float>& buffer : groupBuffers) std::fill(buffer.begin(), buffer.begin() + frames, 0.0f);
 		fluid_synth_process(fluidSynth, frames, (int)effectPointers.size(), effectPointers.data(), (int)dryPointers.size(), dryPointers.data());
 		float* first = out + (size_t)done * numOutputChannels;
+		// the groups of the pairs of neighbouring channels, and then of the channels alone (see groupOf())
+		int pairs = (groups == groupsFor(numOutputChannels) && numOutputChannels >= 2 ? numOutputChannels - 1 : 0);
 		for (int group = 0; group < groups; group++) {
 			const float* left = dryPointers[group * 2];
 			const float* right = dryPointers[group * 2 + 1];
-			// center plays from the first two channels, as the synthesizer makes it (from the only one of a mono output)
-			// and a channel plays the left and right of its group together, at equal power
-			// a channel the output doesn't have (e.g. after it has fewer channels) plays from center
-			int outputChannel = group - 1;
+			// a pair plays the left and right of its group from its two channels, as the synthesizer makes them, and a channel alone
+			// plays them together, at equal power; a mono output plays them together, and a destination the output doesn't have
+			// (e.g. after it has fewer channels) plays from the first two channels
 			float* frame = first;
-			if (group == 0 || outputChannel >= numOutputChannels) {
+			if (numOutputChannels < 2) {
+				for (int i = 0; i < frames; i++, frame += numOutputChannels) frame[0] += 0.5f * (left[i] + right[i]);
+			}
+			else if (group < pairs || pairs == 0) {
+				int channel = (group < pairs ? group : 0);
 				for (int i = 0; i < frames; i++, frame += numOutputChannels) {
-					if (numOutputChannels >= 2) {
-						frame[0] += left[i];
-						frame[1] += right[i];
-					}
-					else {
-						frame[0] += 0.5f * (left[i] + right[i]);
-					}
+					frame[channel] += left[i];
+					frame[channel + 1] += right[i];
 				}
 			}
 			else {
+				int outputChannel = group - pairs;
 				for (int i = 0; i < frames; i++, frame += numOutputChannels) frame[outputChannel] += equalPower * (left[i] + right[i]);
 			}
 		}

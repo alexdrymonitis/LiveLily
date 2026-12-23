@@ -146,6 +146,7 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['b']["buffersize"] = Colors::violet;
 	commandsMap[livelily]['s']["stack"] = Colors::violet;
 	commandsMap[livelily]['p']["pan"] = Colors::violet;
+	commandsMap[livelily]['o']["out"] = Colors::violet;
 	// the arguments of \instname.pan
 	commandsMap[livelily]['l']["left"] = Colors::skyBlue;
 	commandsMap[livelily]['r']["right"] = Colors::skyBlue;
