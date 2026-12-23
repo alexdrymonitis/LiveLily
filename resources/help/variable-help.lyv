@@ -6,11 +6,10 @@ the variable is then called with a backslash:
 \var s "foo"
 \print \x
 
-The value is a number, a string in double quotes, the
-name of something defined (e.g. a bar), or what a command
-gives, e.g. \random, or the arithmetic of \add, \subtract
-(\sub), \multiply (\mult), \divide (\div), and \modulo
-(\mod, see \help \add):
+The value is a number, a string in double quotes, or what
+a command gives, e.g. \random, or the arithmetic of \add,
+\subtract (\sub), \multiply (\mult), \divide (\div), and
+\modulo (\mod, see \help \add):
 
 \var r \random {1 4}
 
@@ -71,19 +70,22 @@ they are (e.g. "{1 2}"), and so do {\n} and {\t}. A
 string that starts with a command is LiveLily code (e.g.
 "\print {\x}" for \eval), so its curly brackets stay,
 and its expressions run with it.
-When a variable holds the name of a bar, a loop,
-a function, or a list, \x stands for it,
-and \x.val gives its value.
-The name is given with its backslash, directly or as an
-item of a list, and it is stored as the name (a bar would
-otherwise give its notes). Without the backslash, a number,
-a word in double quotes, or anything else is a plain value,
-even if a bar has the same name, so \var x 1 holds the
-number 1, while \var x \1 stands for the bar 1:
+A variable holds a value, never a bar, a loop, a function,
+or a list, which are called by their names, or put in a
+list and called through its items (see \help \list). A
+function given to a variable runs, and the variable gets
+what it returns, as anywhere a command is a value, while a
+bar or a list gives more than one value, an error. So a
+bar chosen by a number is an item of a list:
 
-\var x \b1
-\x.set \names.2
-\inst1 \x.\inst2
+\var x \pick
+\list bs {\b1 \b2}
+\var i \random {1 2}
+\inst1 \bs.\i.\inst2
+
+A variable can give the name of a bar, a loop, a function,
+or a list as it is defined (e.g. \bar \x {...}, see \help
+\bar), and the variable keeps its value.
 
 A variable defined inside a function is local to it, as
 in Python: it exists only while the function runs, and a

@@ -3,11 +3,8 @@ double quotes:
 
 \print \varname.val
 
-For most variables it is the same as \varname alone, but a
-variable that holds the name of a bar, a loop, a function,
-or a list (e.g. \var varname \b1) stands for it, so
-\varname plays the bar, while \varname.val gives its name.
-What follows it in a line stays there, so \print \x.val
-\y.val prints both values.
+It is the same as \varname alone, as a variable holds a
+value. What follows it in a line stays there, so
+\print \x.val \y.val prints both values.
 
 See also \help \var.

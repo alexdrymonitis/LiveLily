@@ -15,6 +15,20 @@ to be played:
 
 \name
 
+In place of the name, an expression can give it, e.g.
+a variable, or a command with its arguments, whose value
+is the name, once, as the bar is defined (a variable
+keeps its value, and doesn't stand for the bar). This
+makes bars 5 and 6:
+
+\var n 5
+\bar \n {
+    \inst1 c'1
+}
+\bar \add {\n 1} {
+    \inst1 d'1
+}
+
 A bar can also be written in one line, and it can be
 called right after its closing bracket:
 

@@ -402,7 +402,19 @@ std::vector<std::pair<int, std::string>> Session::normalizeDefinitionLines(const
 		}
 		if ((word == "\\bar" || word == "\\bars") && code.find('{') != std::string::npos) {
 			// a bar (or bars) in one line is split into one line per statement, which is how bars in many lines are parsed
+			// its body is in the last curly brackets outside others, as its name can be an expression with curly brackets of its own
+			// (e.g. \bar \add {\n 1} {\inst1 c'4}, see CommandSpec::evaluatesName)
 			size_t open = code.find('{');
+			{
+				int topDepth = 0;
+				bool inStr = false;
+				for (size_t k = 0; k < code.size(); k++) {
+					if (code[k] == '"') inStr = !inStr;
+					if (inStr) continue;
+					if (code[k] == '{' && topDepth++ == 0) open = k;
+					else if (code[k] == '}') topDepth--;
+				}
+			}
 			size_t close = std::string::npos;
 			int depth = 0;
 			bool inQuotes = false;
@@ -1792,25 +1804,11 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 	static const std::vector<NameKindEntry> kinds = {
 		// a variable gives its value, and takes no arguments, other than an assignment or an operation (e.g. \x = 5, or \x += 2)
 		// and its set method takes its value as it is written, as \var does (see Session::variableValue())
-		// a variable that holds the name of a bar, a loop, a function, or a list (given with its backslash, e.g. \var x \1) stands for it with
-		// any method that is not a method of variables (e.g. \x.\inst1 is \1.\inst1, see resolveChain())
+		// a variable holds a value, a number or a string, and never stands for another name (see isVariable())
 		{NameKind::variable, "a variable", false, {"add", "div", "mod", "mul", "set", "sub", "val"},
 			{{"", takesNone}, {"*", {A::values}}, {"set", {A::raw}}}, false,
 			[](Session& s, const std::string& n) { return s.findVariable(n) != nullptr; },
-			[](Session& s, CmdInput& in, int l, int n) { return s.isVariable(in.inputVec, in.isMainCmd, l, n); }, nullptr,
-			[](Session& s, const std::string& name, const std::string& part, size_t) {
-				static const std::vector<std::string> own = {"add", "div", "mod", "mul", "set", "sub", "val"};
-				variable* var = s.findVariable(name);
-				if (var == nullptr || var->varType || var->isString || std::find(own.begin(), own.end(), part) != own.end()) {
-					return std::make_pair(0, std::string());
-				}
-				const std::string& named = var->varStr;
-				if (!startsWith(named, "\\") || named.find(' ') != std::string::npos) return std::make_pair(0, std::string());
-				NameKind kind = s.nameKind(named);
-				if (kind != NameKind::loop && kind != NameKind::function && kind != NameKind::list) return std::make_pair(0, std::string());
-				// the part is a method (or an index) of the name, which stays after it
-				return std::make_pair(1, named + "." + part);
-			}},
+			[](Session& s, CmdInput& in, int l, int n) { return s.isVariable(in.inputVec, in.isMainCmd, l, n); }, nullptr},
 		// instruments take melodic lines (inside bars, which are not evaluated, see parseCommand()) and methods with values, and their
 		// stacks take the names of classes of Pyo as lists (see stackPyo()); their methods are instrumentMethodNames()
 		{NameKind::instrument, "an instrument", true, {},
@@ -1845,7 +1843,7 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 				std::string index = part;
 				if (startsWith(index, "\\")) {
 					variable* var = s.findVariable(index);
-					if (var == nullptr || var->varType || !s.isNumber(var->varStr)) {
+					if (var == nullptr || !s.isNumber(var->varStr)) {
 						return std::make_pair(3, "the index of " + name + " is a whole number, or a variable that holds one, not " + part);
 					}
 					index = var->varStr;
@@ -2139,16 +2137,6 @@ Session::CommandSpec Session::commandSpec(const std::string& written)
 		spec.takesNothing = true;
 		return spec;
 	}
-	// a variable called without a method stands for its value, and takes nothing written after it (e.g. \add \x 1)
-	// unless it holds the name of a bar, a loop, a function, or a list, which it stands for (see isVariable())
-	if (kind == NameKind::variable && method.empty()) {
-		variable* varPtr = findVariable(name);
-		if (varPtr != nullptr && varPtr->varType == 0) {
-			CommandSpec spec;
-			spec.takesNothing = true;
-			return spec;
-		}
-	}
 	auto methodIt = specs.find(method);
 	if (methodIt != specs.end()) return methodIt->second;
 	methodIt = specs.find("*");
@@ -2181,6 +2169,63 @@ std::vector<std::string> Session::splitBarCommandArgs(CmdInput& cmdInput)
 }
 
 //--------------------------------------------------------------
+size_t Session::expressionEnd(const std::vector<std::string>& tokens, size_t start)
+{
+	// one argument is one expression: a value, a name, or a command with its argument, which is the token after it (or another
+	// command with its own argument, for a command with values, see evaluateTokens()), and the curly brackets after that
+	if (start >= tokens.size()) return start;
+	auto closing = [&](size_t open) {
+		int depth = 0;
+		for (size_t i = open; i < tokens.size(); i++) {
+			if (tokens[i] == "{") depth++;
+			else if (tokens[i] == "}" && --depth == 0) return i + 1;
+		}
+		return tokens.size();
+	};
+	if (tokens[start] == "{") return closing(start);
+	if (!isCommandToken(tokens[start])) return start + 1;
+	CommandSpec spec = commandSpec(tokens[start]);
+	if (spec.takesNothing) return start + 1;
+	size_t end = start + 1;
+	if (end < tokens.size() && tokens[end] != "{" && tokens[end] != "}") {
+		bool nested = (spec.args == ArgsMode::values && isCommandToken(tokens[end]) && !commandSpec(tokens[end]).takesNothing);
+		end = (nested ? expressionEnd(tokens, end) : end + 1);
+		if (nested) return end;
+	}
+	if (end < tokens.size() && tokens[end] == "{") end = closing(end);
+	return end;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::evaluateName(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// the name of a bar, a loop, a function, or a list, written without its backslash, is the name (e.g. \bar intro {...})
+	// and an expression in its place gives the name (e.g. \bar \n {...} with \var n 5 is bar 5), one value, without its quotes
+	// if it is a string; the expression runs once, when the definition is made, so the name stays (a variable doesn't stand for it)
+	std::vector<std::string>& v = cmdInput.inputVec;
+	if (v.size() < 2 || !isCommandToken(v[1])) return CmdOutput();
+	size_t end = expressionEnd(v, 1);
+	std::string definition = v[0].substr(1);
+	std::vector<std::string> expression(v.begin() + 1, v.begin() + end);
+	std::string written = genStrFromVec(expression);
+	CmdOutput value = evalArgs(expression, lineNum, numLines);
+	if (value.errorCode == 3) return value;
+	if (value.outputVec.size() != 1 || value.outputVec[0].empty()) {
+		return genErrorAt(v[1], "the name of " + std::string(definition == "list" ? "a list" : "a " + definition) + " is one value, and " +
+				written + " gives " + (value.outputVec.empty() ? "none" : std::to_string(value.outputVec.size()) + " values"));
+	}
+	std::string name = value.outputVec[0];
+	if (isQuoted(name)) name = name.substr(1, name.size() - 2);
+	if (name.empty() || name.find_first_of(" \t\n{}") != std::string::npos) {
+		return genErrorAt(v[1], written + " gives " + value.outputVec[0] + ", which can't be the name of " +
+				std::string(definition == "list" ? "a list" : "a " + definition));
+	}
+	v.erase(v.begin() + 1, v.begin() + end);
+	v.insert(v.begin() + 1, name);
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
 CmdOutput Session::prepareArgs(CmdInput& cmdInput, const CommandSpec& spec, int lineNum, int numLines)
 {
 	// evaluates the arguments of a command, according to its mode (see CommandSpec), before parseCommand() runs its code
@@ -2194,6 +2239,7 @@ CmdOutput Session::prepareArgs(CmdInput& cmdInput, const CommandSpec& spec, int 
 		static const std::vector<std::string> barCommands = {"\\time", "\\tempo", "\\beatat", "\\clef", "\\ottava", "\\ott", "\\tuplet", "\\tup"};
 		if (std::find(barCommands.begin(), barCommands.end(), first) != barCommands.end()) return CmdOutput();
 	}
+	if (spec.evaluatesName) return evaluateName(cmdInput, lineNum, numLines);
 	if (spec.args == ArgsMode::raw) return CmdOutput();
 	// with values, all the arguments are evaluated (a name that has no value of its own stands for itself, see nameKinds())
 	std::vector<std::string> args(std::make_move_iterator(cmdInput.inputVec.begin()+1), std::make_move_iterator(cmdInput.inputVec.end()));
@@ -2269,9 +2315,9 @@ const std::unordered_map<std::string, Session::CommandEntry>& Session::commandTa
 	static const std::unordered_map<std::string, CommandEntry> commands = {
 		// commands that store or read their arguments as they are written, or evaluate them themselves
 		{"\\insts", {&Session::cmdInsts, {ArgsMode::raw}, true}},
-		{"\\bar", {&Session::cmdBar, {ArgsMode::raw}}},
-		{"\\bars", {&Session::cmdBars, {ArgsMode::raw}}},
-		{"\\loop", {&Session::cmdLoop, {ArgsMode::raw}}},
+		{"\\bar", {&Session::cmdBar, {ArgsMode::raw, false, false, ArgsShape::any, true}}},
+		{"\\bars", {&Session::cmdBars, {ArgsMode::raw, false, false, ArgsShape::any, true}}},
+		{"\\loop", {&Session::cmdLoop, {ArgsMode::raw, false, false, ArgsShape::any, true}}},
 		{"\\if", {&Session::cmdIf, {ArgsMode::raw}}},
 		{"\\elseif", {&Session::cmdIf, {ArgsMode::raw}}},
 		{"\\else", {&Session::cmdIf, {ArgsMode::raw}}},
@@ -2283,13 +2329,13 @@ const std::unordered_map<std::string, Session::CommandEntry>& Session::commandTa
 		{"\\break", {&Session::cmdBreak, {ArgsMode::values}}},
 		{"\\continue", {&Session::cmdContinue, {ArgsMode::values, true}}},
 		{"\\group", {&Session::cmdGroup, {ArgsMode::raw}}},
-		{"\\function", {&Session::cmdFunction, {ArgsMode::raw}}},
+		{"\\function", {&Session::cmdFunction, {ArgsMode::raw, false, false, ArgsShape::any, true}}},
 		{"\\help", {&Session::cmdHelp, {ArgsMode::raw}}},
 		{"\\commands", {&Session::cmdCommands, {ArgsMode::raw}}},
 		{"\\merge", {&Session::cmdMerge, {ArgsMode::raw}}},
 		{"\\unmerge", {&Session::cmdMerge, {ArgsMode::raw}}},
 		{"\\apply", {&Session::cmdApply, {ArgsMode::raw}}},
-		{"\\list", {&Session::cmdList, {ArgsMode::raw}}},
+		{"\\list", {&Session::cmdList, {ArgsMode::raw, false, false, ArgsShape::any, true}}},
 		// commands with values (on, off, numbers, notes, etc.)
 		{"\\print", {&Session::cmdPrint, {ArgsMode::values}}},
 		{"\\transpose", {&Session::cmdTranspose, {ArgsMode::values}}},
@@ -3730,7 +3776,6 @@ CmdOutput Session::runRepeat(int numLines)
 			auto existing = scope.find("\\" + roundVariable);
 			if (existing != scope.end()) {
 				existing->second = variable();
-				existing->second.varType = 0;
 				existing->second.varStr = std::to_string(round);
 			}
 			else {
@@ -7116,25 +7161,12 @@ CmdOutput Session::cmdArithmetic(CmdInput& cmdInput, int lineNum, int numLines)
 //--------------------------------------------------------------
 std::pair<int, std::string> Session::checkNameAvailability(std::string structType, std::string s)
 {
-	std::string name;
-	variable* var = findVariable(s);
-	if (var != nullptr) {
-		if (startsWith(var->varStr, "\\")) {
-			name = var->varStr;
-		}
-		else {
-			name = "\\" + var->varStr;
-		}
-		var->varType = structTypes[structType];
+	// the name is written without its backslash, or given by an expression, e.g. a variable, which has been evaluated already
+	// (see CommandSpec::evaluatesName), so a name with a backslash here is a value that can't be a name (e.g. an instrument)
+	if (startsWith(s, "\\")) {
+		return std::make_pair(3, "can't use command " + s + " as " + structType + " name");
 	}
-	else {
-		if (startsWith(s, "\\")) {
-			return std::make_pair(3, "can't use command " + s + " as " + structType + " name");
-		}
-		else {
-			name = "\\" + s;
-		}
-	}
+	std::string name = "\\" + s;
 	// a name is called with a backslash, so it can't be the name of a command of LiveLily (e.g. \loop merge would be called with \merge)
 	if (isReservedName(name)) {
 		if (errorCause.empty()) errorCause = name.substr(1);
@@ -10971,7 +11003,7 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 				}
 			}
 			// \x.set value gives the variable a new value, as \var gives it its first one (see variableValue())
-			if (hasDot && commands.size() > 1 && commands[1] == "set" && !(*varPtr).varType) {
+			if (hasDot && commands.size() > 1 && commands[1] == "set") {
 				if (!isMainCmd) return std::make_pair(varExists, genError(originalCommands[0] + " must be at the start of a line"));
 				if (commands.size() < 3) {
 					return std::make_pair(varExists, genError(originalCommands[0] + " takes the new value, e.g. " + originalCommands[0] + " 0"));
@@ -10988,7 +11020,7 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 				{"add", "\\add"}, {"sub", "\\subtract"}, {"mul", "\\multiply"}, {"div", "\\divide"}, {"mod", "\\modulo"}
 			};
 			auto operation = (hasDot && commands.size() > 1 ? operations.find(commands[1]) : operations.end());
-			if (operation != operations.end() && !(*varPtr).varType) {
+			if (operation != operations.end()) {
 				// (the usage is made only for an error)
 				auto usage = [&]() {
 					return originalCommands[0] + " takes " + (commands[1] == "mod" ? "a value" : "values") + ", e.g. " +
@@ -11032,65 +11064,17 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 				}
 				else {
 				checkVarType:
-					size_t ndxOffset = 1;
-					// a variable that holds the name of a bar, a loop, a function, or a list, given with its backslash (e.g. \var x \1
-					// \x.set \names.2, or \random {\bars}), stands for it: alone (e.g. \x plays the bar, and \inst1 \x copies its line)
-					// and with a method (e.g. \x.\inst1, the line of an instrument of the bar), and \x.val gives the name; any other value
-					// (e.g. of \var x 1, a number, also when a bar is named 1) is a value, which has no methods but those of variables
-					const std::string& named = (*varPtr).varStr;
-					NameKind namedKind = (startsWith(named, "\\") && named.find(' ') == std::string::npos ? nameKind(named) : NameKind::none);
-					// with a method, it stands for the name before it comes here (see resolveChain()), so here it stands for it only alone
+					// a variable holds a value, a number or a string, and has no methods but its own (add, div, mod, mul, set, sub
+					// and val); bars, loops, functions, and lists are called by their names, or through the items of a list
 					bool withMethod = (hasDot && commands.size() > 1 && commands[1] != "val");
-					bool standsForName = (!(*varPtr).varType && !hasDot && !(*varPtr).isString &&
-							(namedKind == NameKind::loop || namedKind == NameKind::function || namedKind == NameKind::list));
-					if (!standsForName && !(*varPtr).varType && withMethod) {
-						std::string plain = varName.substr(1);
-						return std::make_pair(varExists, genErrorAt(commands[1], commands[1] + ": unknown method of " + varName + ", which holds " +
-								quotedValue(*varPtr) + ", not the name of a bar, a loop, a function, or a list, which is given with its backslash, e.g. \\var " +
-								plain + " \\1"));
+					if (withMethod) {
+						return std::make_pair(varExists, genErrorAt(commands[1], commands[1] + ": unknown method of " + varName +
+								", a variable holds a value, and its methods are " + methodsOf(NameKind::variable)));
 					}
-					if (standsForName) {
-						std::vector<std::string> v = {named};
-						for (size_t i = 1; i < commands.size(); i++) v.push_back(commands[i]);
-						std::pair<bool, CmdOutput> p;
-						if (namedKind == NameKind::loop) p = isBarLoop(v, isMainCmd, lineNum, numLines);
-						else if (namedKind == NameKind::function) p = isFunction(v, lineNum, numLines);
-						else p = isList(v, lineNum, numLines);
-						cmdOutput = p.second;
-					}
-					// variable type 0 is simple variable
-					else if (!(*varPtr).varType) {
-						cmdOutput.outputVec.push_back(quotedValue((*varPtr)));
-						// \x.val gives the value, and what follows it in a line, which is not an assignment or an operation (see above)
-						// stays in the line after the value (e.g. \print \x.val \y.val prints both values)
-						if (hasDot && commands.size() > 2 && commands[1] == "val") cmdOutput.keepsArgs = true;
-					}
-					else {
-						// assemble the command changing the variable name with its value
-						std::string mainCmd = "\\" + (*varPtr).varStr;
-						if (hasDot && commands.size() > 1) {
-							mainCmd += ("." + commands[1]);
-							ndxOffset = 2;
-						}
-						std::vector<std::string> v = {mainCmd};
-						for (size_t i = ndxOffset; i < commands.size(); i++) v.push_back(commands[i]);
-						std::pair<bool, CmdOutput> p;
-						// variable types 1, 2, and 3 are bar, bars, and loop, respectively
-						if ((*varPtr).varType < 4) {
-							p = isBarLoop(v, isMainCmd, lineNum, numLines);
-						}
-						else {
-							switch ((*varPtr).varType) {
-								case 4:
-									p = isFunction(v, lineNum, numLines);
-									break;
-								case 5:
-									p = isList(v, lineNum, numLines);
-									break;
-							}
-						}
-						cmdOutput = p.second;
-					}
+					cmdOutput.outputVec.push_back(quotedValue((*varPtr)));
+					// \x.val gives the value, and what follows it in a line, which is not an assignment or an operation (see above)
+					// stays in the line after the value (e.g. \print \x.val \y.val prints both values)
+					if (hasDot && commands.size() > 2 && commands[1] == "val") cmdOutput.keepsArgs = true;
 				}
 			}
 		}
@@ -11793,7 +11777,7 @@ std::string Session::expandListStars(std::vector<std::string>& tokens, std::stri
 				std::string index = parts[p];
 				if (startsWith(index, "\\")) {
 					variable* var = findVariable(index);
-					if (var == nullptr || var->varType || !isNumber(var->varStr)) {
+					if (var == nullptr || !isNumber(var->varStr)) {
 						return token + ": the index of " + list + " is a whole number, or a variable that holds one, not " + parts[p];
 					}
 					index = var->varStr;
@@ -11905,55 +11889,21 @@ CmdOutput Session::variableValue(const std::vector<std::string>& valueTokens, co
 	// its value): a number, a string in double quotes, stored without them, the name of something defined (e.g. a bar), what a
 	// command gives, as a string (e.g. a note of \mtol, c'), and 0 without a value; a word written as the value that isn't
 	// defined is an error, as a string is written in quotes
-	// a name (of a bar, a loop, a function, or a list) alone is stored as the name, not run (a bar would give its notes), also when it
-	// is an item of a list (e.g. \var x \names.2, of \list names {\b1 \b2}), so the variable stands for it (see isVariable())
-	auto isName = [this](const std::string& name) {
-		if (!startsWith(name, "\\") || name.find('.') != std::string::npos) return false;
-		NameKind kind = nameKind(name);
-		return kind == NameKind::loop || kind == NameKind::function || kind == NameKind::list;
-	};
-	if (valueTokens.size() == 1 && isName(valueTokens[0])) {
-		var = variable();
-		var.varType = 0;
-		var.varStr = valueTokens[0];
-		return CmdOutput();
-	}
-	if (valueTokens.size() == 1 && valueTokens[0].find('.') != std::string::npos) {
-		const std::string& token0 = valueTokens[0];
-		std::string listName = token0.substr(0, token0.find('.'));
-		auto listIt = listIndexes.find(listName);
-		if (listIt != listIndexes.end()) {
-			std::string index = token0.substr(token0.find('.') + 1);
-			if (!isNumber(index)) {
-				CmdOutput evaluatedIndex = evalArgs({index}, lineNum, numLines);
-				if (evaluatedIndex.errorCode < 3 && evaluatedIndex.outputVec.size() == 1) index = evaluatedIndex.outputVec[0];
-			}
-			auto items = listMap.find(listIt->second);
-			if (isNumber(index) && items != listMap.end()) {
-				long ndx = std::stol(index);
-				if (ndx >= 1 && (size_t)ndx <= items->second.size()) {
-					const std::string& item = *std::next(items->second.begin(), ndx - 1);
-					if (isName(item)) {
-						var = variable();
-						var.varType = 0;
-						var.varStr = item;
-						return CmdOutput();
-					}
-				}
-			}
-		}
-	}
+	// a variable holds a value: a function given to it runs, and it gets what the function returns (e.g. \var x \pick), as any
+	// command written as an argument gives its value, and bars, loops, functions, and lists are not stored by name in variables
 	std::string token = "0";
 	if (!valueTokens.empty()) {
 		CmdOutput evaluated = evalArgs(valueTokens, lineNum, numLines);
 		if (evaluated.errorCode == 3) return evaluated;
 		if (evaluated.outputVec.size() != 1) {
-			return genError(command + " takes one value, a number, a string in double quotes, or what a command gives");
+			// (e.g. a bar, which gives its notes, or a list, which gives its items, as a variable holds a value, not a name)
+			size_t n = evaluated.outputVec.size();
+			return genErrorAt(valueTokens[0], command + " takes one value, a number, a string in double quotes, or what a command gives, and " +
+					genStrFromVec(valueTokens) + " gives " + (n == 0 ? std::string("none") : std::to_string(n) + " values"));
 		}
 		token = evaluated.outputVec[0];
 	}
 	var = variable();
-	var.varType = 0;
 	if (isQuoted(token)) {
 		var.varStr = token.substr(1, token.size() - 2);
 		var.isString = true;

@@ -169,7 +169,10 @@ The kinds of names defined in a session (variables, instruments, bars and loops,
 place, `nameKinds()` in `parser.cpp` (`NameKindEntry` in `session.h`): their wording, methods, signatures, handler, and
 clearing. A dotted token is a chain read left to right: where a part stands for a name (`NameKindEntry::resolve`), the
 token stands for that name with the rest of the chain, so `\waves.1.cycles` is `\wave1.cycles` (an item of a list that
-is a name) and `\x.\inst1` is `\1.\inst1` (a variable that holds a bar name), at any depth (`\outer.1.2.rec`).
+is a name), at any depth (`\outer.1.2.rec`). A variable holds a value and never stands for a name, so bars, loops,
+functions, and lists are reached by their names or through the items of a list. The definitions (`\bar`, `\bars`, `\loop`,
+`\function`, and `\list`) take their name as one expression when it is written with a backslash (`CommandSpec::evaluatesName`,
+see `Session::evaluateName()`), e.g. `\bar \n {...}` with `\var n 5` defines bar 5, and `\n` stays 5.
 `resolveChain()` does this before a command's signature is looked up (`commandSpec()`) and before it is dispatched
 (`parseCommand()`), so a new kind that stands for names only needs a `resolve`.
 

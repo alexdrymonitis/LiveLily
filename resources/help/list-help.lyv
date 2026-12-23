@@ -12,6 +12,15 @@ be written in more lines:
     g' bes'
 }
 
+In place of the name, an expression can give it, e.g.
+a variable, or a command with its arguments, whose value
+is the name, once, as the list is defined (a variable
+keeps its value, and doesn't stand for the list). This
+makes the list notes:
+
+\list names {"notes" "durs"}
+\list \names.1 {c' e' g'}
+
 Without curly brackets, the items are what a command gives,
 e.g. the names of all the bars, each one an item, or the
 items of another list, copied:

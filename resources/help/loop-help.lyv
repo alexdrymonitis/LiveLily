@@ -10,6 +10,15 @@ It can also be called right after its definition:
 
 \loop name {\bar1 \bar2} \name
 
+In place of the name, an expression can give it, e.g.
+a variable, or a command with its arguments, whose value
+is the name, once, as the loop is defined (a variable
+keeps its value, and doesn't stand for the loop). This
+makes loop 5:
+
+\var n 5
+\loop \n {\bar1 \bar2}
+
 A loop can be written in more lines too:
 
 \loop name {

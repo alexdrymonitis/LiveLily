@@ -16,6 +16,17 @@ below plays the three bars:
 
 \name
 
+In place of the name, an expression can give it, e.g.
+a variable, or a command with its arguments, whose value
+is the name, once, as the bars are defined (a variable
+keeps its value, and doesn't stand for them). This makes
+the bars of 5:
+
+\var n 5
+\bars \n {
+    \inst1 c'1 | d'1
+}
+
 \bars can also be written in one line:
 
 \bars name { \inst1 c'1 | d'1 \inst2 c1 | g1 }

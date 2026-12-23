@@ -62,13 +62,12 @@
 #define KEYSWIDTHCOEFF 8
 
 
-// a variable of a session (x = 5), with its value as a string and its type
-// a variable holds a number, a string (stored without its quotes, and given back in quotes, see isVariable()), or a name
-// (of a bar, loop, function, or list, see checkNameAvailability()), with the type of the structure it names, or 0
+// a variable of a session (\var x 5), with its value as a string
+// a variable holds a value, a number or a string (stored without its quotes, and given back in quotes, see isVariable())
+// and never the name of a bar, a loop, a function, or a list, which are called by their names, or through the items of a list
 struct variable
 {
 	std::string varStr;
-	int varType;
 	bool isString = false;
 };
 
@@ -144,6 +143,10 @@ class Session
 			// it is in, or the items in the curly brackets after it (e.g. \add 1 2 3, or \var x \add \x 1, or \add {1 2})
 			bool takesRest = false;
 			ArgsShape shape = ArgsShape::any;
+			// the command defines a name, whose first argument is the name: written without its backslash it is the name, and otherwise
+			// it is one expression (e.g. a variable, or a command with its arguments) whose value is the name (e.g. \bar \n {...}, or
+			// \bar \add {\n 1} {...}), while the rest of its arguments stay as they are written, though its mode is raw (see prepareArgs())
+			bool evaluatesName = false;
 		};
 		// the arguments of a command or a method that declares a shape checked, and without the curly brackets around them, or an error
 		CmdOutput checkArgsShape(CmdInput& cmdInput, ArgsShape shape);
@@ -494,6 +497,10 @@ class Session
 		CmdOutput parseCommand(CmdInput cmdInput, int lineNum, int numLines);
 		// evaluates the arguments of a command according to its mode (see CommandSpec), before parseCommand() runs its handler
 		CmdOutput prepareArgs(CmdInput& cmdInput, const CommandSpec& spec, int lineNum, int numLines);
+		// the name of a definition given by an expression (see CommandSpec::evaluatesName), evaluated in place of the expression
+		CmdOutput evaluateName(CmdInput& cmdInput, int lineNum, int numLines);
+		// the end of the expression that starts at start: a token, or a command with its argument and the curly brackets after it
+		size_t expressionEnd(const std::vector<std::string>& tokens, size_t start);
 		CommandHandler commandHandler(const std::string& name);
 		CmdOutput cmdTime(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdTempo(CmdInput& cmdInput, int lineNum, int numLines);
@@ -826,8 +833,6 @@ class Session
 
 		// variables (e.g. x = 5), by their names
 		std::unordered_map<std::string, variable> variables;
-		// the kinds of definitions, for checking that a name is free (see checkNameAvailability())
-		std::map<std::string, int> structTypes = {{"bar", 1}, {"bars", 2}, {"loop", 3}, {"function", 4}, {"list", 5}};
 
 		// lists (\list): their items by their indexes, and their indexes by their names
 		std::map<int, std::list<std::string>> listMap;
