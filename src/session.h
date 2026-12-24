@@ -23,6 +23,7 @@
 #include "serial.h"
 #include "audio.h"
 #include "frontend.h"
+#include "codetext.h"
 #include "tokens.h"
 #include "utils.h"
 #include "sequencer.h"
@@ -879,7 +880,8 @@ class Session
 		// runs the lines of an \if that holds, as the body of a function runs (in chunks, see isFunction())
 		CmdOutput runIfLines(int numLines);
 		// runs lines in chunks, as the body of a function, up to an error, or a \break or \continue (see cmdBreak())
-		CmdOutput runLines(const std::vector<std::pair<int, std::string>>& lines, int numLines, const std::string& command);
+		CmdOutput runLines(const std::vector<std::pair<int, std::string>>& lines, int numLines, const std::string& command,
+				std::vector<BracketChunk>* chunks = nullptr);
 		// \repeat: its lines in many lines, collected until their closing curly bracket, how many curly brackets are still open
 		// and how many times they run (see cmdRepeat())
 		bool collectingRepeat{};
