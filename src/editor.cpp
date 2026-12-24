@@ -5217,7 +5217,7 @@ std::pair<int, std::string> Editor::findErrorSpan(const std::string& text, const
 	// otherwise the command that gave the error (or the token of a melodic line)
 	if (!command.empty()) {
 		const std::string& hint = command;
-		// $[...] is written as \arg when it runs (see Session::rewriteArgIndexes()), and it is highlighted up to its closing bracket
+		// $[...] runs as \arg (see Session::argIndexValue()), and it is highlighted up to its closing bracket
 		if (hint == "\\arg") {
 			size_t at = text.find("$[");
 			if (at != std::string::npos) {
@@ -5236,10 +5236,24 @@ std::pair<int, std::string> Editor::findErrorSpan(const std::string& text, const
 }
 
 //--------------------------------------------------------------
-void Editor::setErrorSpan(int lineNum, const std::string& message, const std::string& hint)
+void Editor::setErrorSpan(int lineNum, const std::string& message, const std::string& fullHint)
 {
 	auto it = allLines.find(lineNum);
 	if (it == allLines.end()) return;
+	// the characters the parser has found for the error, after \x03: which occurrence of a text in the line they are, and the text
+	// (see setErrorTarget() in parser.cpp), used when they are in the line as it is shown, and otherwise the cause is searched for
+	std::string hint = fullHint;
+	std::string target;
+	int targetIndex = -1;
+	size_t mark = fullHint.find('\x03');
+	if (mark != std::string::npos) {
+		hint = fullHint.substr(0, mark);
+		size_t second = fullHint.find('\x03', mark + 1);
+		if (second != std::string::npos) {
+			targetIndex = std::atoi(fullHint.substr(mark + 1, second - mark - 1).c_str());
+			target = fullHint.substr(second + 1);
+		}
+	}
 	const std::string text = withSpaces(it->second.str);
 	it->second.errorCol = -1;
 	it->second.errorText.clear();
@@ -5257,6 +5271,10 @@ void Editor::setErrorSpan(int lineNum, const std::string& message, const std::st
 			text.substr(text.find_first_not_of(' ')).rfind(cause, 0) != 0);
 	if (numWords < 2 && !partOfWord) return;
 	std::pair<int, std::string> span = bracketErrorSpan(text, code, message);
+	if (span.first < 0 && !target.empty()) {
+		size_t col = CodeText::nthOccurrence(text, target, targetIndex);
+		if (col != std::string::npos) span = std::make_pair((int)col, target);
+	}
 	if (span.first < 0) span = findErrorSpan(text, message, hint);
 	it->second.errorCol = span.first;
 	it->second.errorText = span.second;

@@ -203,3 +203,33 @@ std::vector<BracketChunk> CodeText::findBracketChunksInLines(const std::vector<s
 	}
 	return chunks;
 }
+
+//--------------------------------------------------------------
+bool CodeText::standsAlone(const std::string& text, size_t at, size_t length)
+{
+	if (at + length > text.size() || length == 0) return false;
+	bool before = (at == 0 || !isalnum((unsigned char)text[at-1]) || !isalnum((unsigned char)text[at]));
+	size_t after = at + length;
+	bool behind = (after >= text.size() || !isalnum((unsigned char)text[after]) || !isalnum((unsigned char)text[after-1]));
+	return before && behind;
+}
+
+//--------------------------------------------------------------
+int CodeText::occurrenceIndex(const std::string& text, const std::string& word, size_t col)
+{
+	int index = 0;
+	for (size_t at = text.find(word); at != std::string::npos && at < col; at = text.find(word, at + 1)) {
+		if (standsAlone(text, at, word.size())) index++;
+	}
+	return index;
+}
+
+//--------------------------------------------------------------
+size_t CodeText::nthOccurrence(const std::string& text, const std::string& word, int index)
+{
+	if (word.empty() || index < 0) return std::string::npos;
+	for (size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1)) {
+		if (standsAlone(text, at, word.size()) && index-- == 0) return at;
+	}
+	return std::string::npos;
+}

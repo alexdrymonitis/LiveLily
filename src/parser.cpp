@@ -42,12 +42,24 @@ static thread_local std::string errorHint;
 // the cause of an error that a command names itself (see genErrorAt()), the characters of the line the editor highlights, which come
 // before what the message names, and \x02 for an error of the whole line (e.g. of the durations of a bar), which highlights nothing
 static thread_local std::string errorCause;
+// the characters of the line the editor highlights for an error, found from the places of the tokens (see TokenPos and setErrorTarget()):
+// the text, which of its occurrences in the line it is (as the same text can be written more than once, and the editor shows the line
+// with its indentation and its comment), and the line it was found in, as an error of a line of a function, given to the line that
+// calls it too, is not found in that line
+static thread_local std::string errorTarget;
+static thread_local int errorTargetIndex = -1;
+static thread_local std::string errorTargetLine;
+// the commands that run, the innermost last, whose tokens and their places name the cause of an error (see setErrorTarget())
+static thread_local std::vector<const CmdInput*> commandContexts;
 // the hint the editor gets for an error: the cause, after \x01, if there is one, and otherwise the command that gave it (see errorHint)
-static std::string errorHintForEditor()
+// and, after \x03, the occurrence of the text to highlight and the text, when the error is of the line given (see errorTarget)
+static std::string errorHintForEditor(const std::string& lineText)
 {
 	// (and after the cause, and another \x01, the command, which the editor highlights if the cause is not in the line, e.g. the value of
 	// a variable)
-	return errorCause.empty() ? errorHint : "\x01" + errorCause + "\x01" + errorHint;
+	std::string hint = (errorCause.empty() ? errorHint : "\x01" + errorCause + "\x01" + errorHint);
+	if (errorTargetIndex >= 0 && lineText == errorTargetLine) hint += "\x03" + std::to_string(errorTargetIndex) + "\x03" + errorTarget;
+	return hint;
 }
 // a name as it is written after its command (e.g. foo of \loop foo), which the session stores with a backslash (\foo)
 static std::string withoutBackslash(const std::string& name)
@@ -535,7 +547,7 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 		// parseString() returns a pair of int and string, where the int determines the error type
 		// 0 for nothing, 1 for note, 2 for warning, and 3 for error
 		errors.push_back(parseString(line.second, line.first, numLines));
-		if (errors.back().first == 3 && lineErrorHints.find(line.first) == lineErrorHints.end()) lineErrorHints[line.first] = errorHintForEditor();
+		if (errors.back().first == 3 && lineErrorHints.find(line.first) == lineErrorHints.end()) lineErrorHints[line.first] = errorHintForEditor(line.second);
 		if (errors.back().first == 3 && stopOnError) break;
 		if (loopInterrupted()) break;
 	}
@@ -878,7 +890,7 @@ void Session::setTracebackAt(int level, int errorCode, const std::string& messag
 	// an error, with the hint of its cause, which the editor highlights
 	if (errorCode == 3) {
 		auto kept = (level < 0 ? lineErrorHints.find(lineNum) : lineErrorHints.end());
-		frontend->setLineError(whichPane, lineNum, errorStr, (kept != lineErrorHints.end() ? kept->second : errorHintForEditor()), tracebackFunction(level));
+		frontend->setLineError(whichPane, lineNum, errorStr, (kept != lineErrorHints.end() ? kept->second : errorHintForEditor(currentLine)), tracebackFunction(level));
 	}
 	else frontend->setLineMessage(whichPane, lineNum, errorCode, errorStr, tracebackFunction(level));
 	// a note of a body shows at the line of the call too, and so on up to the editor, except at the \function line of a bound function
@@ -974,6 +986,9 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 		lineNotes.clear();
 		errorHint.clear();
 		errorCause.clear();
+		errorTarget.clear();
+		errorTargetIndex = -1;
+		errorTargetLine.clear();
 	}
 	// the line, and whether \note is evaluated in it, for the attributes that follow the tempo (see trackNoteFollower()), restored
 	// after it, for the line that runs it (e.g. a function in a line), which has used \note if this line has
@@ -1144,7 +1159,14 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 		else {
 			// the command at the start of the line gets the whole line as it is written
 			// and evaluates its arguments when it runs (see CommandSpec and parseCommand()), $[x] among them (see argIndexValue())
-			std::vector<std::string> tokens = tokenizeLine(str);
+			std::vector<TokenPos> positions;
+			std::vector<std::string> tokens = tokenizeLine(str, &positions);
+			// the places of the tokens in the line as it came (see TokenPos), whose white spaces and comment have been stripped above
+			{
+				size_t offset = currentLine.find(str);
+				if (offset == std::string::npos) positions.clear();
+				else if (offset > 0) for (TokenPos& p : positions) p.col += (int)offset;
+			}
 			if (tokens.empty()) {
 				releaseEditorTraceback(lineNum);
 				return std::make_pair(0, "");
@@ -1157,6 +1179,7 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 				setEditorTraceback(3, "\\then must come after the condition, in its line or in the next", ifConditionLine);
 			}
 			CmdInput cmdInput = {tokens, std::vector<std::string>(), false, true};
+			cmdInput.positions = std::move(positions);
 			// a line without curly brackets, as it is written, gives all its values to its command (see takeLineArgs())
 			{
 				int quoteDepth = 0;
@@ -1182,7 +1205,7 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 }
 
 //--------------------------------------------------------------
-std::vector<std::string> Session::tokenizeLine(const std::string& input)
+std::vector<std::string> Session::tokenizeLine(const std::string& input, std::vector<TokenPos>* positions)
 {
 	bool isString = false;
 	bool isChord = false;
@@ -1191,7 +1214,16 @@ std::vector<std::string> Session::tokenizeLine(const std::string& input)
 	std::vector<std::string> tokens;
 	tokens.reserve(input.size() / 4 + 2);
 	std::string token;
+	// the column where the token being read starts, and the place of every token pushed (see TokenPos), if they are asked for
+	size_t tokenStart = 0;
+	auto pushToken = [&](size_t end) {
+		if (positions != nullptr) positions->push_back(TokenPos{(int)tokenStart, (int)(end - tokenStart)});
+		tokens.push_back(std::move(token));
+		token.clear();
+	};
+	if (positions != nullptr) positions->reserve(input.size() / 4 + 2);
 	for (size_t i = 0; i < input.size(); i++) {
+		if (token.empty()) tokenStart = i;
 		// $[x], the argument at the index x (see argIndexValue()), is one token, with what is in its square brackets
 		if (!isString && input[i] == '$' && i + 1 < input.size() && input[i+1] == '[') {
 			int depth = 0;
@@ -1213,8 +1245,7 @@ std::vector<std::string> Session::tokenizeLine(const std::string& input)
 			else {
 				if (!token.empty()) {
 					if (!isString && !isChord) {
-						tokens.push_back(std::move(token));
-						token.clear();
+						pushToken(i);
 					}
 					else {
 						token += input[i];
@@ -1224,10 +1255,8 @@ std::vector<std::string> Session::tokenizeLine(const std::string& input)
 		}
 		// a curly bracket is a token of its own, unless it is in a string, where it is part of the string (e.g. \print "a { b }")
 		else if ((input[i] == '{' || input[i] == '}') && !isString) {
-			if (!token.empty()) {
-				tokens.push_back(std::move(token));
-				token.clear();
-			}
+			if (!token.empty()) pushToken(i);
+			if (positions != nullptr) positions->push_back(TokenPos{(int)i, 1});
 			tokens.emplace_back(1, input[i]);
 		}
 		else {
@@ -1245,7 +1274,7 @@ std::vector<std::string> Session::tokenizeLine(const std::string& input)
 			}
 		}
 	}
-	if (!token.empty()) tokens.push_back(std::move(token));
+	if (!token.empty()) pushToken(input.size());
 	return tokens;
 }
 
@@ -1270,19 +1299,48 @@ static inline bool isBracket(const std::string& token, char bracket)
 class FrontQueue
 {
 	public:
+		// with tracking, every item has its place in the line (see TokenPos), which follows it
+		explicit FrontQueue(bool track) : tracking(track) {}
 		size_t size() const { return items.size(); }
-		void reserve(size_t n) { items.reserve(n); }
-		// the item at i from the front
+		void reserve(size_t n)
+		{
+			items.reserve(n);
+			if (tracking) places.reserve(n);
+		}
+		// the item at i from the front, and its place
 		std::string& operator[](size_t i) { return items[items.size() - 1 - i]; }
-		void push_front(std::string item) { items.push_back(std::move(item)); }
-		void pop_front() { items.pop_back(); }
-		void eraseFront(size_t n) { items.resize(items.size() - std::min(n, items.size())); }
-		// puts values at the front, in their order, moving them
-		void insertFront(std::vector<std::string>& values)
+		TokenPos place(size_t i) const { return (tracking ? places[places.size() - 1 - i] : TokenPos()); }
+		void push_front(std::string item, TokenPos p)
+		{
+			items.push_back(std::move(item));
+			if (tracking) places.push_back(p);
+		}
+		void pop_front()
+		{
+			items.pop_back();
+			if (tracking) places.pop_back();
+		}
+		void eraseFront(size_t n)
+		{
+			size_t k = std::min(n, items.size());
+			items.resize(items.size() - k);
+			if (tracking) places.resize(places.size() - k);
+		}
+		// puts values at the front, in their order, moving them, with their places, or all at one place (e.g. the values a command gives
+		// are at the place of the command)
+		void insertFront(std::vector<std::string>& values, const std::vector<TokenPos>& valuePlaces)
 		{
 			items.insert(items.end(), std::make_move_iterator(values.rbegin()), std::make_move_iterator(values.rend()));
+			if (!tracking) return;
+			if (valuePlaces.size() == values.size()) places.insert(places.end(), valuePlaces.rbegin(), valuePlaces.rend());
+			else places.insert(places.end(), values.size(), TokenPos());
 		}
-		// a copy of the first n items, in their order
+		void insertFront(std::vector<std::string>& values, TokenPos p)
+		{
+			items.insert(items.end(), std::make_move_iterator(values.rbegin()), std::make_move_iterator(values.rend()));
+			if (tracking) places.insert(places.end(), values.size(), p);
+		}
+		// a copy of the first n items, in their order, and of their places
 		std::vector<std::string> front(size_t n) const
 		{
 			std::vector<std::string> out;
@@ -1290,19 +1348,35 @@ class FrontQueue
 			for (size_t i = 0; i < n && i < items.size(); i++) out.push_back(items[items.size() - 1 - i]);
 			return out;
 		}
-		// all the items, in their order, moved to the end of out
-		void moveTo(std::vector<std::string>& out)
+		std::vector<TokenPos> frontPlaces(size_t n) const
+		{
+			std::vector<TokenPos> out;
+			if (!tracking) return out;
+			out.reserve(std::min(n, places.size()));
+			for (size_t i = 0; i < n && i < places.size(); i++) out.push_back(places[places.size() - 1 - i]);
+			return out;
+		}
+		// all the items, in their order, moved to the end of out, and their places to the end of outPlaces
+		void moveTo(std::vector<std::string>& out, std::vector<TokenPos>& outPlaces)
 		{
 			out.insert(out.end(), std::make_move_iterator(items.rbegin()), std::make_move_iterator(items.rend()));
 			items.clear();
+			if (tracking) outPlaces.insert(outPlaces.end(), places.rbegin(), places.rend());
+			places.clear();
 		}
 	private:
+		bool tracking;
 		std::vector<std::string> items;
+		std::vector<TokenPos> places;
 };
 
 //--------------------------------------------------------------
-CmdOutput Session::evaluateTokens(std::vector<std::string> tokens, int lineNum, int numLines)
+CmdOutput Session::evaluateTokens(std::vector<std::string> tokens, int lineNum, int numLines, std::vector<TokenPos> positions)
 {
+	// the places of the tokens in the line, which follow them, and the values of the commands, at the places of the commands, when
+	// they are given (see TokenPos), so that the cause of an error is found where it is (see setErrorTarget())
+	const bool tracking = (!positions.empty() && positions.size() == tokens.size());
+	auto posAt = [&](size_t i) { return (tracking ? positions[i] : TokenPos()); };
 	// the values true and false are 1 and 0 (see truthValue()), the first token being the command
 	for (size_t i = 1; i < tokens.size(); i++) truthValue(tokens[i]);
 	size_t index = tokens.size() - 1;
@@ -1318,7 +1392,8 @@ CmdOutput Session::evaluateTokens(std::vector<std::string> tokens, int lineNum, 
 		else break;
 	}
 	cmdOutput.outputVec = {tokens[firstCmdNdx]};
-	FrontQueue outputDeque;
+	if (tracking) cmdOutput.outputPos = {positions[firstCmdNdx]};
+	FrontQueue outputDeque(tracking);
 	outputDeque.reserve(tokens.size() + 4);
 
 	// the arguments of the commands are left as they are written, and each command's arguments are evaluated when it runs (see CommandSpec)
@@ -1364,7 +1439,7 @@ CmdOutput Session::evaluateTokens(std::vector<std::string> tokens, int lineNum, 
 	while (index > firstCmdNdx) {
 		const std::string& token = tokens[index];
 		if (info[index].asWritten) {
-			outputDeque.push_front(std::move(tokens[index]));
+			outputDeque.push_front(std::move(tokens[index]), posAt(index));
 			index--;
 			continue;
 		}
@@ -1372,7 +1447,9 @@ CmdOutput Session::evaluateTokens(std::vector<std::string> tokens, int lineNum, 
 		if (isCommandToken(token)) {
 			size_t dequeNdx = 0;
 			std::vector<std::string> cmd;
+			std::vector<TokenPos> cmdPos;
 			cmd.push_back(token); // this is the command taken from the original tokens vector
+			if (tracking) cmdPos.push_back(posAt(index));
 			// a command that takes no arguments takes nothing written after it, which stays in the line after its output
 			// (e.g. \print \mousex \mousey, or \print \mousex 3, see CommandSpec::takesNothing)
 			const CommandSpec& spec = specAt(index);
@@ -1384,6 +1461,7 @@ CmdOutput Session::evaluateTokens(std::vector<std::string> tokens, int lineNum, 
 					outputDeque.pop_front();
 				}
 				CmdInput cmdInput = {std::move(cmd), std::vector<std::string>(), false, false};
+				cmdInput.positions = std::move(cmdPos);
 				CmdOutput cmdOutputLocal = parseCommand(std::move(cmdInput), lineNum, numLines);
 				if (cmdOutputLocal.errorCode == 3) return cmdOutputLocal;
 				// a warning of a command (e.g. \euclide) is kept, and returned with the output
@@ -1392,10 +1470,11 @@ CmdOutput Session::evaluateTokens(std::vector<std::string> tokens, int lineNum, 
 					cmdOutput.errorStr = cmdOutputLocal.errorStr;
 				}
 				// it has no arguments, so its output replaces only the command
-				outputDeque.insertFront(cmdOutputLocal.outputVec);
+				outputDeque.insertFront(cmdOutputLocal.outputVec, posAt(index));
 			}
 			else {
 				cmd.reserve(std::min<size_t>(outputDeque.size() + 1, 16));
+				if (tracking) cmdPos.reserve(cmd.capacity());
 				// the arguments of the command: the item after it in the deque, the items inside the curly brackets after it, or both
 				// collected up to the limit (the size of the deque, or of its evaluated arguments, see below)
 				// some commands that are expanded return items that contain curly brackets (e.g. a bar name inside \transpose {\barname 12})
@@ -1412,17 +1491,17 @@ CmdOutput Session::evaluateTokens(std::vector<std::string> tokens, int lineNum, 
 								while (dequeNdx < limit) {
 									if (isBracket(outputDeque[dequeNdx], '{')) depth++;
 									else if (isBracket(outputDeque[dequeNdx], '}')) depth--;
-									cmd.push_back(outputDeque[dequeNdx++]);
+									{ if (tracking) cmdPos.push_back(outputDeque.place(dequeNdx)); cmd.push_back(outputDeque[dequeNdx++]); }
 									if (depth == 0) break;
 								}
 								continue;
 							}
-							cmd.push_back(outputDeque[dequeNdx++]);
+							{ if (tracking) cmdPos.push_back(outputDeque.place(dequeNdx)); cmd.push_back(outputDeque[dequeNdx++]); }
 						}
 						return "";
 					}
 					if (dequeNdx < limit && !isBracket(outputDeque[dequeNdx], '{') && !isBracket(outputDeque[dequeNdx], '}')) {
-						cmd.push_back(outputDeque[dequeNdx++]);
+						{ if (tracking) cmdPos.push_back(outputDeque.place(dequeNdx)); cmd.push_back(outputDeque[dequeNdx++]); }
 					}
 					if (dequeNdx < limit && isBracket(outputDeque[dequeNdx], '{')) {
 						hasBrackets = true;
@@ -1433,7 +1512,10 @@ CmdOutput Session::evaluateTokens(std::vector<std::string> tokens, int lineNum, 
 							if (isBracket(outputDeque[dequeNdx], '{')) openBracketsCounter++;
 							if (isBracket(outputDeque[dequeNdx], '}')) closeBracketsCounter++;
 							if (closeBracketsCounter == openBracketsCounter) break;
-							else cmd.push_back(outputDeque[dequeNdx]);
+							else {
+								if (tracking) cmdPos.push_back(outputDeque.place(dequeNdx));
+								cmd.push_back(outputDeque[dequeNdx]);
+							}
 							dequeNdx++;
 						}
 						// a tuplet is written in one line, with its closing curly bracket
@@ -1454,11 +1536,12 @@ CmdOutput Session::evaluateTokens(std::vector<std::string> tokens, int lineNum, 
 				ArgsMode argsMode = spec.args;
 				bool argsEvaluated = false;
 				if (argsMode == ArgsMode::values) {
-					CmdOutput evaluated = evalArgs(outputDeque.front(dequeNdx), lineNum, numLines);
+					CmdOutput evaluated = evalArgs(outputDeque.front(dequeNdx), lineNum, numLines, outputDeque.frontPlaces(dequeNdx));
 					if (evaluated.errorCode == 3) return evaluated;
 					outputDeque.eraseFront(dequeNdx);
-					outputDeque.insertFront(evaluated.outputVec);
+					outputDeque.insertFront(evaluated.outputVec, evaluated.outputPos);
 					cmd.resize(1);
+					if (tracking) cmdPos.resize(1);
 					dequeNdx = 0;
 					hasBrackets = false;
 					collectError = collectArgs(evaluated.outputVec.size());
@@ -1472,6 +1555,7 @@ CmdOutput Session::evaluateTokens(std::vector<std::string> tokens, int lineNum, 
 				if (outputDeque.size() > dequeNdx) after.push_back(outputDeque[dequeNdx]);
 				CmdInput cmdInput = {std::move(cmd), std::move(after), hasBrackets, false};
 				cmdInput.argsEvaluated = argsEvaluated;
+				cmdInput.positions = std::move(cmdPos);
 				CmdOutput cmdOutputLocal = parseCommand(std::move(cmdInput), lineNum, numLines);
 				if (cmdOutputLocal.errorCode == 3) return cmdOutputLocal;
 				// a warning of a command (e.g. \euclide) is kept, and returned with the output
@@ -1488,20 +1572,20 @@ CmdOutput Session::evaluateTokens(std::vector<std::string> tokens, int lineNum, 
 				// so if it keeps them, they are evaluated, as they would have been, had they not been its arguments
 				if (argsMode == ArgsMode::raw && cmdOutputLocal.keepsArgs && dequeNdx > 0) {
 					size_t numLeft = std::min(dequeNdx, outputDeque.size());
-					CmdOutput evaluated = evalArgs(outputDeque.front(numLeft), lineNum, numLines);
+					CmdOutput evaluated = evalArgs(outputDeque.front(numLeft), lineNum, numLines, outputDeque.frontPlaces(numLeft));
 					if (evaluated.errorCode == 3) return evaluated;
 					outputDeque.eraseFront(numLeft);
-					outputDeque.insertFront(evaluated.outputVec);
+					outputDeque.insertFront(evaluated.outputVec, evaluated.outputPos);
 				}
-				outputDeque.insertFront(cmdOutputLocal.outputVec);
+				outputDeque.insertFront(cmdOutputLocal.outputVec, posAt(index));
 			}
 		}
 		else {
-			outputDeque.push_front(std::move(tokens[index]));
+			outputDeque.push_front(std::move(tokens[index]), posAt(index));
 		}
 		index--;
 	}
-	outputDeque.moveTo(cmdOutput.outputVec);
+	outputDeque.moveTo(cmdOutput.outputVec, cmdOutput.outputPos);
 	return cmdOutput;
 }
 
@@ -2118,6 +2202,12 @@ CmdOutput Session::checkArgsShape(CmdInput& cmdInput, ArgsShape shape)
 		}
 	}
 	if (bracketed) {
+		// (the places of the tokens follow them, see TokenPos)
+		if (cmdInput.positions.size() == v.size()) {
+			cmdInput.positions.erase(cmdInput.positions.end() - 1);
+			cmdInput.positions.erase(cmdInput.positions.begin() + first);
+		}
+		else cmdInput.positions.clear();
 		v.erase(v.end() - 1);
 		v.erase(v.begin() + first);
 	}
@@ -2133,7 +2223,7 @@ void Session::forgetName(const std::string& name)
 }
 
 //--------------------------------------------------------------
-CmdOutput Session::evalArgs(std::vector<std::string> args, int lineNum, int numLines)
+CmdOutput Session::evalArgs(std::vector<std::string> args, int lineNum, int numLines, std::vector<TokenPos> positions)
 {
 	// the arguments are evaluated as the arguments of a command, after a placeholder for that command, which evaluateTokens() leaves as it is
 	// ($n is replaced in the lines of \repeat, so it is an error anywhere else, and {$[x]} and {\\expression} in a string are replaced, see interpolateArgIndexes())
@@ -2147,8 +2237,11 @@ CmdOutput Session::evalArgs(std::vector<std::string> args, int lineNum, int numL
 	// *\listname is the items of the list, as if they were written in its place (see expandListStars())
 	std::vector<std::string>& interpolated = args;
 	std::string starCause;
+	size_t numWritten = interpolated.size();
 	std::string starError = expandListStars(interpolated, starCause);
 	if (!starError.empty()) return genErrorAt(starCause, starError);
+	// the places of the arguments in the line follow them (see TokenPos), unless the items of a list took the place of one
+	if (positions.size() != numWritten || interpolated.size() != numWritten) positions.clear();
 	for (std::string& arg : interpolated) {
 		// $[x] is the argument at the index x, evaluated as an argument is
 		if (arg.size() > 3 && arg.compare(0, 2, "$[") == 0 && arg.back() == ']') {
@@ -2165,12 +2258,15 @@ CmdOutput Session::evalArgs(std::vector<std::string> args, int lineNum, int numL
 	CmdOutput result = CmdOutput();
 	if (!hasCommand) {
 		result.outputVec = std::move(interpolated);
+		result.outputPos = std::move(positions);
 		return result;
 	}
 	interpolated.insert(interpolated.begin(), "\\");
-	result = evaluateTokens(std::move(interpolated), lineNum, numLines);
+	if (!positions.empty()) positions.insert(positions.begin(), TokenPos());
+	result = evaluateTokens(std::move(interpolated), lineNum, numLines, std::move(positions));
 	if (result.errorCode == 3) return result;
 	if (!result.outputVec.empty()) result.outputVec.erase(result.outputVec.begin());
+	if (!result.outputPos.empty()) result.outputPos.erase(result.outputPos.begin());
 	return result;
 }
 
@@ -2304,7 +2400,8 @@ size_t Session::expressionEnd(const std::vector<std::string>& tokens, size_t sta
 }
 
 //--------------------------------------------------------------
-CmdOutput Session::takeLineArgs(std::vector<std::string>& tokens, size_t first, const std::string& command, bool& grouped)
+CmdOutput Session::takeLineArgs(std::vector<std::string>& tokens, size_t first, const std::string& command, bool& grouped,
+		std::vector<TokenPos>* positions)
 {
 	// the arguments of a command at the start of a line: a line without curly brackets gives all its values to its command (the one
 	// exception of the language, e.g. \print "foo" "bar"), and a line with them follows the rule of the arguments of any command, as
@@ -2317,6 +2414,11 @@ CmdOutput Session::takeLineArgs(std::vector<std::string>& tokens, size_t first, 
 	auto dropGroup = [&](size_t open) {
 		size_t end = expressionEnd(tokens, open);
 		if (end <= open + 1 || tokens[end-1] != "}") return end;
+		// (the places of the tokens follow them, see TokenPos)
+		if (positions != nullptr && positions->size() == tokens.size()) {
+			positions->erase(positions->begin() + end - 1);
+			positions->erase(positions->begin() + open);
+		}
 		tokens.erase(tokens.begin() + end - 1);
 		tokens.erase(tokens.begin() + open);
 		grouped = true;
@@ -2372,6 +2474,15 @@ CmdOutput Session::evaluateName(CmdInput& cmdInput, int lineNum, int numLines)
 		return genErrorAt(v[1], written + " gives " + value.outputVec[0] + ", which can't be the name of " +
 				std::string(definition == "list" ? "a list" : "a " + definition));
 	}
+	// the name takes the place of the expression (see TokenPos), from its first token to its last
+	std::vector<TokenPos>& places = cmdInput.positions;
+	if (places.size() == v.size()) {
+		TokenPos span = places[1];
+		if (places[end-1].col >= span.col) span.len = places[end-1].col + places[end-1].len - span.col;
+		places.erase(places.begin() + 1, places.begin() + end);
+		places.insert(places.begin() + 1, span);
+	}
+	else places.clear();
 	v.erase(v.begin() + 1, v.begin() + end);
 	v.insert(v.begin() + 1, name);
 	return CmdOutput();
@@ -2397,16 +2508,24 @@ CmdOutput Session::prepareArgs(CmdInput& cmdInput, const CommandSpec& spec, int 
 	// curly brackets itself (see checkArgsShape())
 	if (spec.shape == ArgsShape::any && !cmdInput.writtenWithoutBrackets) {
 		bool grouped = false;
-		CmdOutput taken = takeLineArgs(cmdInput.inputVec, 1, cmdInput.inputVec[0], grouped);
+		CmdOutput taken = takeLineArgs(cmdInput.inputVec, 1, cmdInput.inputVec[0], grouped, &cmdInput.positions);
 		if (taken.errorCode == 3) return taken;
 		if (grouped) cmdInput.hasBrackets = true;
 	}
 	// with values, all the arguments are evaluated (a name that has no value of its own stands for itself, see nameKinds())
 	std::vector<std::string> args(std::make_move_iterator(cmdInput.inputVec.begin()+1), std::make_move_iterator(cmdInput.inputVec.end()));
 	cmdInput.inputVec.resize(1);
-	CmdOutput evaluated = evalArgs(std::move(args), lineNum, numLines);
+	// the places of the arguments go with them, and come back as the places of their values (see TokenPos)
+	std::vector<TokenPos> argPositions;
+	if (cmdInput.positions.size() == args.size() + 1) argPositions.assign(cmdInput.positions.begin() + 1, cmdInput.positions.end());
+	if (!cmdInput.positions.empty()) cmdInput.positions.resize(1);
+	CmdOutput evaluated = evalArgs(std::move(args), lineNum, numLines, std::move(argPositions));
 	if (evaluated.errorCode == 3) return evaluated;
 	cmdInput.inputVec.insert(cmdInput.inputVec.end(), std::make_move_iterator(evaluated.outputVec.begin()), std::make_move_iterator(evaluated.outputVec.end()));
+	if (cmdInput.positions.size() == 1 && evaluated.outputPos.size() == evaluated.outputVec.size()) {
+		cmdInput.positions.insert(cmdInput.positions.end(), evaluated.outputPos.begin(), evaluated.outputPos.end());
+	}
+	else cmdInput.positions.clear();
 	cmdInput.argsEvaluated = true;
 	return CmdOutput();
 }
@@ -2414,6 +2533,11 @@ CmdOutput Session::prepareArgs(CmdInput& cmdInput, const CommandSpec& spec, int 
 //--------------------------------------------------------------
 CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 {
+	// the command that runs, whose tokens name the cause of an error (see setErrorTarget())
+	struct ContextGuard {
+		ContextGuard(const CmdInput* in) { commandContexts.push_back(in); }
+		~ContextGuard() { commandContexts.pop_back(); }
+	} contextGuard(&cmdInput);
 	// a chain of names stands for the name it leads to, e.g. \waves.1.rec for \wave1.rec (see resolveChain())
 	if (!cmdInput.inputVec.empty() && cmdInput.inputVec[0].find('.') != std::string::npos) {
 		std::string chainError;
@@ -2438,7 +2562,10 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 	CommandHandler handler = commandHandler(cmdInput.inputVec[0]);
 	if (handler != nullptr) {
 		CmdOutput output = (this->*handler)(cmdInput, lineNum, numLines);
-		if (output.errorCode == 3 && errorHint.empty()) errorHint = cmdInput.inputVec[0];
+		if (output.errorCode == 3 && errorHint.empty()) {
+			errorHint = cmdInput.inputVec[0];
+			if (errorCause.empty()) setErrorTarget("");
+		}
 		return output;
 	}
 	// (a melodic line of a rhythm staff can start with a hold, =, which is an error of its own, see translateSteps())
@@ -2458,7 +2585,10 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 	if (entry != nullptr) p = entry->dispatch(*this, cmdInput, lineNum, numLines);
 	if (p.first) {
 		// an error of a name (e.g. of a method of a bar or of a variable) is of the name with its method, as an error of a command is
-		if (p.second.errorCode == 3 && errorHint.empty()) errorHint = cmdInput.inputVec[0];
+		if (p.second.errorCode == 3 && errorHint.empty()) {
+			errorHint = cmdInput.inputVec[0];
+			if (errorCause.empty()) setErrorTarget("");
+		}
 		return std::move(p.second);
 	}
 	if (errorHint.empty()) errorHint = cmdInput.inputVec[0];
@@ -7504,7 +7634,12 @@ std::pair<int, std::string> Session::parseMelodicLine(std::vector<std::string> t
 	if (result.first == 3 && startsWith(result.second, "durations sum")) {
 		if (errorCause.empty()) errorCause = "\x02";
 	}
-	else if (result.first == 3 && errorHint.empty() && !melodicToken.empty()) errorHint = melodicToken;
+	// an error of the melodic line itself, not of a command in it (e.g. \tuplet), which has named the command already (see errorHint)
+	bool ownError = (result.first == 3 && errorHint.empty());
+	if (ownError && !startsWith(result.second, "durations sum") && !melodicToken.empty()) errorHint = melodicToken;
+	// the characters to highlight, from the places of the tokens of the line (see setErrorTarget()): the cause the parser names
+	// (e.g. the note a beam can't have), or the token it was parsing
+	if (ownError) setErrorTarget(!errorCause.empty() ? errorCause : melodicToken);
 	return result;
 }
 
@@ -8646,6 +8781,8 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 						dynAtFirstNote = true;
 					}
 					if (i > 0 && !tokenInsideChord && !dynAtFirstNote) {
+						// (the cause is the first note, which has no duration, not the note whose duration is read)
+						if (errorCause.empty()) errorCause = tokens[0];
 						return std::make_pair(3, "first note doesn't have a duration");
 					}
 					// make sure there are no digits after this one, in case this is the first digit encountered
@@ -8963,6 +9100,7 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 	// a token without a duration takes the duration of the previous token, with its dots (e.g. the r in 16. r is a dotted 16th)
 	// so the first token must have a duration of its own (e.g. r 4 is a rest without a duration and a note of a quarter, not a quarter rest)
 	if (!tokens.empty() && durIndexes.at(0) != 0) {
+		if (errorCause.empty()) errorCause = tokens.at(0);
 		return std::make_pair(3, tokens.at(0) + ": the first note doesn't have a duration");
 	}
 	for (i = 0; i < tokens.size(); i++) {
@@ -12122,8 +12260,55 @@ CmdOutput Session::genErrorAt(const std::string& cause, const std::string& messa
 {
 	// an error whose cause is written in the line (e.g. a value, or a name), which the editor highlights (see errorCause), the cause
 	// of the innermost command that gives an error, as the errors of the commands around it come from it
-	if (errorCause.empty()) errorCause = cause;
+	if (errorCause.empty()) {
+		errorCause = cause;
+		setErrorTarget(cause);
+	}
 	return genError(message);
+}
+
+//--------------------------------------------------------------
+void Session::setErrorTarget(const std::string& cause)
+{
+	// the characters of the line to highlight for the error of the command that runs (see errorTarget), from the places of its tokens:
+	// the cause where it is written among its arguments, or the command that has given it, if it is a value of a command (e.g. \x of
+	// \mtol \x), or the cause written after the command, if it is a part of a token (e.g. the method of \score.nomethod), and with no
+	// cause, the command itself; the first error, of the innermost command, keeps its target
+	if (errorTargetIndex >= 0 || commandContexts.empty() || cause == "\x02") return;
+	const CmdInput& in = *commandContexts.back();
+	if (in.positions.size() != in.inputVec.size() || in.positions.empty()) return;
+	const std::string& line = currentLine;
+	// the text of the line at a place, without white spaces around it, and its column
+	auto writtenAt = [&line](const TokenPos& p, size_t& col) -> std::string {
+		if (p.col < 0 || (size_t)(p.col + p.len) > line.size()) return std::string();
+		size_t first = line.find_first_not_of(" \t", p.col);
+		size_t last = line.find_last_not_of(" \t", p.col + p.len - 1);
+		if (first == std::string::npos || last == std::string::npos || last < first || first >= (size_t)(p.col + p.len)) return std::string();
+		col = first;
+		return line.substr(first, last - first + 1);
+	};
+	std::string target;
+	size_t col = 0;
+	if (!cause.empty()) {
+		for (size_t i = 1; i < in.inputVec.size() && target.empty(); i++) {
+			if (in.inputVec[i] == cause) target = writtenAt(in.positions[i], col);
+		}
+		if (target.empty() && in.positions[0].col >= 0) {
+			// a part of a token, written after the command (or in it, e.g. the method of the command)
+			for (size_t at = line.find(cause, in.positions[0].col); at != std::string::npos; at = line.find(cause, at + 1)) {
+				if (CodeText::standsAlone(line, at, cause.size())) {
+					target = cause;
+					col = at;
+					break;
+				}
+			}
+		}
+	}
+	if (target.empty()) target = writtenAt(in.positions[0], col);
+	if (target.empty()) return;
+	errorTarget = target;
+	errorTargetIndex = CodeText::occurrenceIndex(line, target, col);
+	errorTargetLine = line;
 }
 
 //--------------------------------------------------------------

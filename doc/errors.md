@@ -78,6 +78,18 @@ which `genErrorAt()` sets (e.g. `nameTakenError()`, which many commands use, nam
 Names are checked by `checkNameAvailability()` and `nameTakenError()`, which name the name as the cause, so a command
 that defines a name gets this for free.
 
+### Where the cause is
+
+The same text can be written more than once in a line (`\print {\mtol 300 \mtol 300}`), and a value can be computed
+(`\mtol \x`, where `\x` holds 300), so the cause is found by where the parser read it, not by its text. Every token keeps
+its place in the line (`TokenPos`, from `tokenizeLine()`), through `evaluateTokens()` and `evalArgs()`, and a value a command
+gives takes the place of that command. When an error comes, `setErrorTarget()` takes, from the tokens of the command that
+runs: the cause where it is written among its arguments, or the command that gave it, if it is a computed value (the `\x`
+above), or the cause written after the command, if it is a part of a token (the method of `\score.nomethod`), and with no
+cause, the command itself. The editor gets the text and which of its occurrences in the line it is (as the line it shows
+has its indentation and its comment), and uses it when it finds it there; otherwise, e.g. in the line that calls a function
+whose body has the error, it searches for the cause as before. A handler needs nothing for this, `genErrorAt()` does it.
+
 ## The shapes of the messages
 
 A message tells what is wrong and what is right, in one of four shapes:
@@ -114,6 +126,8 @@ A few errors have no word of the line to name, so the editor finds their cause f
 - an error of the code of `\eval` highlights the argument of `\eval`.
 
 The editor doesn't read the words of a message, so a message can be changed without changing what is highlighted.
+Where the parser gives no place for the cause (see [Where the cause is](#where-the-cause-is)), the editor searches the
+line for it, after the command that gave the error.
 
 ## Testing errors
 
@@ -124,7 +138,7 @@ line 14 error: tuning frequency must be positive, not -3 [highlights -3 at 6]
 ```
 
 `tests/private/lyv/error_types_test.lyv` has one error of every kind in a line, and is the place to add a line for a new
-error. Run it in test mode and read its errors:
+error, and `highlight_columns_test.lyv` has causes written more than once and computed values. Run it in test mode and read its errors:
 
 ```
 bin/livelily_headless --test ../tests/private/lyv/error_types_test.lyv --out /tmp/errors.dump

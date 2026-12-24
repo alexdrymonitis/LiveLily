@@ -28,6 +28,13 @@ namespace CodeText {
 	void countUnmatchedBrackets(const std::string& str, int& openBrackets, int& closingBrackets);
 	// splits lines of LiveLily code into chunks (see findBracketChunksInLines() in codetext.cpp)
 	std::vector<BracketChunk> findBracketChunksInLines(const std::vector<std::string>& lines);
+	// a word that stands on its own at a column of a line, without a letter or a digit joined to it on either side (so a is not found in
+	// \greater), which is how the cause of an error is found in a line, by the parser and by the editor (see Session::setErrorTarget())
+	bool standsAlone(const std::string& text, size_t at, size_t length);
+	// how many times a word stands on its own in a line before a column, so that the editor finds the same one of many (e.g. the
+	// second 300 of \print {\mtol 300 \mtol 300}), and the column of the one at an index, or npos
+	int occurrenceIndex(const std::string& text, const std::string& word, size_t col);
+	size_t nthOccurrence(const std::string& text, const std::string& word, int index);
 }
 
 #endif

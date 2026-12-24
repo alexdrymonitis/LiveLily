@@ -72,6 +72,15 @@ struct variable
 	bool isString = false;
 };
 
+// where a token is in the line it was read from (see Session::tokenizeLine()), so that the cause of an error is found where it is
+// written, also when the same text is written more than once (see errorTarget in parser.cpp): its column and its length, and for a
+// value a command has given, the place of that command (col is -1 for a token that is not from the line)
+struct TokenPos
+{
+	int col = -1;
+	int len = 0;
+};
+
 struct CmdInput
 {
 	std::vector<std::string> inputVec;
@@ -83,6 +92,8 @@ struct CmdInput
 	// true for a line written without curly brackets (outside strings), whose command takes all of it (see Session::takeLineArgs())
 	// as written, before $[x] becomes \arg {x}
 	bool writtenWithoutBrackets = false;
+	// the places of the tokens of inputVec in the line, one for each token, or none (see TokenPos)
+	std::vector<TokenPos> positions;
 };
 
 struct CmdOutput
@@ -93,6 +104,8 @@ struct CmdOutput
 	// in which case the output replaces only the command, and its arguments stay in the line after it (see Session::genOutput())
 	bool keepsArgs;
 	std::vector<std::string> outputVec;
+	// the places of the items of outputVec in the line, given by evaluateTokens() when it gets the places of its tokens (see TokenPos)
+	std::vector<TokenPos> outputPos;
 };
 
 // the engine of LiveLily: the state of a session, the parser (parser.cpp, session.cpp) and the sequencer, without the user interface
@@ -494,10 +507,10 @@ class Session
 		// called from the sequencer thread and from update()
 		void callBoundFunction(const std::string& funcName, const std::string& args = "");
 		// splits a line into tokens, keeping strings in quotes, chords in angle brackets, and curly brackets as tokens of their own
-		std::vector<std::string> tokenizeLine(const std::string& input);
+		std::vector<std::string> tokenizeLine(const std::string& input, std::vector<TokenPos>* positions = nullptr);
 		// evaluates a sequence of tokens that starts with a command, which is left as it is: the commands after it are replaced by their outputs
 		// each with its arguments, according to its mode (see CommandSpec), e.g. a melodic line, or the arguments of a command (see evalArgs())
-		CmdOutput evaluateTokens(std::vector<std::string> tokens, int lineNum, int numLines);
+		CmdOutput evaluateTokens(std::vector<std::string> tokens, int lineNum, int numLines, std::vector<TokenPos> positions = {});
 		CmdOutput parseCommand(CmdInput cmdInput, int lineNum, int numLines);
 		// evaluates the arguments of a command according to its mode (see CommandSpec), before parseCommand() runs its handler
 		CmdOutput prepareArgs(CmdInput& cmdInput, const CommandSpec& spec, int lineNum, int numLines);
@@ -505,11 +518,14 @@ class Session
 		CmdOutput evaluateName(CmdInput& cmdInput, int lineNum, int numLines);
 		// the value of $[x], the argument at the index x (see evalArgs())
 		CmdOutput argIndexValue(const std::string& token, int lineNum, int numLines);
+		// the characters of the line to highlight for an error, from the places of the tokens of the command that runs (see errorTarget)
+		void setErrorTarget(const std::string& cause);
 		// the end of the expression that starts at start: a token, or a command with its argument and the curly brackets after it
 		size_t expressionEnd(const std::vector<std::string>& tokens, size_t start);
 		// the arguments of a command at the start of a line, from first on: all of them in a line without curly brackets, and otherwise
 		// one argument, curly brackets, or both, whose curly brackets are dropped (grouped says so), and anything after them an error
-		CmdOutput takeLineArgs(std::vector<std::string>& tokens, size_t first, const std::string& command, bool& grouped);
+		CmdOutput takeLineArgs(std::vector<std::string>& tokens, size_t first, const std::string& command, bool& grouped,
+				std::vector<TokenPos>* positions = nullptr);
 		CommandHandler commandHandler(const std::string& name);
 		CmdOutput cmdTime(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdTempo(CmdInput& cmdInput, int lineNum, int numLines);
@@ -807,7 +823,7 @@ class Session
 		// whether a function takes arguments when it is called: its body uses them ($1 etc.), and none are set with .setargs
 		bool functionTakesArgs(const std::string& name);
 		// evaluates the arguments of a command (see CommandSpec): the commands in them are replaced by their outputs
-		CmdOutput evalArgs(std::vector<std::string> args, int lineNum, int numLines);
+		CmdOutput evalArgs(std::vector<std::string> args, int lineNum, int numLines, std::vector<TokenPos> positions = {});
 		// evaluates the arguments of a command with names: instrument names are taken as written, and other commands are evaluated
 
 		// the data the sequencer plays (instruments, bars, loops, tempi, functions), which it shares with the parser (see utils.h)
