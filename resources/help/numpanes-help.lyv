@@ -8,6 +8,9 @@ With \editor.pane, which gives and sets the pane that has
 the keys, counted from 1, it can move to the next pane,
 going round to the first after the last:
 
-\editor.pane \add {\modulo {\editor.pane \numpanes} 1}
+\editor.pane \add {\modulo {\editor.pane {} \numpanes} 1}
+
+(\editor.pane {} gives the pane, as \editor.pane takes the
+value after it, and empty curly brackets are none.)
 
 See also \help \editor.pane.

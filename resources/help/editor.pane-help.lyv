@@ -8,11 +8,21 @@ Ctrl+w followed by h, j, k, or l moves to a pane:
 
 \editor.pane 2
 
-The pane gets the keys once the line has run, so the
-messages of the line stay in the pane it runs in, and in
-the same run \editor.pane still gives the pane that had
-the keys before. A number that is not the number of a pane
-(from 1 to the number of panes), or more than one
-argument, gives an error.
+The pane gets the keys once the lines that run together
+have run, so their messages stay in the pane they run in,
+but the methods of \editor after it act on that pane
+(\editor.type types in it, \editor.mode gives and sets its
+mode), and \editor.pane gives it. So code can type in
+another pane, and give the keys back:
+
+\editor.pane 2
+\editor.type "\print 1"
+\editor.pane 1
+
+Inside a line, \editor.pane takes the value after it, so
+\editor.pane {} gives the pane (e.g. \equal {\editor.pane
+{} 1}). A number that is not the number of a pane (from 1
+to the number of panes), or more than one argument, gives
+an error.
 
 See also \help \editor.

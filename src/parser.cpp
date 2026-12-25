@@ -559,7 +559,11 @@ std::pair<int, std::string> Session::parseLines(const std::vector<std::pair<int,
 	// the first error, or the result of the last line if there is no error
 	std::pair<int, std::string> result = std::make_pair(0, "");
 	std::vector<std::pair<int, std::string>> errors;
-	if (parseDepth == 0) lineErrorHints.clear();
+	if (parseDepth == 0) {
+		lineErrorHints.clear();
+		// a run of lines starts with the methods of \editor acting on its own pane (see editorPaneTarget)
+		editorPaneTarget = -1;
+	}
 	for (const std::pair<int, std::string>& line : lines) {
 		// parseString() returns a pair of int and string, where the int determines the error type
 		// 0 for nothing, 1 for note, 2 for warning, and 3 for error
@@ -5152,6 +5156,9 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 			editorCommands.push_back(cmdInput.inputVec[i]);
 		}
 	}
+	// the pane the methods act on: the pane the command runs in, or the pane \editor.pane has given the keys to in this run, which gets
+	// them after the lines have run (see editorPaneTarget), so that e.g. \editor.type types in it
+	const int pane = (editorPaneTarget >= 0 && editorPaneTarget < frontend->paneCount() ? editorPaneTarget : whichPane);
 	// aligning the melodic lines of bar definitions (see alignment.cpp): on or off
 	// and the width of a unit of the grid: the longest note token of a bar (long, the default) or the shortest (short)
 	// which applies at once if alignment is on, and the next time it is turned on otherwise
@@ -5161,14 +5168,14 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		// on with short or long turns alignment on with that width (which is set first, so that the first alignment has it)
 		if (editorCommands.size() == 3) {
 			if (editorCommands[1] != "on" || (editorCommands[2] != "short" && editorCommands[2] != "long")) return genError(usage);
-			frontend->setEditorOption(whichPane, "alignment", editorCommands[2]);
-			frontend->setEditorOption(whichPane, "alignment", "on");
+			frontend->setEditorOption(pane, "alignment", editorCommands[2]);
+			frontend->setEditorOption(pane, "alignment", "on");
 			return CmdOutput();
 		}
 		if (editorCommands.size() != 2 || std::find(arguments.begin(), arguments.end(), editorCommands[1]) == arguments.end()) {
 			return genError(usage);
 		}
-		frontend->setEditorOption(whichPane, "alignment", editorCommands[1]);
+		frontend->setEditorOption(pane, "alignment", editorCommands[1]);
 	}
 	// highlighting the tokens of the notes that play is set for the pane the command is executed in
 	//closing brackets and quotes automatically
@@ -5177,7 +5184,7 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		if (editorCommands.size() != 2 || (editorCommands[1] != "on" && editorCommands[1] != "off")) {
 			return genError("\\editor." + editorCommands[0] + " takes one argument, \"on\" or \"off\"");
 		}
-		frontend->setEditorOption(whichPane, editorCommands[0], editorCommands[1]);
+		frontend->setEditorOption(pane, editorCommands[0], editorCommands[1]);
 	}
 	// the mode of the pane the command is executed in, as one word (see Editor::modeName()), e.g. \print \editor.mode
 	// and with a mode after it, sets the pane to it, as the keys that set it do (see Workspace::setModeOfPane()), e.g. \editor.mode insert
@@ -5185,23 +5192,26 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 	else if (editorCommands[0].compare("pane") == 0) {
 		int numPanes = frontend->paneCount();
 		if (numPanes < 1) return genError("there are no panes");
-		if (editorCommands.size() == 1) return genOutput(std::to_string(frontend->focusedPane() + 1));
+		if (editorCommands.size() == 1) return genOutput(std::to_string((editorPaneTarget >= 0 && editorPaneTarget < numPanes ? editorPaneTarget : frontend->focusedPane()) + 1));
 		const std::string usage = "\\editor.pane takes no arguments, or the number of the pane that gets the keys, from 1 to " + std::to_string(numPanes);
 		if (editorCommands.size() > 2) return genErrorAt(editorCommands[2], usage);
 		if (!isNumber(editorCommands[1]) || std::stoi(editorCommands[1]) < 1 || std::stoi(editorCommands[1]) > numPanes) {
 			return genErrorAt(editorCommands[1], usage + ", not " + editorCommands[1]);
 		}
-		frontend->focusPane(std::stoi(editorCommands[1]) - 1);
+		editorPaneTarget = std::stoi(editorCommands[1]) - 1;
+		frontend->focusPane(editorPaneTarget);
 	}
 	else if (editorCommands[0].compare("mode") == 0) {
-		if (editorCommands.size() == 1) return genOutput(frontend->editorMode(whichPane));
+		if (editorCommands.size() == 1) return genOutput(frontend->editorMode(pane));
+		// (a mode can be a string, e.g. of a variable that has kept the mode of the pane, see plainText())
+		if (editorCommands.size() == 2) editorCommands[1] = plainText(editorCommands[1]);
 		static const std::vector<std::string> modes = {"normal", "insert", "visual", "visualline", "visualblock"};
 		if (editorCommands.size() > 2 || std::find(modes.begin(), modes.end(), editorCommands[1]) == modes.end()) {
 			if (editorCommands.size() > 2) return genErrorAt(editorCommands[2], "\\editor.mode takes no arguments, or one of the modes it sets the pane to: normal, insert, visual, visualline, or visualblock");
 			return genErrorAt(editorCommands[1], "\\editor.mode takes no arguments, or one of the modes it sets the pane to: normal, insert, visual, visualline, or visualblock, not " + editorCommands[1]);
 		}
-		if (frontend->editorMode(whichPane) == "terminal") return genError("the mode of a terminal pane that takes the keys can't be set");
-		frontend->setEditorMode(whichPane, editorCommands[1]);
+		if (frontend->editorMode(pane) == "terminal") return genError("the mode of a terminal pane that takes the keys can't be set");
+		frontend->setEditorMode(pane, editorCommands[1]);
 	}
 	// the code at the cursor of the pane the command is executed in runs, as Ctrl+Return runs it, or as Shift+Return with move
 	// (which also moves the cursor after it), after the text of \editor.type before it (e.g. a bar typed and then run)
@@ -5209,7 +5219,7 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		if (editorCommands.size() > 2 || (editorCommands.size() == 2 && editorCommands[1] != "move")) {
 			return genError("\\editor.run takes no arguments, or move, to move the cursor after the code it runs, as Shift+Return does");
 		}
-		std::string error = frontend->runInEditor(whichPane, editorCommands.size() == 2);
+		std::string error = frontend->runInEditor(pane, editorCommands.size() == 2);
 		if (!error.empty()) return genError(error);
 	}
 	// text typed in the pane the command is executed in, at the cursor, at once (e.g. \editor.type "hello world!", without the quotes)
@@ -5255,7 +5265,7 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 			}
 			text.replace(arg, argEnd - arg, asName);
 		}
-		frontend->typeInEditor(whichPane, text);
+		frontend->typeInEditor(pane, text);
 	}
 	else {
 		return genErrorAt(editorCommands[0], editorCommands[0] + ": unknown method of \\editor");
@@ -11653,18 +11663,21 @@ CmdOutput Session::importFile(const std::filesystem::path& file, const std::vect
 	// in chunks, as the editor runs a file (definitions like bars and functions, and single lines), up to the first error
 	std::vector<std::string> texts;
 	for (const auto& line : lines) texts.push_back(line.second);
-	ImportState& state = importStates.back();
+	// the state of this file is found by its index every time, as the lines it runs can import other files (or run the lines of \after),
+	// whose states are added after it, which can move the states in memory, so a reference to it would point to where it was
+	const size_t stateIndex = importStates.size() - 1;
 	for (const BracketChunk& chunk : CodeText::findBracketChunksInLines(texts)) {
 		if (chunk.errorLine > -1) {
-			state.firstError = std::make_pair(3, chunk.errorStr);
-			state.errorLine = lines[chunk.errorLine].first;
+			importStates[stateIndex].firstError = std::make_pair(3, chunk.errorStr);
+			importStates[stateIndex].errorLine = lines[chunk.errorLine].first;
 			break;
 		}
 		std::vector<std::pair<int, std::string>> chunkLines;
 		for (int i = chunk.top; i <= chunk.bottom; i++) chunkLines.push_back(lines[i]);
 		parseLines(chunkLines, (int)lines.size(), true);
-		if (state.firstError.first == 3) break;
+		if (importStates[stateIndex].firstError.first == 3) break;
 	}
+	const ImportState& state = importStates[stateIndex];
 	if (state.firstError.first >= 2) {
 		CmdOutput output;
 		output.errorCode = state.firstError.first;

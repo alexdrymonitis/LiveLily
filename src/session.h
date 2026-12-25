@@ -525,6 +525,9 @@ class Session
 		bool writtenWithoutBrackets(const std::string& line);
 		// the items of the traverses that run, the innermost last, whose lines have them in place of $ (see traverseList())
 		std::vector<std::string> runningTraverseItems;
+		// the pane \editor.pane has given the keys to in the run of lines that runs (from 0), which gets them once the lines have run, and
+		// which the methods of \editor that come after it act on (e.g. \editor.type, and \editor.mode), or -1 for the pane of the code
+		int editorPaneTarget = -1;
 		// the value of $[x], the argument at the index x (see evalArgs())
 		CmdOutput argIndexValue(const std::string& token, int lineNum, int numLines);
 		// the characters of the line to highlight for an error, from the places of the tokens of the command that runs (see errorTarget)
