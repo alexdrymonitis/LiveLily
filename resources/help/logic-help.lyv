@@ -15,13 +15,13 @@ comparisons of \equal, \greater, and \less, e.g. in the
 condition of \if:
 
 \var x 3
-\if \and \equal {\x 3} \less {\x 5} \then { \print yes }
+\if \and \equal {\x 3} \less {\x 5} \then { \print "yes" }
 
 \not gives 1 if its value doesn't hold, and 0 if it does.
 It takes one value, the item right after it, so it can be
 one of the values of the others:
 
 \print \not 0
-\if \and \not \equal {\x 4} \less {\x 5} \then { \print yes }
+\if \and \not \equal {\x 4} \less {\x 5} \then { \print "yes" }
 
 For the bits of whole numbers, see \help \bitand.

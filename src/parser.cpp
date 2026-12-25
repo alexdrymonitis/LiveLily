@@ -1198,15 +1198,7 @@ std::pair<int, std::string> Session::parseString(std::string str, int lineNum, i
 			CmdInput cmdInput = {tokens, std::vector<std::string>(), false, true};
 			cmdInput.positions = std::move(positions);
 			// a line without curly brackets, as it is written, gives all its values to its command (see takeLineArgs())
-			{
-				int quoteDepth = 0;
-				bool inQuotes = false, brackets = false;
-				for (size_t q = 0; q < str.size() && !brackets; q++) {
-					if (str[q] == '"') inQuotes = stepQuotes(str, q, quoteDepth);
-					else if (!inQuotes && (str[q] == '{' || str[q] == '}')) brackets = true;
-				}
-				cmdInput.writtenWithoutBrackets = !brackets;
-			}
+			cmdInput.writtenWithoutBrackets = writtenWithoutBrackets(str);
 			// $.traverse goes through the arguments of the function the line is in, as \list.traverse through a list
 			CmdOutput cmdOutput = (tokens[0] == "$.traverse" ? traverseArgs(tokens, lineNum, numLines) : parseCommand(cmdInput, lineNum, numLines));
 			if (cmdOutput.errorCode > 0) {
@@ -2468,6 +2460,45 @@ CmdOutput Session::argIndexValue(const std::string& token, int lineNum, int numL
 }
 
 //--------------------------------------------------------------
+bool Session::writtenWithoutBrackets(const std::string& line)
+{
+	// whether a line is written without curly brackets, outside its strings, so that its command takes all of it (see takeLineArgs())
+	int quoteDepth = 0;
+	bool inQuotes = false;
+	for (size_t q = 0; q < line.size(); q++) {
+		if (line[q] == '"') inQuotes = stepQuotes(line, q, quoteDepth);
+		else if (!inQuotes && (line[q] == '{' || line[q] == '}')) return false;
+	}
+	return true;
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::checkQuotedStrings(const CmdInput& cmdInput)
+{
+	// the arguments of the command, as they are written, one expression at a time (see expressionEnd()): a command, with its own
+	// arguments, which are its own (e.g. \random {a b}), a name, or a value written in the line, which is a number, a string in
+	// double quotes, or true or false, and any other word is an error, as a string is written in quotes (e.g. \print "foo bar")
+	const std::vector<std::string>& v = cmdInput.inputVec;
+	size_t i = 1;
+	while (i < v.size()) {
+		size_t end = expressionEnd(v, i);
+		const std::string& token = v[i];
+		// (and the arguments of a function, $1, $n of \repeat, $ of traverse, $[x], and *\list, and the values they stand for in the
+		// lines that run, which are stored values, as a variable holds one: the arguments of the function that runs, and the item of
+		// the traverse that runs)
+		bool stored = (!functionArgs.empty() && std::find(functionArgs.back().begin(), functionArgs.back().end(), token) != functionArgs.back().end()) ||
+				(!runningTraverseItems.empty() && runningTraverseItems.back() == token);
+		bool value = (stored || token == "{" || token == "}" || isCommandToken(token) || isQuoted(token) || isFloat(token) ||
+				token == "true" || token == "false" || startsWith(token, "$") || startsWith(token, "*\\"));
+		if (!value) {
+			return genErrorAt(token, token + ": a string is written in double quotes, e.g. " + v[0] + " \"" + token + "\"");
+		}
+		i = std::max(end, i + 1);
+	}
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
 CmdOutput Session::evaluateName(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	// the name of a bar, a loop, a function, or a list, written without its backslash, is the name (e.g. \bar intro {...})
@@ -2528,6 +2559,11 @@ CmdOutput Session::prepareArgs(CmdInput& cmdInput, const CommandSpec& spec, int 
 		CmdOutput taken = takeLineArgs(cmdInput.inputVec, 1, cmdInput.inputVec[0], grouped, &cmdInput.positions);
 		if (taken.errorCode == 3) return taken;
 		if (grouped) cmdInput.hasBrackets = true;
+	}
+	// strings written in quotes, for a command that takes them so (see CommandSpec::quotedStrings)
+	if (spec.quotedStrings) {
+		CmdOutput words = checkQuotedStrings(cmdInput);
+		if (words.errorCode == 3) return words;
 	}
 	// with values, all the arguments are evaluated (a name that has no value of its own stands for itself, see nameKinds())
 	std::vector<std::string> args(std::make_move_iterator(cmdInput.inputVec.begin()+1), std::make_move_iterator(cmdInput.inputVec.end()));
@@ -2644,7 +2680,7 @@ const std::unordered_map<std::string, Session::CommandEntry>& Session::commandTa
 		{"\\apply", {&Session::cmdApply, {ArgsMode::raw}}},
 		{"\\list", {&Session::cmdList, {ArgsMode::raw, false, false, ArgsShape::any, true}}},
 		// commands with values (on, off, numbers, notes, etc.)
-		{"\\print", {&Session::cmdPrint, {ArgsMode::values}}},
+		{"\\print", {&Session::cmdPrint, {ArgsMode::values, false, false, ArgsShape::any, false, true}}},
 		{"\\transpose", {&Session::cmdTranspose, {ArgsMode::values}}},
 		{"\\euclide", {&Session::cmdEuclide, {ArgsMode::values}}},
 		{"\\accoffset", {&Session::cmdAccoffset, {ArgsMode::values}}},
@@ -6752,11 +6788,12 @@ CmdOutput Session::cmdCloseserialport(CmdInput& cmdInput, int lineNum, int numLi
 //--------------------------------------------------------------
 CmdOutput Session::cmdSystem(CmdInput& cmdInput, int lineNum, int numLines)
 {
-	if (cmdInput.inputVec.size() == 1) {
-		return genWarning("no command added to \\system");
+	// the command is one string (e.g. \system "ls -l", or \system "echo {\x}", whose expressions have been replaced by their values,
+	// or a variable that holds one), run without its quotes (see plainText())
+	if (cmdInput.inputVec.size() != 2 || !isQuoted(cmdInput.inputVec[1])) {
+		return genError("\\system takes a shell command in a string, e.g. \\system \"echo foo\"");
 	}
-	// the command, strings without their quotes (see plainText()), e.g. \system "ls -l"
-	return genOutput(systemCommandOutput(plainTexts(cmdInput.inputVec, 1)));
+	return genOutput(systemCommandOutput(plainText(cmdInput.inputVec[1])));
 }
 
 //--------------------------------------------------------------

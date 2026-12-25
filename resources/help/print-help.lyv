@@ -4,6 +4,13 @@ You can use it to print something arbitrary, like:
 
 \print "hello world!"
 
+A string is written in double quotes, and a word that is
+not a number, a string, a name, or a command is an error
+(e.g. \print hello), while what a variable, a list, a bar,
+or a command gives is printed as it is:
+
+\print \x \mylist.1 \b1.\inst1
+
 A string is printed without its double quotes (hello
 world! above), as a string leaves LiveLily without them,
 and a pair of quotes inside it after ^ or _, the text of a
@@ -16,4 +23,4 @@ replaced by its value (see \help \var):
 
 or use it with a command as its argument, like:
 
-\print \system date
+\print \system "date"

@@ -1,7 +1,7 @@
 \repeat runs lines a number of times. It takes how many
 times it runs them, and the lines in curly brackets:
 
-\repeat 3 { \print round $n }
+\repeat 3 { \print "round" $n }
 
 The number is evaluated as any argument, so it can be a
 variable, a command, or $#, the number of the arguments of
@@ -18,8 +18,8 @@ function, and can include other definitions, an \if, or
 another \repeat:
 
 \repeat 2 {
-    \print outer $n
-    \repeat 2 { \print inner $n }
+    \print "outer" $n
+    \repeat 2 { \print "inner" $n }
 }
 
 $n in the lines is the number of the round, from 1, so the
@@ -61,7 +61,7 @@ its line runs, so it can be a variable a line before it sets
     \var i 0
     \repeat \pairs {
         \i.set \mult $n 2
-        \print $[\subtract \i 1] plays $[\i]
+        \print $[\subtract \i 1] "plays" $[\i]
     }
 }
 

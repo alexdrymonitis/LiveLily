@@ -1725,12 +1725,20 @@ CmdOutput Session::traverseList(int numLines)
 	for (const std::pair<int, std::string>& line : lines) releaseEditorTraceback(line.first);
 	// the lines show what every item prints, below each other, as the rounds of \repeat do (see lineNotes)
 	for (const std::string& item : items) {
+		// the item, a stored value in the lines that have it in place of $ (see checkQuotedStrings())
+		struct ItemGuard {
+			std::vector<std::string>& stack;
+			ItemGuard(std::vector<std::string>& s, const std::string& item) : stack(s) { stack.push_back(item); }
+			~ItemGuard() { stack.pop_back(); }
+		} itemGuard(runningTraverseItems, item);
 		for (const std::pair<int, std::string>& line : lines) {
 			std::string strToExecute = traverseLine(line.second, item);
 			// as in parseString(), the command at the start of the line gets the whole line, and evaluates its arguments when it runs
-			std::vector<std::string> tokens = tokenizeLine(rewriteArgIndexes(strToExecute));
+			// ($[x] among them, see argIndexValue()), and a line without curly brackets gives all its values to its command
+			std::vector<std::string> tokens = tokenizeLine(strToExecute);
 			if (tokens.empty()) continue;
 			CmdInput cmdInput = {tokens, std::vector<std::string>(), false, true};
+			cmdInput.writtenWithoutBrackets = writtenWithoutBrackets(strToExecute);
 			cmdOutput = parseCommand(cmdInput, line.first, numLines);
 			if (cmdOutput.errorCode == 3) {
 				setEditorTraceback(cmdOutput.errorCode, cmdOutput.errorStr, line.first);

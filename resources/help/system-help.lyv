@@ -1,14 +1,18 @@
-\system runs a shell command and returns its output.
-Everything after \system is joined with spaces and run
-in the system shell, like:
+\system runs a shell command and returns its output. The
+command is one string, in double quotes, which runs in
+the system shell without them, like:
 
-\system ls ~/Documents
+\system "ls ~/Documents"
+
+An expression in curly brackets inside the string is
+replaced by its value (see \help \var), and a variable
+that holds a string can be the command:
+
+\var dir "~/Documents"
+\system "ls {\dir}"
 
 The output can be used as the argument of another
 command. For example, the line below prints the current
 date to the traceback area:
 
-\print \system date
-
-If \system is called with nothing after it, you get the
-warning "no command added to \system".
+\print \system "date"

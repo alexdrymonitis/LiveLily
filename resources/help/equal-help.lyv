@@ -26,6 +26,6 @@ so it goes last:
 
 The result is the condition of \if, e.g.
 
-\if \greater {$# 2} \then { \print more than two arguments }
+\if \greater {$# 2} \then { \print "more than two arguments" }
 
 See \help if.

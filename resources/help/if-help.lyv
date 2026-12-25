@@ -14,7 +14,7 @@ and give 1 or 0, combined with \and, \or, and \xor (see
 \help \and), but it can be any value, e.g. a variable:
 
 \var x 1
-\if \x \then { \print x is on }
+\if \x \then { \print "x is on" }
 
 After the lines of \then can come \elseif and \else, in
 the same line or in the lines after them. \elseif takes a
@@ -22,21 +22,21 @@ condition and \then as \if does, and \else only lines. The
 lines of the first condition that holds run, or the lines
 of \else if none does, and the others don't:
 
-\if \equal {$1 1} \then { \print one } \elseif \equal {$1 2} \then { \print two } \else { \print many }
+\if \equal {$1 1} \then { \print "one" } \elseif \equal {$1 2} \then { \print "two" } \else { \print "many" }
 
 The lines can be written in many lines, as the body of a
 function, and can include other definitions (e.g. a bar),
 or another \if:
 
 \if \equal {normal \editor.mode} \then {
-    \print in normal mode
+    \print "in normal mode"
     \if \greater {$# 1} \then {
-        \print with more than one argument
+        \print "with more than one argument"
     }
 } \elseif \equal {insert \editor.mode} \then {
-    \print in insert mode
+    \print "in insert mode"
 } \else {
-    \print in another mode
+    \print "in another mode"
 }
 
 \then must come right after its condition, and \elseif and

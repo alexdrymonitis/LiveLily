@@ -31,7 +31,7 @@ cursor.
 Ctrl+Enter runs the line of the cursor. Move the cursor to
 the line below and press Ctrl+Enter:
 
-\print hello
+\print "hello"
 
 The line flashes as it runs, and its note, warning, or
 error is shown below the panes. Lines that start with %

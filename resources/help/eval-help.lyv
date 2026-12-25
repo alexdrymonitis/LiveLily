@@ -2,7 +2,11 @@
 written in the pane and run, but without typing it in the
 pane (see \help \editor, for \editor.type):
 
-\eval "\print hello"
+\eval "\print \add {1 2}"
+
+The code is a string, so it can't hold a string of its own
+in double quotes; a value can come from a variable instead
+(e.g. \eval "\print \greeting", of \var greeting "hello").
 
 The code can be assembled in a variable (see \help \var),
 where \n is a new line and \t a tab, as \editor.type has

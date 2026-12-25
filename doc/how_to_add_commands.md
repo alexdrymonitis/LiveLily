@@ -68,7 +68,7 @@ Add one line to `commandTable()` in `src/parser.cpp`, in the group it belongs to
 		{"\\numloops", {&Session::cmdNumloops, {ArgsMode::values, true}}},
 ```
 
-The entry is `{handler, {mode, takesNothing, takesRest, shape, evaluatesName}, takesMethods}` (the fields after the mode are optional, false or any by default):
+The entry is `{handler, {mode, takesNothing, takesRest, shape, evaluatesName, quotedStrings}, takesMethods}` (the fields after the mode are optional, false or any by default):
 
 For example, from `commandTable()`:
 
@@ -81,7 +81,7 @@ For example, from `commandTable()`:
 		{"\\insts", {&Session::cmdInsts, {ArgsMode::raw}, true}},             // raw, and takesMethods is true
 ```
 
-The inner brackets are the `CommandSpec` (mode, takesNothing, takesRest, shape, evaluatesName), and `takesMethods` comes after them.
+The inner brackets are the `CommandSpec` (mode, takesNothing, takesRest, shape, evaluatesName, quotedStrings), and `takesMethods` comes after them.
 
 - **mode**, how the arguments arrive (see `CommandSpec` in `src/session.h`):
   - `ArgsMode::values`: all evaluated before the handler runs, so `\mycmd \rand 1 4` gets a number. Most commands are this.
@@ -107,6 +107,9 @@ The inner brackets are the `CommandSpec` (mode, takesNothing, takesRest, shape, 
   or a command with its argument and curly brackets), evaluated once, before the handler runs, whose value is the name
   (`\bar \n {...}`, `\bar \add {\n 1} {...}`, see `Session::evaluateName()`). The rest stays raw. A command with values gets
   its name evaluated anyway, so it doesn't need this.
+- **quotedStrings**: `true` for a command whose strings must be written in double quotes (`\print`): a word written among
+  its own arguments that is not a number, a string, a name, or a command is an error (`\print foo`), while what names,
+  commands, the arguments of a function, and the items of a traverse give is taken as it is (see `checkQuotedStrings()`).
 - **takesMethods**: `true` if the command has methods, e.g. `\insts.init`. The handler then also gets `\insts.init` etc., see below.
 
 Two names can share a handler (`\tuplet` and `\tup`), which tells them apart by `inputVec[0]`.

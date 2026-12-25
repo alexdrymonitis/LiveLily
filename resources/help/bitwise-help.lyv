@@ -18,8 +18,8 @@ they can test a bit, e.g. whether the bit of 4 is set in
 a value that adds up bits:
 
 \var art 66
-\if \bitand \art 4 \then { \print marcato }
-\if \bitand \art 2 \then { \print accent }
+\if \bitand \art 4 \then { \print "marcato" }
+\if \bitand \art 2 \then { \print "accent" }
 
 which prints only accent (66 is 64 and 2). \bitnot gives
 the one's complement of a whole number, all its bits

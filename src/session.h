@@ -164,6 +164,10 @@ class Session
 			// it is one expression (e.g. a variable, or a command with its arguments) whose value is the name (e.g. \bar \n {...}, or
 			// \bar \add {\n 1} {...}), while the rest of its arguments stay as they are written, though its mode is raw (see prepareArgs())
 			bool evaluatesName = false;
+			// its arguments are values, and a word written among them that is not a number, a string in double quotes, a name, or a
+			// command (whose own arguments are its own, e.g. \random {a b}) is an error, as a string is written in quotes (e.g. \print
+			// "foo bar"); values that names and commands give are taken as they are (see checkQuotedStrings())
+			bool quotedStrings = false;
 		};
 		// the arguments of a command or a method that declares a shape checked, and without the curly brackets around them, or an error
 		CmdOutput checkArgsShape(CmdInput& cmdInput, ArgsShape shape);
@@ -516,6 +520,11 @@ class Session
 		CmdOutput prepareArgs(CmdInput& cmdInput, const CommandSpec& spec, int lineNum, int numLines);
 		// the name of a definition given by an expression (see CommandSpec::evaluatesName), evaluated in place of the expression
 		CmdOutput evaluateName(CmdInput& cmdInput, int lineNum, int numLines);
+		// a word written among the arguments of a command that takes strings in quotes (see CommandSpec::quotedStrings)
+		CmdOutput checkQuotedStrings(const CmdInput& cmdInput);
+		bool writtenWithoutBrackets(const std::string& line);
+		// the items of the traverses that run, the innermost last, whose lines have them in place of $ (see traverseList())
+		std::vector<std::string> runningTraverseItems;
 		// the value of $[x], the argument at the index x (see evalArgs())
 		CmdOutput argIndexValue(const std::string& token, int lineNum, int numLines);
 		// the characters of the line to highlight for an error, from the places of the tokens of the command that runs (see errorTarget)
