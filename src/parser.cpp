@@ -2817,6 +2817,7 @@ const std::unordered_map<std::string, Session::CommandEntry>& Session::commandTa
 		{"\\livelily", {&Session::cmdLivelily, {ArgsMode::values}}},
 		{"\\maestro", {&Session::cmdMaestro, {ArgsMode::values}, true}},
 		{"\\numinsts", {&Session::cmdNuminsts, {ArgsMode::values, true}}},
+		{"\\numpanes", {&Session::cmdNumpanes, {ArgsMode::values, true}}},
 		// \return gives the value of the function whose body it is in
 		{"\\return", {&Session::cmdReturn, {ArgsMode::values}}}
 	};
@@ -4829,6 +4830,14 @@ CmdOutput Session::cmdNuminsts(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	if (cmdInput.inputVec.size() > 1) return genError("\\numinsts takes no arguments");
 	return genOutput(std::to_string(sharedData.instruments.size()));
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdNumpanes(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// the number of panes of the window (0 for a front end without panes, e.g. LiveLily-part), which \editor.pane counts from 1
+	if (cmdInput.inputVec.size() > 1) return genError("\\numpanes takes no arguments");
+	return genOutput(std::to_string(std::max(0, frontend->paneCount())));
 }
 
 //--------------------------------------------------------------

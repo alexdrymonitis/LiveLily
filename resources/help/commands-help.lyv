@@ -150,6 +150,7 @@
 \pystr           % how text printed by Python is typed
 \active          % makes the pane active
 \inactive        % makes the pane inactive
+\numpanes        % the number of panes
 \cursor          % hides or shows the mouse cursor
 \mouse           % the position of the mouse (\mousex,
                  % \mousey)

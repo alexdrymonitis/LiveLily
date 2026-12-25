@@ -1,0 +1,13 @@
+\numpanes gives the number of panes of the window:
+
+\print \numpanes
+
+It takes no arguments, so what follows it in a line stays
+there (e.g. \print {\numpanes 3} prints the number and 3).
+With \editor.pane, which gives and sets the pane that has
+the keys, counted from 1, it can move to the next pane,
+going round to the first after the last:
+
+\editor.pane \add {\modulo {\editor.pane \numpanes} 1}
+
+See also \help \editor.pane.

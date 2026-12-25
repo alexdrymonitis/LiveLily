@@ -563,6 +563,7 @@ class Session
 		CmdOutput cmdTable(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdReturn(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdNuminsts(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdNumpanes(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdBarnum(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdBeatcount(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdInsts(CmdInput& cmdInput, int lineNum, int numLines);
