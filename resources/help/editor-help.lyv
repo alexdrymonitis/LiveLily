@@ -168,5 +168,9 @@ off turns these off too.
 
 The settings concern only the pane where the command is
 executed, so each pane can be set separately.
+
+\editor.pane gives the number of the pane that has the
+keys, from 1, and with a number it gives the keys to that
+pane (see \help \editor.pane).
 Any other method results in an "unknown editor command"
 error.

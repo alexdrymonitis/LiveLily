@@ -449,7 +449,7 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 		{"\\score", {"animation", "beatsin", "beattype", "colors", "composer", "correct", "finish", "follow", "hide", "movex", "movey",
 					 "export", "numbars", "play", "recenter", "record", "reset", "seqres", "seqstep", "show", "speed", "stop", "stopnow", "unfollow",
 					 "update", "volume", "view"}},
-		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "run", "type"}},
+		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "pane", "run", "type"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},
 		{"\\paths", {"append", "clear", "remove"}},
 		{"\\python", {"send"}},

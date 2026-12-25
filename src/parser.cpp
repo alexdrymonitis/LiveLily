@@ -5172,6 +5172,18 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	// the mode of the pane the command is executed in, as one word (see Editor::modeName()), e.g. \print \editor.mode
 	// and with a mode after it, sets the pane to it, as the keys that set it do (see Workspace::setModeOfPane()), e.g. \editor.mode insert
+	// the pane that has the keys, counted from 1, and with a number, the pane that gets them, after the line has run
+	else if (editorCommands[0].compare("pane") == 0) {
+		int numPanes = frontend->paneCount();
+		if (numPanes < 1) return genError("there are no panes");
+		if (editorCommands.size() == 1) return genOutput(std::to_string(frontend->focusedPane() + 1));
+		const std::string usage = "\\editor.pane takes no arguments, or the number of the pane that gets the keys, from 1 to " + std::to_string(numPanes);
+		if (editorCommands.size() > 2) return genErrorAt(editorCommands[2], usage);
+		if (!isNumber(editorCommands[1]) || std::stoi(editorCommands[1]) < 1 || std::stoi(editorCommands[1]) > numPanes) {
+			return genErrorAt(editorCommands[1], usage + ", not " + editorCommands[1]);
+		}
+		frontend->focusPane(std::stoi(editorCommands[1]) - 1);
+	}
 	else if (editorCommands[0].compare("mode") == 0) {
 		if (editorCommands.size() == 1) return genOutput(frontend->editorMode(whichPane));
 		static const std::vector<std::string> modes = {"normal", "insert", "visual", "visualline", "visualblock"};

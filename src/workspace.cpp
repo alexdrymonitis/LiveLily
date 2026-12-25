@@ -738,6 +738,27 @@ std::string Workspace::runInPane(int pane, bool move)
 }
 
 //--------------------------------------------------------------
+int Workspace::focusedPane()
+{
+	// the pane whose editor has the keys, which is the pane of the code that runs, unless the code runs for another pane (e.g. the lines
+	// of \after, see Workspace::runScheduledLines())
+	for (auto& editor : editors) {
+		if (editor.second.isActive()) return editor.first;
+	}
+	return session.whichPane;
+}
+
+//--------------------------------------------------------------
+void Workspace::focusPaneLater(int pane)
+{
+	// in the order of the text typed and the code run before it, once the line that asks it has run (see updateTyping())
+	std::lock_guard<std::mutex> lock(pendingTypingMutex);
+	PendingInput item{pane, "", ""};
+	item.focus = true;
+	pendingTyping.push_back(item);
+}
+
+//--------------------------------------------------------------
 void Workspace::updateTyping()
 {
 	std::vector<PendingInput> waiting;
@@ -756,6 +777,10 @@ void Workspace::updateTyping()
 	}
 	for (const PendingInput& item : waiting) {
 		if (editors.find(item.pane) == editors.end()) continue;
+		if (item.focus) {
+			if (item.pane != session.whichPane) setActivePane(item.pane);
+			continue;
+		}
 		if (!item.mode.empty()) {
 			setModeOfPane(item.pane, item.mode);
 			continue;

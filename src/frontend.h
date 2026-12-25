@@ -60,6 +60,11 @@ class FrontendHost
 		virtual std::string paneFilePath(int pane) { (void)pane; return ""; }
 		// sets the mode of the editor of a pane (\editor.mode insert), once no modifier key is held (see Workspace::setModeInPane())
 		virtual void setEditorMode(int pane, const std::string& mode) { (void)pane; (void)mode; }
+		// the pane that has the keys (counted from 0, as the panes are), the number of panes, and making a pane the one that has the keys,
+		// after the line that asks it has run, so its messages stay in its pane (\editor.pane); a front end without editors has none
+		virtual int focusedPane() { return -1; }
+		virtual int paneCount() { return 0; }
+		virtual void focusPane(int pane) { (void)pane; }
 		// runs the code at the cursor of the editor of a pane, as Ctrl+Return does, or as Shift+Return does with move (\editor.run)
 		// once no modifier key is held, after the text typed before it (see Workspace::runInPane()), and returns an error or ""
 		virtual std::string runInEditor(int pane, bool move) { (void)pane; (void)move; return "there are no panes to run code in"; }

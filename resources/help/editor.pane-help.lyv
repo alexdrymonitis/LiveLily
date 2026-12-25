@@ -1,0 +1,18 @@
+\editor.pane gives the number of the pane that has the
+keys, counted from 1, in the order of the panes:
+
+\print \editor.pane
+
+With a number after it, it gives the keys to that pane, as
+Ctrl+w followed by h, j, k, or l moves to a pane:
+
+\editor.pane 2
+
+The pane gets the keys once the line has run, so the
+messages of the line stay in the pane it runs in, and in
+the same run \editor.pane still gives the pane that had
+the keys before. A number that is not the number of a pane
+(from 1 to the number of panes), or more than one
+argument, gives an error.
+
+See also \help \editor.

@@ -143,8 +143,8 @@
 \hztoms          % Hz to milliseconds
 
 % the editor, panes, and the system
-\editor          % .mode .run .type .alignment .animation
-                 % .autobrackets .autocomplete
+\editor          % .mode .pane .run .type .alignment
+                 % .animation .autobrackets .autocomplete
 \livelily        % the language of a pane: LiveLily
 \python          % the language of a pane: Python, .send
 \pystr           % how text printed by Python is typed

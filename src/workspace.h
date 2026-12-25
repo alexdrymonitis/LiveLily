@@ -161,6 +161,9 @@ class Workspace
 		// runs the code at the cursor of a pane (\\editor.run), as Ctrl+Return does, or Shift+Return with move, once no modifier key is held
 		// in the order it comes with the text of \\editor.type (see updateTyping()), and returns an error, or an empty string
 		std::string runInPane(int pane, bool move);
+		// the pane that has the keys, and making a pane the one that has them, after the code that asks it has run (\editor.pane)
+		int focusedPane();
+		void focusPaneLater(int pane);
 		void updateTyping();
 
 		// makes the panes shorter so that the shell area below them gets the number of lines it wants
@@ -320,6 +323,8 @@ class Workspace
 			std::string text;
 			std::string mode;
 			int run = 0;
+			// the pane becomes the one that has the keys (see focusPaneLater())
+			bool focus = false;
 		};
 		// whether code run by \editor.run runs now, in which \editor.run would run again and again (see runInPane())
 		bool runningFromQueue = false;
