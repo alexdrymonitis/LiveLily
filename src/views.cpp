@@ -867,6 +867,10 @@ void Views::drawPianoRoll()
 						pos += ((rollLength * (timeStamp - view.pianoRollTimeStamp)) / (session.sharedData.tempoMs[thisBar] * session.sharedData.numerator[thisBar]));
 					}
 					float length = noteLength * durPercentage;
+					// the key of a note is lit while its lane is at the keyboard (its end past the edge of the keyboard, and its start not yet),
+					// so the keys move with the lanes, in the time of the score, also for an instrument that plays ahead of the score, whose
+					// notes the sequencer sends earlier (see \instname.ahead)
+					bool active = (playing() && i == 0 && pos < rollStart + rollLength && pos + length >= rollStart + rollLength);
 					if (i == 0) {
 						// a note of this bar ends at the keyboard
 						float diff = length - (rollStart + rollLength - pos);
@@ -883,9 +887,6 @@ void Views::drawPianoRoll()
 						length = std::min(length, pos - (rollStart - length));
 						pos = std::max(pos, rollStart);
 					}
-					bool active = playing() && bar == thisBar &&
-						((instIt->second.getSeqToggle() && (int)j == instIt->second.getBarDataCounter()) ||
-						 (instIt->second.getDurPercentage(bar) == 100 && (int)j == instIt->second.getBarDataCounter()-1));
 					const std::vector<int>& velocities = instIt->second.midiVels[bar];
 					int velocity = (j < velocities.size() ? velocities[j] : 127);
 					for (size_t k = 0; k < instIt->second.notes.at(bar).at(j).size(); k++) {
