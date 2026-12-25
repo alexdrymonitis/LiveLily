@@ -159,7 +159,9 @@ void Workspace::storeEditorNoteSpans(int lineNum, int instNdx, int barNdx, int n
 	std::vector<bool> skipToken(melodic.size(), false); // \transpose with notes only, and its number of semitones
 	for (size_t i = 0; i < melodic.size(); i++) {
 		const std::string& t = melodic[i].text;
-		if (t.empty() || t[0] != '\\' || insideGroup[i] || t == "\\tuplet" || t == "\\tup") continue;
+		// (a tuplet, and a cluster, whose chords are each a cluster of the line, play their notes as they are written, which are
+		// highlighted each, see \cluster)
+		if (t.empty() || t[0] != '\\' || insideGroup[i] || t == "\\tuplet" || t == "\\tup" || t == "\\cluster") continue;
 		bool isTranspose = (t == "\\transpose");
 		size_t end = melodic.size();
 		// a command that takes a name can have it before its curly brackets (e.g. \apply \1.\inst {c' e'}, see CommandSpec)
@@ -288,6 +290,8 @@ void Workspace::storeEditorNoteSpans(int lineNum, int instNdx, int barNdx, int n
 			k++;
 			continue;
 		}
+		// \cluster plays no note of its own, its chords in its curly brackets do
+		if (t == "\\cluster") continue;
 		if (t.empty() || t[0] != '\\') {
 			// the steps of the x - notation are the notes they are translated to (see translateSteps()), which start in this token
 			// each highlighted from its first step to its last, as one token, also over the spaces between them (e.g. x = = = is one note
