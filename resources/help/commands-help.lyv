@@ -174,7 +174,7 @@
 % \funcname      % .bind .unbind .onrelease .setargs
 % \listname      % .append .insert .remove .index .clear
                  % .len .traverse
-% \varname       % .set .add .sub .mul .div .mod .val
+% \varname       % .set .add .sub .mul .div .mod .val .yank
 % \ugenname      % .play .stop .stack .remove .clear .amp
                  % .freq .pan .out .rec
 % \envname       % .play .stop .shape .range .dur

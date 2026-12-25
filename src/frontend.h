@@ -40,6 +40,9 @@ class FrontendHost
 		// (e.g. LiveLily-part) keeps it here, and doesn't need to implement them
 		virtual void setScopeRange(float range) { defaultScopeRange = range; }
 		virtual float scopeRange() { return defaultScopeRange; }
+		// what the editor pastes (p in normal mode), as yanked text, set by \varname.yank; a front end without editors (e.g. LiveLily-part)
+		// doesn't need to implement it
+		virtual void setYanked(const std::string& text) { (void)text; }
 		// the language of the code of a pane: 0 for LiveLily, 1 for Python (\livelily, \python)
 		virtual void setPaneLanguage(int pane, int language) = 0;
 		// opens a help file in a pane, in place of its text, or in a new pane beside it (newPane is 1) or below it (newPane is 2)

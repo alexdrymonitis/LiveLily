@@ -277,6 +277,7 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		int pythonTypingPane() override { return view.whichPyPane; }
 		std::string clipboard() override { return window.clipboard(); }
 		void setClipboard(const std::string& text) override { window.setClipboard(text); }
+		void setYanked(const std::string& text) override { Editor::setYanked(text); }
 		std::string chooseFileToSave(const std::string& defaultName, const std::string& message) override { return window.chooseFileToSave(defaultName, message); }
 		std::string chooseFileToOpen(const std::string& message) override { return window.chooseFileToOpen(message); }
 		int windowWidth() override { return view.screenWidth; }

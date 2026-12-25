@@ -71,6 +71,23 @@ static std::string withoutBackslash(const std::string& name)
 static thread_local std::map<int, std::string> lineErrorHints;
 // the token a melodic line is parsing, for the hint of its error (see parseMelodicLine())
 static thread_local std::string melodicToken;
+// a string is written in double quotes, which make it one value in the language, and it leaves the language (printed, sent, typed,
+// yanked, run by the system or by Python) without them, with the pairs of quotes nested in it after ^ or _ (see stepQuotes())
+static std::string plainText(const std::string& token)
+{
+	if (token.size() >= 2 && token.front() == '"' && token.back() == '"') return token.substr(1, token.size() - 2);
+	return token;
+}
+// the values of a command joined by single spaces, as they leave the language (see plainText())
+static std::string plainTexts(const std::vector<std::string>& tokens, size_t first)
+{
+	std::string text;
+	for (size_t i = first; i < tokens.size(); i++) {
+		if (i > first) text += ' ';
+		text += plainText(tokens[i]);
+	}
+	return text;
+}
 
 // transposes the notes of a token of a melodic line by a number of quarter tones (see \transpose and \instname.transpose)
 static std::string transposeNotesOfToken(const std::string& token, int quarterTonesArg)
@@ -1972,8 +1989,8 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 		// a variable gives its value, and takes no arguments, other than an assignment or an operation (e.g. \x = 5, or \x += 2)
 		// and its set method takes its value as it is written, as \var does (see Session::variableValue())
 		// a variable holds a value, a number or a string, and never stands for another name (see isVariable())
-		{NameKind::variable, "a variable", false, {"add", "div", "mod", "mul", "set", "sub", "val"},
-			{{"", takesNone}, {"*", {A::values}}, {"set", {A::raw}}}, false,
+		{NameKind::variable, "a variable", false, {"add", "div", "mod", "mul", "set", "sub", "val", "yank"},
+			{{"", takesNone}, {"*", {A::values}}, {"set", {A::raw}}, {"yank", takesNone}}, false,
 			[](Session& s, const std::string& n) { return s.findVariable(n) != nullptr; },
 			[](Session& s, CmdInput& in, int l, int n) { return s.isVariable(in.inputVec, in.isMainCmd, l, n); }, nullptr},
 		// instruments take melodic lines (inside bars, which are not evaluated, see parseCommand()) and methods with values, and their
@@ -3532,7 +3549,11 @@ CmdOutput Session::cmdPrint(CmdInput& cmdInput, int lineNum, int numLines)
 	if (!cmdInput.isMainCmd) {
 		return genError("\\print can only be a top command");
 	}
-	std::vector<std::string> v = {cmdInput.inputVec.begin()+1, cmdInput.inputVec.end()};
+	// strings are printed without their quotes (see plainText()), joined as genStrFromVec() joins tokens (without a space at the
+	// line breaks of a text of many lines, e.g. of a bar)
+	std::vector<std::string> v;
+	v.reserve(cmdInput.inputVec.size());
+	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) v.push_back(plainText(cmdInput.inputVec[i]));
 	return genNote(genStrFromVec(v));
 }
 
@@ -5155,9 +5176,10 @@ CmdOutput Session::cmdEditor(CmdInput& cmdInput, int lineNum, int numLines)
 		else if (args.size() >= 3 && std::find(args.end() - 3, args.end(), "as") != args.end()) {
 			return genError("\"as\" takes one name, to write in place of the name of the text");
 		}
-		// the arguments are joined as \print joins them, without a space at the line breaks of a text of many lines (e.g. of a bar)
+		// the arguments are joined without a space at the line breaks of a text of many lines (e.g. of a bar), and strings are typed
+		// without their quotes (see plainText())
+		for (std::string& arg : args) arg = plainText(arg);
 		std::string text = genStrFromVec(args);
-		if (isQuoted(text)) text = text.substr(1, text.size() - 2);
 		// \n is a new line and \t a horizontal tab (e.g. in a string received with OSC), unless they start a word that is a command
 		// or a name of the session (e.g. \time, \then, \notedur, or an instrument called trumpet), which is typed as it is
 		// and any other backslash stays (e.g. \bar, typed as LiveLily code)
@@ -6686,13 +6708,8 @@ CmdOutput Session::cmdSerialprint(CmdInput& cmdInput, int lineNum, int numLines)
 	if (!serial->isOpen()) {
 		return genError("serial port is not open");
 	}
-	// the arguments, separated by single spaces
-	std::string bytes;
-	for (unsigned i = 1; i < cmdInput.inputVec.size(); i++) {
-		if (i > 1) bytes += ' ';
-		bytes += cmdInput.inputVec[i];
-	}
-	serial->writeBytes(bytes);
+	// the arguments, separated by single spaces, strings without their quotes (see plainText())
+	serial->writeBytes(plainTexts(cmdInput.inputVec, 1));
 	return CmdOutput();
 }
 
@@ -6738,13 +6755,8 @@ CmdOutput Session::cmdSystem(CmdInput& cmdInput, int lineNum, int numLines)
 	if (cmdInput.inputVec.size() == 1) {
 		return genWarning("no command added to \\system");
 	}
-	unsigned i;
-	std::string sysCommand = "";
-	for (i = 1; i < cmdInput.inputVec.size(); i++) {
-		if (i > 1) sysCommand += " ";
-		sysCommand += cmdInput.inputVec[i];
-	}
-	return genOutput(systemCommandOutput(sysCommand));
+	// the command, strings without their quotes (see plainText()), e.g. \system "ls -l"
+	return genOutput(systemCommandOutput(plainTexts(cmdInput.inputVec, 1)));
 }
 
 //--------------------------------------------------------------
@@ -7105,7 +7117,10 @@ CmdOutput Session::cmdPython(CmdInput& cmdInput, int lineNum, int numLines)
 				}
 #ifdef USEPYO
 				if (cmdInput.inputVec.size() > 1) {
-					std::string pyoStr = genStrFromVec({cmdInput.inputVec.begin()+1, cmdInput.inputVec.end()});
+					// the code, strings without their quotes (see plainText()), e.g. \python.send "print(1)"
+					std::vector<std::string> code;
+					for (size_t i = 1; i < cmdInput.inputVec.size(); i++) code.push_back(plainText(cmdInput.inputVec[i]));
+					std::string pyoStr = genStrFromVec(code);
 					sharedData.pyo.exec(pyoStr.c_str());
 				}
 #endif
@@ -11366,6 +11381,13 @@ std::pair<bool, CmdOutput> Session::isVariable(std::vector<std::string>& origina
 				const std::string& value = result.outputVec[0];
 				(*varPtr).isString = isQuoted(value);
 				(*varPtr).varStr = ((*varPtr).isString ? value.substr(1, value.size() - 2) : value);
+				return std::make_pair(varExists, CmdOutput());
+			}
+			// \x.yank copies the value, a string without its quotes (see plainText()), as the editor yanks text, so that p pastes it
+			// (e.g. a melodic line, \var x "{\b1.\inst1}")
+			if (hasDot && commands.size() > 1 && commands[1] == "yank") {
+				if (commands.size() > 2) return std::make_pair(varExists, genErrorAt(commands[2], originalCommands[0] + " takes no arguments"));
+				frontend->setYanked((*varPtr).varStr);
 				return std::make_pair(varExists, CmdOutput());
 			}
 			{

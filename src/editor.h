@@ -104,6 +104,12 @@ class Terminal;
 class Editor
 {
 	public:
+		// sets the yanked text, as characters, which p pastes in any pane (see \varname.yank)
+		static void setYanked(const std::string& text)
+		{
+			yankedStr = text;
+			yankedType = 0;
+		}
 		// the app that holds the editors (see editor_host.h), one for all of them, as panes are copied by value
 		static EditorHost* host;
 		Editor();

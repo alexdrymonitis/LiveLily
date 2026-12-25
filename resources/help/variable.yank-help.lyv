@@ -1,0 +1,15 @@
+\varname.yank copies the value of a variable, as text
+yanked in the editor, so that p in normal mode pastes it,
+in any pane. A string is copied without its double quotes,
+as a string leaves LiveLily without them, and a pair of
+quotes inside it after ^ or _, the text of a note, stays.
+
+It is a way to copy a melodic line of a bar, which a
+string expression gives (see \help \var):
+
+\var line "{\b1.\inst1}"
+\line.yank
+
+\varname.yank takes no arguments.
+
+See also \help \var.

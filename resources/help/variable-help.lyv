@@ -39,7 +39,17 @@ written in quotes), and so are =, +=, -=, *= and /= after
 a variable.
 
 A string is stored without its quotes, and given back in
-them, so a command that takes a string gets one (e.g.
+them, so a command that takes a string gets one, and it
+leaves LiveLily without them: \print prints it so, OSC,
+\serialprint, \system, and \python.send send it so, and
+\x.yank copies it so, for p to paste it in a pane, e.g. a
+melodic line (a pair of quotes inside it after ^ or _, the
+text of a note, stays):
+
+\var line "{\b1.\inst1}"
+\line.yank
+
+A command that takes a string gets one in quotes (e.g.
 \inst1.sndfont \s). \add joins a string with what is added
 to it, so a string can be assembled piece by piece, from an
 empty one, and then, e.g., typed and run in the pane (see

@@ -4,6 +4,11 @@ You can use it to print something arbitrary, like:
 
 \print "hello world!"
 
+A string is printed without its double quotes (hello
+world! above), as a string leaves LiveLily without them,
+and a pair of quotes inside it after ^ or _, the text of a
+note, stays (see \help \var).
+
 An expression in curly brackets inside a string is
 replaced by its value (see \help \var):
 
