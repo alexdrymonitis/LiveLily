@@ -78,6 +78,58 @@ static std::string plainText(const std::string& token)
 	if (token.size() >= 2 && token.front() == '"' && token.back() == '"') return token.substr(1, token.size() - 2);
 	return token;
 }
+// the notes a command writes (e.g. \euclide, \apply), as they are written by hand: a duration only where it changes, as a note takes
+// the duration of the one before it, and a dynamic only where it changes, as a dynamic lasts until the next one; the first ones stay
+// (the notes before the command can have others), and so does a token that is only a duration (e.g. the 8 that ties to a note)
+static void compactNotes(std::vector<std::string>& tokens)
+{
+	static const std::vector<std::string> dynamics = {"\\ppp", "\\pp", "\\p", "\\mp", "\\mf", "\\f", "\\ff", "\\fff"};
+	std::string lastDuration, lastDynamic;
+	bool first = true;
+	for (std::string& token : tokens) {
+		// the duration (the first digits, with their dots, outside a chord and a text) and the dynamic, where they are in the token
+		size_t durationStart = std::string::npos, durationEnd = std::string::npos;
+		size_t dynamicStart = std::string::npos, dynamicEnd = std::string::npos;
+		int chordDepth = 0;
+		bool inText = false;
+		for (size_t i = 0; i < token.size(); i++) {
+			char c = token[i];
+			if (c == '"') inText = !inText;
+			if (inText) continue;
+			if (c == '<' && (i == 0 || token[i-1] != '\\')) chordDepth++;
+			else if (c == '>' && chordDepth > 0 && token[i-1] != '\\' && token[i-1] != '-') chordDepth--;
+			else if (chordDepth == 0 && durationStart == std::string::npos && isdigit((unsigned char)c) && (i == 0 || token[i-1] != '-')) {
+				durationStart = i;
+				durationEnd = token.find_first_not_of("0123456789.", i);
+				if (durationEnd == std::string::npos) durationEnd = token.size();
+				i = durationEnd - 1;
+			}
+			else if (chordDepth == 0 && c == '\\' && dynamicStart == std::string::npos) {
+				size_t end = i + 1;
+				while (end < token.size() && isalpha((unsigned char)token[end])) end++;
+				if (std::find(dynamics.begin(), dynamics.end(), token.substr(i, end - i)) != dynamics.end()) {
+					dynamicStart = i;
+					dynamicEnd = end;
+				}
+				i = end - 1;
+			}
+		}
+		std::string duration = (durationStart == std::string::npos ? "" : token.substr(durationStart, durationEnd - durationStart));
+		std::string dynamic = (dynamicStart == std::string::npos ? "" : token.substr(dynamicStart, dynamicEnd - dynamicStart));
+		bool durationOnly = (durationStart == 0);
+		bool dropDuration = (!first && !durationOnly && !duration.empty() && duration == lastDuration);
+		bool dropDynamic = (!first && !dynamic.empty() && dynamic == lastDynamic);
+		if (!duration.empty()) lastDuration = duration;
+		if (!dynamic.empty()) lastDynamic = dynamic;
+		// the later of the two first, so the place of the other stays
+		std::vector<std::pair<size_t, size_t>> drops;
+		if (dropDuration) drops.push_back({durationStart, durationEnd});
+		if (dropDynamic) drops.push_back({dynamicStart, dynamicEnd});
+		std::sort(drops.rbegin(), drops.rend());
+		for (const auto& drop : drops) token.erase(drop.first, drop.second - drop.first);
+		first = false;
+	}
+}
 // the values of a command joined by single spaces, as they leave the language (see plainText())
 static std::string plainTexts(const std::vector<std::string>& tokens, size_t first)
 {
@@ -1681,7 +1733,7 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 		// a rhythm staff takes the durations as they are
 		if (targetRhythm) {
 			output = {args.begin()+1, args.end()};
-			return std::make_pair(std::string(), output);
+			return std::make_pair(std::string(), (compactNotes(output), output));
 		}
 		if (sourceRhythm) return fail("a melodic line can't apply the notes of a rhythm staff (" + source + ") to durations");
 		if (onsets.empty()) return fail(source + " has no notes");
@@ -1720,7 +1772,7 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 			output.push_back(spell(onsets[noteNdx % onsets.size()]) + value);
 			noteNdx++;
 		}
-		return std::make_pair(std::string(), output);
+		return std::make_pair(std::string(), (compactNotes(output), output));
 	}
 
 	// notes
@@ -1955,7 +2007,7 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 			output.push_back(token);
 		}
 	}
-	return std::make_pair(std::string(), output);
+	return std::make_pair(std::string(), (compactNotes(output), output));
 }
 
 //--------------------------------------------------------------
@@ -3873,6 +3925,8 @@ CmdOutput Session::cmdEuclide(CmdInput& cmdInput, int lineNum, int numLines)
 		// rests fill the rest of the space, along the beats too
 		for (const std::string& restDur : beatParts(noteStart + noteDur.first, space - noteDur.first)) output.push_back("r" + restDur);
 	}
+	// a duration and a dynamic only where they change, as they are written by hand (see compactNotes())
+	compactNotes(output);
 	cmdOutput.outputVec = output;
 	if (offset != requestedOffset) {
 		cmdOutput.errorCode = 2;
