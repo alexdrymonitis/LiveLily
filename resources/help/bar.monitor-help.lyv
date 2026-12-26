@@ -28,7 +28,9 @@ a SoundFont plays on a channel of its own, a stack of Pyo
 plays from a copy of it, made again every time, and a
 MIDI instrument plays to the port of the monitor, on its
 own channel. An instrument that only sends OSC is left
-out, or is an error when it is named.
+out, or is an error when it is named. An instrument with
+a sound of its own for the monitor (see
+\help \monitor.setup) plays with that sound instead.
 
 The channels of the monitor are set with \monitor.out
 (1 and 2 by default), and the port of MIDI with
@@ -38,8 +40,8 @@ monitor can hear the PA, with \monitor.follow.
 Errors worth knowing: a name that is not an instrument,
 an instrument named twice, a number that is not a whole
 number from 1, two numbers, stop with anything else, a
-MIDI instrument without \monitor.midiport, and the
-SoundFonts of more than 8 instruments and of their twins
-going through stacks.
+MIDI instrument without \monitor.midiport or a setup,
+and the SoundFonts of more than 8 instruments and of
+their twins going through stacks.
 
 See also \help \monitor.

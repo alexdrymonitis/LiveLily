@@ -5318,7 +5318,7 @@ CmdOutput Session::cmdMonitor(CmdInput& cmdInput, int lineNum, int numLines)
 	// default), \monitor.follow with the channels of the PA, which the monitor hears while nothing is monitored, or off, and
 	// \monitor.midiport with the MIDI port the monitored MIDI instruments play to, on their own channels
 	const std::string& command = cmdInput.inputVec[0];
-	if (command == "\\monitor") return genError("\\monitor takes its methods, out, follow, and midiport, e.g. \\monitor.out {1 2}");
+	if (command == "\\monitor") return genError("\\monitor takes its methods, out, follow, midiport, and setup, e.g. \\monitor.out {1 2}");
 	std::string method = command.substr(command.find('.') + 1);
 	std::vector<std::string> args(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
 	if (method == "out") {
@@ -5330,6 +5330,7 @@ CmdOutput Session::cmdMonitor(CmdInput& cmdInput, int lineNum, int numLines)
 		for (auto& twin : monitorSoundFontTwins) {
 			if (!monitorStackSlots.count(twin.first)) sharedData.soundFonts.setDestination(twin.second, destination);
 		}
+		for (auto& setup : monitorSetupSoundFonts) sharedData.soundFonts.setDestination(setup.second, destination);
 #ifdef USEPYO
 		for (const std::string& twin : monitorPyoTwins) sharedData.pyo.eval("_livelily_stack_out_('" + twin + "', " + std::to_string(destination) + ")");
 #endif
@@ -5348,6 +5349,7 @@ CmdOutput Session::cmdMonitor(CmdInput& cmdInput, int lineNum, int numLines)
 		monitorFollowOn = true;
 		return CmdOutput();
 	}
+	if (method == "setup") return monitorSetup(args);
 	if (method == "midiport") {
 		if (args.size() != 1) return genError("\\monitor.midiport takes the MIDI port the monitored MIDI instruments play to, from 1, e.g. \\monitor.midiport 2");
 		if (!isNumber(args[0]) || std::stoi(args[0]) < 1) return genErrorAt(args[0], "the MIDI port is a number, from 1, not " + args[0]);
@@ -5363,7 +5365,7 @@ CmdOutput Session::cmdMonitor(CmdInput& cmdInput, int lineNum, int numLines)
 		if (opened) return genNote("opened MIDI port " + args[0]);
 		return CmdOutput();
 	}
-	return genErrorAt(method, method + ": unknown method of \\monitor, which are out, follow, and midiport");
+	return genErrorAt(method, method + ": unknown method of \\monitor, which are out, follow, midiport, and setup");
 }
 
 //--------------------------------------------------------------
@@ -10946,6 +10948,85 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 
 //--------------------------------------------------------------
 //--------------------------------------------------------------
+// \monitor.setup gives an instrument a sound of its own in the monitor, in place of its own sound (see monitorBarLoop()): a ugen,
+// with the most notes it plays at once (those of the instrument by default), a SoundFont, as \instname.sndfont takes it, or off
+// e.g. \monitor.setup {\violin \softsine}, \monitor.setup {\violin "~/sf2/piano.sf2" 0}, \monitor.setup {\violin off}
+CmdOutput Session::monitorSetup(std::vector<std::string> args)
+{
+	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
+	const std::string usage = "\\monitor.setup takes an instrument and the sound it is monitored with: a ugen, and the most notes it plays at once, "
+		"a SoundFont, with its path, preset, and bank, or off, e.g. \\monitor.setup {\\violin \\softsine}";
+	if (args.size() < 2) return genError(usage);
+	std::string instName = (args[0][0] == '\\' ? args[0] : "\\" + args[0]);
+	auto instIt = sharedData.instrumentIndexes.find(instName);
+	if (instIt == sharedData.instrumentIndexes.end()) return genErrorAt(args[0], args[0] + " is not an instrument: " + usage);
+	int index = instIt->second;
+	Instrument& inst = sharedData.instruments[index];
+	// the SoundFont of a setup before, which the next setup with a SoundFont gets again
+	auto releaseSoundFont = [&]() {
+		auto handle = monitorSetupSoundFonts.find(index);
+		if (handle != monitorSetupSoundFonts.end()) sharedData.soundFonts.release(handle->second);
+	};
+	if (args[1] == "off") {
+		if (args.size() > 2) return genErrorAt(args[2], "\\monitor.setup with off takes nothing else");
+		releaseSoundFont();
+		monitorSetups.erase(index);
+		return CmdOutput();
+	}
+	std::string ugenName = (args[1][0] == '\\' ? args[1] : "\\" + args[1]);
+	if (ugens.count(ugenName)) {
+		MonitorSetup setup;
+		setup.ugen = ugenName;
+		if (args.size() > 3) return genErrorAt(args[3], "\\monitor.setup with a ugen takes the most notes it plays at once after it, and nothing else");
+		if (args.size() == 3) {
+			if (!isNumber(args[2]) || std::stoi(args[2]) < 1 || std::stoi(args[2]) > 32) {
+				return genErrorAt(args[2], "the most notes the ugen plays at once must be a whole number between 1 and 32, not " + args[2]);
+			}
+			setup.voices = std::stoi(args[2]);
+		}
+		if (!stackHasSource(ugenName.substr(1))) return genErrorAt(args[1], args[1] + " has no tone generator to play the notes of " + instName);
+		releaseSoundFont();
+		monitorSetups[index] = setup;
+		return CmdOutput();
+	}
+	std::string path = args[1];
+	if (path.size() < 3 || path.front() != '"' || path.back() != '"') {
+		return genErrorAt(args[1], args[1] + " is not a ugen, or a SoundFont in a string: " + usage);
+	}
+	if (args.size() > 4) return genErrorAt(args[4], "\\monitor.setup with a SoundFont takes its path, preset, and bank, and nothing else");
+	path = path.substr(1, path.size() - 2);
+	if (startsWith(path, "~")) path = homeDirectory() + path.substr(1);
+	else if (!std::filesystem::path(path).is_absolute()) path = (std::filesystem::path(dataDirectory) / path).string();
+	int preset = 0, bank = 0;
+	if (args.size() > 2) {
+		if (!isNumber(args[2]) || std::stoi(args[2]) < 0 || std::stoi(args[2]) > 127) {
+			return genErrorAt(args[2], "the SoundFont preset must be a number from 0 to 127, not " + args[2]);
+		}
+		preset = std::stoi(args[2]);
+	}
+	if (args.size() > 3) {
+		if (!isNumber(args[3]) || std::stoi(args[3]) < 0 || std::stoi(args[3]) > 16383) {
+			return genErrorAt(args[3], "the SoundFont bank must be a number from 0 to 16383, not " + args[3]);
+		}
+		bank = std::stoi(args[3]);
+	}
+	// loaded now, as loading a file takes time, on a channel of its own that plays to the monitor
+	startSoundStream();
+	auto known = monitorSetupSoundFonts.find(index);
+	int handle = (known != monitorSetupSoundFonts.end() ? known->second : -1);
+	std::string error = sharedData.soundFonts.assign(path, bank, preset, handle, sampleRate);
+	if (handle >= 0) monitorSetupSoundFonts[index] = handle;
+	if (!error.empty()) return genErrorAt(args[1], error);
+	error = sharedData.soundFonts.setDestination(handle, monitorOut);
+	if (!error.empty()) return genError(error);
+	sharedData.soundFonts.setBendRange(handle, inst.bendRange);
+	MonitorSetup setup;
+	setup.soundFont = true;
+	monitorSetups[index] = setup;
+	return CmdOutput();
+}
+
+//--------------------------------------------------------------
 // \barname.monitor plays a bar or loop through the channels of the monitor (see \monitor.out), while the performance plays on,
 // e.g. \mybar.monitor, \mybar.monitor {\violin \viola 2}: instrument names, with or without a backslash, play it (all instruments
 // if none is named), and a number is how many times it plays (once if none is given), and \mybar.monitor stop stops what is monitored
@@ -10982,6 +11063,32 @@ CmdOutput Session::monitorBarLoop(const std::string& barLoopName, int loopIndex,
 		std::vector<int> instruments;
 		for (int index : request.instruments) {
 			Instrument& inst = sharedData.instruments[index];
+			// a sound of its own for the monitor (see monitorSetup()), in place of a twin of its own sound
+			auto setup = monitorSetups.find(index);
+			if (setup != monitorSetups.end()) {
+				if (setup->second.soundFont) {
+					int handle = monitorSetupSoundFonts[index];
+					sharedData.soundFonts.setBendRange(handle, inst.bendRange);
+					request.soundFontTwins[index] = handle;
+				}
+				else {
+#ifdef USEPYO
+					if (!ugens.count(setup->second.ugen)) {
+						return genError("\\" + inst.getName() + " is monitored with " + setup->second.ugen + ", which doesn't exist any more (see \\monitor.setup)");
+					}
+					int voices = (setup->second.voices > 0 ? setup->second.voices : (inst.pyoStack.empty() ? 1 : inst.pyoVoices));
+					std::string twinName = monitorTwinName(inst.getName());
+					std::string answer = sharedData.pyo.eval("_livelily_stack_twin_('" + setup->second.ugen.substr(1) + "', '" + twinName + "', " +
+							std::to_string(monitorOut) + ", -1, " + std::to_string(voices) + ")");
+					if (startsWith(answer, "error: ")) return genError("\\" + inst.getName() + " can't play in the monitor: " + answer.substr(7));
+					monitorPyoTwins.insert(twinName);
+					request.pyoTwins[index] = twinName;
+#endif
+				}
+				request.setups.push_back(index);
+				instruments.push_back(index);
+				continue;
+			}
 			if (inst.isMidi() && inst.getSoundFontChannel() < 0 && monitorMidiPort < 0) {
 				return genError("\\" + inst.getName() + " plays MIDI, which the monitor plays to the port set with \\monitor.midiport, e.g. \\monitor.midiport 2");
 			}

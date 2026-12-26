@@ -450,7 +450,7 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 					 "export", "numbars", "play", "recenter", "record", "reset", "seqres", "seqstep", "show", "speed", "stop", "stopnow", "unfollow",
 					 "update", "volume", "view"}},
 		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "pane", "run", "type"}},
-		{"\\monitor", {"follow", "midiport", "out"}},
+		{"\\monitor", {"follow", "midiport", "out", "setup"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},
 		{"\\paths", {"append", "clear", "remove"}},
 		{"\\python", {"send"}},
@@ -3281,6 +3281,18 @@ void Session::removeInstrument(int instNdx)
 			else slots[newIndex(slot.first)] = slot.second;
 		}
 		monitorStackSlots = std::move(slots);
+		// and its sound of its own in the monitor (see monitorSetup())
+		std::map<int, int> setupSoundFonts;
+		for (auto& handle : monitorSetupSoundFonts) {
+			if (handle.first == instNdx) sharedData.soundFonts.release(handle.second);
+			else setupSoundFonts[newIndex(handle.first)] = handle.second;
+		}
+		monitorSetupSoundFonts = std::move(setupSoundFonts);
+		std::map<int, MonitorSetup> setups;
+		for (auto& setup : monitorSetups) {
+			if (setup.first != instNdx) setups[newIndex(setup.first)] = setup.second;
+		}
+		monitorSetups = std::move(setups);
 		// and the copy of its stack
 		auto pyoTwin = monitorPyoTwins.find(monitorTwinName(removedIt->second.getName()));
 		if (pyoTwin != monitorPyoTwins.end()) {

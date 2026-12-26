@@ -1451,16 +1451,18 @@ def _livelily_stack_set_(name, stage, attr, value):
 	except Exception as e:
 		return "error: " + str(e)
 
-def _livelily_stack_twin_(name, twin, out, chnl=-1):
+def _livelily_stack_twin_(name, twin, out, chnl=-1, voices=0):
 	# a copy of the stack of an instrument, which plays its notes in the monitor (see \barname.monitor), made again every time: its
 	# classes, files, and the values of their attributes, the attributes that follow the note or envelopes, its level and position,
 	# playing to out; a SoundFont in it reads the inputs chnl and chnl + 1 (where the SoundFont of the twin plays)
+	# name can also be a ugen, the sound an instrument is monitored with (see \monitor.setup), and voices the most notes the copy plays
+	# at once, those of the stack if 0
 	try:
 		stack = globals()[name]
 		old = globals().get(twin)
 		if isinstance(old, _LiveLilyStack):
 			old.remove()
-		copy = _LiveLilyStack(twin, stack.voices)
+		copy = _LiveLilyStack(twin, voices if voices > 0 else stack.voices)
 		globals()[twin] = copy
 		for stage in stack.stages:
 			if stage["cls"] is None:

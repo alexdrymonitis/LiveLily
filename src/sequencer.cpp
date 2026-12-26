@@ -1789,6 +1789,14 @@ void Sequencer::monitorBarLine(int64_t barStart)
 					auto pyo = monitor.request.pyoTwins.find(index);
 					if (soundFont != monitor.request.soundFontTwins.end()) twin.setSoundFontChannel(soundFont->second);
 					if (pyo != monitor.request.pyoTwins.end()) twin.setName(pyo->second);
+					// a sound of its own for the monitor plays in place of the sound of the instrument, a SoundFont or a stack
+					if (std::find(monitor.request.setups.begin(), monitor.request.setups.end(), index) != monitor.request.setups.end()) {
+						bool soundFontSetup = (soundFont != monitor.request.soundFontTwins.end());
+						twin.setMidi(soundFontSetup);
+						if (soundFontSetup) twin.setSendMIDI(true);
+						else twin.setSoundFontChannel(-1);
+						twin.setSendToPython(!soundFontSetup);
+					}
 					if (soundFont == monitor.request.soundFontTwins.end() && pyo == monitor.request.pyoTwins.end()) {
 						if (twin.isMidi()) twin.setMidiPort(monitor.request.midiPort);
 						else continue;

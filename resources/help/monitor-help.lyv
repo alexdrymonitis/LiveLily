@@ -20,6 +20,11 @@ the ports):
 
 \monitor.midiport 2
 
+A sound of its own that an instrument is monitored with,
+a ugen or a SoundFont (see \help \monitor.setup), or off:
+
+\monitor.setup {\violin \softsine}
+
 Errors worth knowing: channels the output doesn't have
 (see \outchannels), two channels that are not neighbours,
 and a MIDI port that doesn't exist.

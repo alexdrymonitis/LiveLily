@@ -73,8 +73,8 @@
 \setaudiodev     % the device of the input and output
 \setinaudiodev   % the device of the audio input
 \setoutaudiodev  % the device of the audio output
-\monitor         % .out .follow .midiport (where bars
-                 % and loops are monitored)
+\monitor         % .out .follow .midiport .setup (where
+                 % and how bars and loops are monitored)
 
 % MIDI
 \listmidiports   % lists the MIDI ports

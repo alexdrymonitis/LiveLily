@@ -15,5 +15,7 @@ struct MonitorRequest {
 	std::map<int, int> soundFontTwins;
 	// the names of the copies of the Pyo stacks, by instrument (see _livelily_stack_twin_())
 	std::map<int, std::string> pyoTwins;
+	// the instruments monitored with a sound of their own (see \monitor.setup), whose twins play only the sound above
+	std::vector<int> setups;
 	int midiPort = -1;
 };

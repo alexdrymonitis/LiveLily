@@ -381,6 +381,17 @@ class Session
 		// of the copies of the Pyo stacks (see _livelily_stack_twin_())
 		std::map<int, int> monitorStackSlots;
 		std::set<std::string> monitorPyoTwins;
+		// a sound of its own that an instrument is monitored with, in place of a twin of its own sound (see \monitor.setup): a ugen, whose
+		// stack is copied when it is monitored, with the most notes it plays at once (0 for those of the instrument), or a SoundFont
+		struct MonitorSetup {
+			std::string ugen;
+			int voices = 0;
+			bool soundFont = false;
+		};
+		std::map<int, MonitorSetup> monitorSetups;
+		// the handles of the SoundFonts of the setups, by instrument, kept for the next setup with a SoundFont
+		std::map<int, int> monitorSetupSoundFonts;
+		CmdOutput monitorSetup(std::vector<std::string> args);
 		static std::string monitorTwinName(const std::string& instName) { return "_livelily_monitor_" + instName; }
 		CmdOutput cmdMonitor(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput monitorBarLoop(const std::string& barLoopName, int loopIndex, const std::vector<std::string>& args);
