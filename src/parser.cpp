@@ -3402,7 +3402,7 @@ CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 		std::string rootName;
 		int rootQuarterTones = 0, rootMarks = 0;
 		if (!readPitch(chord, pos, rootName, rootQuarterTones, rootMarks)) {
-			return genErrorAt(chordToken, command + ": " + chord + " is not a chord, which is a chord in angle brackets (e.g. <c' e' g'>16), or a note with a quality after a colon (e.g. c'16:m7)");
+			return genErrorAt(chordToken, command + ": " + chord + " is not a chord: it must be in angle brackets (e.g. <c' e' g'>16), or a note with a quality after a colon (e.g. c'16:m7)");
 		}
 		size_t colon = chord.find(':', pos);
 		size_t end = (colon == std::string::npos ? chord.size() : colon);
@@ -3461,7 +3461,7 @@ CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 			return value;
 		};
 		auto qualityError = [&](const std::string& part, const std::string& why) {
-			return genErrorAt(chordToken, command + ": " + part + " in " + chord + " " + why);
+			return genErrorAt(chordToken, command + ": " + chord + ": " + part + " " + why);
 		};
 		size_t at = 0;
 		while (at < quality.size()) {
@@ -3533,7 +3533,8 @@ CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 			else {
 				size_t wordEnd = quality.find_first_of("0123456789", at);
 				return qualityError(quality.substr(at, wordEnd == std::string::npos ? std::string::npos : wordEnd - at),
-						"is not a quality, which is m, an extension (6, 7, 9, 11, 13, or maj7), sus2, sus4, add9, add11, add13, dim, aug, no, and inv (see \\help \\arpeggio)");
+						"is not a quality (the qualities are m, an extension (6, 7, 9, 11, 13, or maj7), sus2, sus4, add9, add11, add13, dim, aug, no, and inv, "
+						"see \\help \\arpeggio)");
 			}
 		}
 		if (minor && suspended > 0) return qualityError("sus" + std::to_string(suspended), "can't be in a minor chord, whose 3rd it would take the place of");
@@ -3604,7 +3605,7 @@ CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 	}
 	// the duration of the arpeggio, which the notes fill
 	int totalUnits = durationUnits(args[1]);
-	if (totalUnits == 0) return genErrorAt(cmdInput.inputVec[2], command + ": the duration of the arpeggio is a duration, e.g. 4, or 2., not " + args[1]);
+	if (totalUnits == 0) return genErrorAt(cmdInput.inputVec[2], command + ": the arpeggio lasts a duration, e.g. 4, or 2., not " + args[1]);
 	if (totalUnits % noteUnits != 0) {
 		return genErrorAt(cmdInput.inputVec[2], command + ": notes of " + durationStr + " don't fill a duration of " + args[1] + " exactly");
 	}
