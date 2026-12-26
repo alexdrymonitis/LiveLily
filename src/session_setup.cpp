@@ -305,6 +305,10 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['w']["wholetone"] = Colors::skyBlue;
 	// the last argument of \apply that fills its line without rests
 	commandsMap[livelily]['n']["norests"] = Colors::skyBlue;
+	// and wrap, which gives the notes of \apply to all the onsets, in turn (see Session::applyToLine())
+	commandsMap[livelily]['w']["wrap"] = Colors::skyBlue;
+	// and the directions of \arpeggio (see Session::cmdArpeggio())
+	for (const char* direction : {"up", "down", "updown", "downup"}) commandsMap[livelily][direction[0]][direction] = Colors::skyBlue;
 	// \editor.type ... as, which types a definition with another first argument (e.g. \editor.type \1 as 2)
 	commandsMap[livelily]['a']["as"] = Colors::skyBlue;
 	commandsMap[livelily]['o']["onlast"] = Colors::skyBlue;

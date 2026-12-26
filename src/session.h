@@ -179,6 +179,9 @@ class Session
 			bool takesMethods = false;
 		};
 		static const std::unordered_map<std::string, CommandEntry>& commandTable();
+		// the words commands take in their curly brackets in melodic lines (e.g. wrap of \apply), which the editor completes there, as
+		// other words of a melodic line are notes (see Editor's completion)
+		static const std::map<std::string, std::vector<std::string>>& melodicKeywords();
 		// the names defined in a session, whose methods have signatures of their own
 		enum class NameKind { none, loop, list, function, variable, instrument, oscClient, oscServer, group, ugen, envelope, table, mapping };
 		// a kind of name defined in a session, in one place (see nameKinds() in parser.cpp), which a new kind is added to:

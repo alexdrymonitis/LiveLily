@@ -4778,9 +4778,28 @@ void Editor::updateCompletions()
 			std::string firstWord = str.substr(lineStart, (firstEnd == std::string::npos ? std::string::npos : firstEnd - lineStart));
 			// a line whose first word has a method (e.g. \violin.stack) is not a melodic line, and its arguments are suggested
 			bool hasMethod = (firstEnd != std::string::npos && str[firstEnd] == '.');
-			if (!hasMethod && host->startsMelodicLine(firstWord)) return;
 			typed = word;
-			candidates = host->getArgumentCompletions();
+			if (!hasMethod && host->startsMelodicLine(firstWord)) {
+				// in a melodic line, only the words of the command whose curly brackets the word is in (e.g. wrap in \apply {\1 c' e' wr)
+				int depth = 0;
+				int open = -1;
+				for (int i = start - 1; i >= 0; i--) {
+					if (str[i] == '}') depth++;
+					else if (str[i] == '{' && depth-- == 0) {
+						open = i;
+						break;
+					}
+				}
+				if (open < 0) return;
+				int commandEnd = open;
+				while (commandEnd > 0 && (str[commandEnd-1] == ' ' || str[commandEnd-1] == '\t')) commandEnd--;
+				int commandStart = commandEnd;
+				while (commandStart > 0 && !isspace((unsigned char)str[commandStart-1]) && str[commandStart-1] != '{' && str[commandStart-1] != '}') commandStart--;
+				if (commandStart == commandEnd || str[commandStart] != '\\') return;
+				candidates = host->getMelodicKeywordCompletions(str.substr(commandStart, commandEnd - commandStart));
+				if (candidates.empty()) return;
+			}
+			else candidates = host->getArgumentCompletions();
 		}
 		else {
 			return;

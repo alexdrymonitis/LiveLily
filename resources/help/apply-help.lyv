@@ -56,6 +56,17 @@ first onset, as the notes don't move):
 With the line above, this gives
 c'2 <c' ees'>2
 
+wrap at the end gives the notes to all the onsets of the
+line, in turn, from the first note again after the last,
+when there are fewer notes than onsets, instead of
+spreading them over the bar (with norests too, in either
+order):
+
+\inst1 \apply {\1.\inst2 c' e' g' wrap}
+
+With a line of eight 8ths, this gives
+c'8 e' g' c' e' g' c' e'
+
 With durations, the notes of the onsets of the line go to
 the durations in turn, and start again from the first note
 if there are more durations than notes:

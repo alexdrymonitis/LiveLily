@@ -1702,15 +1702,22 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 	// a duration is a number with dots, maybe followed by a dynamic or articulations (e.g. 4. or 8\f), and a rest starts with r
 	auto isDurationArg = [](const std::string& str) { return !str.empty() && (isdigit(str[0]) || (str[0] == 'r' && (str.size() == 1 || isdigit(str[1])))); };
 	// the arguments after the bar: durations, or notes, which can be followed by durations for them (one for all of them, or one for
-	// each), or by norests, at the end
+	// each), and at the end by norests, and by wrap, in any order, which give the notes to all the onsets, in turn, from the first
+	// again after the last, when there are fewer notes than onsets
 	std::vector<std::string> values(args.begin() + 1, args.end());
-	bool noRests = (!values.empty() && values.back() == "norests");
-	if (noRests) values.pop_back();
-	if (values.empty()) return fail("norests goes after the notes");
+	bool noRests = false, wrap = false;
+	while (!values.empty() && (values.back() == "norests" || values.back() == "wrap")) {
+		bool& flag = (values.back() == "norests" ? noRests : wrap);
+		if (flag) return fail(values.back() + " is written twice");
+		flag = true;
+		values.pop_back();
+	}
+	if (values.empty()) return fail(std::string(noRests ? "norests" : "wrap") + " goes after the notes");
 	bool durationsMode = isDurationArg(values[0]);
 	size_t numNoteArgs = values.size();
 	if (durationsMode) {
 		if (noRests) return fail("norests goes with notes, not with durations");
+		if (wrap) return fail("wrap goes with notes, not with durations, which go round the notes of the line already");
 		for (const std::string& value : values) {
 			if (!isDurationArg(value)) return fail("the arguments after the bar must be either notes or durations, not both");
 		}
@@ -1840,6 +1847,15 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 		}
 	}
 	if (wantedLengths.size() == 1) wantedLengths.assign(argNotes.size(), wantedLengths[0]);
+	// with wrap, fewer notes than onsets go to all the onsets, in turn, from the first again after the last, with their durations
+	// (with which every onset has a note, so they are not spread over the bar, see below)
+	if (wrap && argNotes.size() < onsets.size()) {
+		size_t given = argNotes.size();
+		for (size_t k = given; k < onsets.size(); k++) {
+			argNotes.push_back(argNotes[k % given]);
+			if (!wantedLengths.empty()) wantedLengths.push_back(wantedLengths[k % given]);
+		}
+	}
 	// the start of every event in the bar
 	std::vector<int> starts(numEvents, 0);
 	int barLength = 0;
@@ -2702,6 +2718,17 @@ CmdOutput Session::parseCommand(CmdInput cmdInput, int lineNum, int numLines)
 	}
 	if (errorHint.empty()) errorHint = cmdInput.inputVec[0];
 	return genErrorAt(cmdInput.inputVec[0], cmdInput.inputVec[0] + ": unknown command");
+}
+
+//--------------------------------------------------------------
+const std::map<std::string, std::vector<std::string>>& Session::melodicKeywords()
+{
+	static const std::map<std::string, std::vector<std::string>> keywords = {
+		{"\\apply", {"norests", "wrap"}},
+		{"\\arp", {"up", "down", "updown", "downup"}},
+		{"\\arpeggio", {"up", "down", "updown", "downup"}},
+	};
+	return keywords;
 }
 
 //--------------------------------------------------------------

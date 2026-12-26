@@ -211,6 +211,11 @@ class App : public AudioCallback, public FrontendHost, public EditorHost, public
 		std::vector<std::string> getCommandCompletions() override { return workspace.getCommandCompletions(); }
 		std::vector<std::string> getMethodCompletions(const std::string& name) override { return workspace.getMethodCompletions(name); }
 		std::vector<std::string> getArgumentCompletions() override { return workspace.getArgumentCompletions(); }
+		std::vector<std::string> getMelodicKeywordCompletions(const std::string& command) override
+		{
+			auto it = Session::melodicKeywords().find(command);
+			return (it != Session::melodicKeywords().end() ? it->second : std::vector<std::string>());
+		}
 		std::vector<std::string> pythonNames(const std::string& dotted) override { return workspace.pythonNames(dotted); }
 		std::vector<std::string> pythonSignature(const std::string& dotted) override { return workspace.pythonSignature(dotted); }
 		std::map<std::pair<int, int>, std::vector<std::vector<EditorNoteSpan>>>& editorNoteSpans = workspace.editorNoteSpans;

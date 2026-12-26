@@ -35,6 +35,8 @@ class EditorHost
 		virtual std::vector<std::string> getCommandCompletions() = 0;
 		virtual std::vector<std::string> getMethodCompletions(const std::string& name) = 0;
 		virtual std::vector<std::string> getArgumentCompletions() = 0;
+		// the words a command takes in its curly brackets in a melodic line (e.g. wrap of \apply, see Session::melodicKeywords())
+		virtual std::vector<std::string> getMelodicKeywordCompletions(const std::string& command) { (void)command; return {}; }
 		virtual std::vector<std::string> pythonNames(const std::string& dotted) = 0;
 		virtual std::vector<std::string> pythonSignature(const std::string& dotted) = 0;
 		// what Python prints to be typed into a pane (see \pystr): text to type, and the pane it is typed into once all of it is there
