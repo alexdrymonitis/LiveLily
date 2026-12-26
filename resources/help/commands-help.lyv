@@ -33,6 +33,7 @@
 \ottava          % an octave higher or lower (also \ott)
 \tuplet          % notes of a tuplet (also \tup)
 \cluster         % a cluster of notes, .microtones
+\arpeggio        % the notes of a chord in turn (also \arp)
 \transpose       % transposes notes
 \euclide         % a Euclidean rhythm
 \apply           % notes or durations of the line of a bar

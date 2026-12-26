@@ -348,6 +348,18 @@ void Workspace::storeEditorNoteSpans(int lineNum, int instNdx, int barNdx, int n
 				continue;
 			}
 		}
+		// an arpeggio gives the notes \arpeggio makes of its arguments, which it is run again with to count them (it only makes notes),
+		// each highlighting it as a whole, so a line can have more than one (e.g. \arp {c'16:m 2 up} \arp {f'16 2 down})
+		if ((t == "\\arp" || t == "\\arpeggio") && groupEnd[order[k]] >= 0) {
+			CmdInput arpeggio = {{t}, std::vector<std::string>(), true, false};
+			for (int j = (int)order[k] + 1; j <= groupEnd[order[k]]; j++) {
+				if (melodic[j].text != "{" && melodic[j].text != "}") arpeggio.inputVec.push_back(melodic[j].text);
+			}
+			CmdOutput notes = session.parseCommand(arpeggio, lineNum, 1);
+			if (notes.errorCode == 3) return;
+			for (size_t n = 0; n < notes.outputVec.size(); n++) result.push_back(spansOf(order[k]));
+			continue;
+		}
 		// a bar that is copied, with the instrument of this line or another one, e.g. \1 or \1.\inst
 		// (with an instrument that doesn't exist, the notes can't be matched)
 		if (copiedBar(t).first == -2) return;

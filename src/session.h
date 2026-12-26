@@ -545,6 +545,7 @@ class Session
 		CmdOutput cmdTuplet(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdOttava(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdCluster(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdTranspose(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdClef(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdEuclide(CmdInput& cmdInput, int lineNum, int numLines);

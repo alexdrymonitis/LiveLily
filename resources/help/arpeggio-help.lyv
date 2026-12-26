@@ -1,0 +1,64 @@
+\arpeggio, or \arp, writes the notes of a chord one after
+the other, as notes of a melodic line. It takes in curly
+brackets the chord with the duration of its notes, the
+duration of the arpeggio, its direction, and the number
+of octaves it spans (optional, 1 by default):
+
+\inst1 \arp {<c' e' g'>16 4 up} \arp {c'16:m7 2 updown 2}
+
+The first one gives c'16 e' g' c', four 16ths that fill a
+quarter. The notes must fill the duration exactly, or it
+is an error (both durations can have dots, e.g. 4.).
+
+The directions are up, from the lowest note, down, from
+the highest, updown, up and down again, and downup, down
+and up again (without the turning notes twice), and they
+go round the notes as many times as the duration needs.
+With more octaves, the notes are repeated an octave
+higher for every octave after the first.
+
+The chord is written as a chord, in any order of its
+notes, or by its name: a root with the duration of the
+notes, and the quality after a colon:
+
+\arp {c'16:m7 4 up}
+
+A root alone is a major chord (c'16 is c' e' g'). The
+quality is made of these, in this order:
+
+m       a minor chord
+6, 7    a 6th, or a 7th (b7)
+9       a 9th, with the 7th (also 11 and 13, with the
+        extensions below them)
+maj7    a major 7th (also maj9, maj11, and maj13)
+sus2    a 2nd in place of the 3rd (and sus4, a 4th)
+add9    a 9th without the 7th (also add11 and add13)
+dim     a diminished 5th, or dim with the tone it lowers:
+        dim5, dim7 (a diminished 7th), dim9, dim11, dim13
+aug     an augmented 5th, or aug5, aug9, aug11, or aug13
+no7     without its 7th (also no3, no5, no9, no11, no13)
+inv1    the first inversion, up to the number of notes of
+        the chord minus one (inv3 for a 7th chord)
+
+The 3rd is major, unless m makes it minor, and every
+altered tone is written, as more than one dim or aug can
+be, e.g. c'16:m7dim is a half diminished chord (a minor
+7th with a diminished 5th), and c'16:mdim5dim7 a
+diminished 7th chord. More than one no can be written too,
+e.g. c'16:9dim5no7 is c' e' ges' d'' (a 9th with a
+diminished 5th, without the 7th), and what no leaves out
+must be in the chord, and not altered. An inversion puts
+the lowest notes above the others, so the next tone is in
+the bass, even in a chord wider than an octave. The notes
+are spelled from the root (the minor 3rd of c is ees).
+
+A dynamic, a hairpin, or a text is written once, and goes
+to the first note, as they are sticky, and articulations
+go to every note they are written with, or to every note,
+when they are written after the chord or the root:
+
+\arp {<c'\f-. ees'-. g'-!>16 4 up}
+\arp {cis'-.16 4 up}
+
+\arp gives notes, so it can also be printed, or kept in a
+string (e.g. \var notes "{\arp {c'8 2 up}}").
