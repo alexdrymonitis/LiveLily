@@ -596,8 +596,10 @@ class _LiveLilyStack:
 		self.level = 1.0
 		# whether its objects play: a stack of an instrument always plays, and a ugen when it is played (see _LiveLilyUgen)
 		self.running = True
-		# the envelopes its attributes are set to, by stage and attribute (see setEnv())
+		# the envelopes its attributes are set to, by stage and attribute (see setEnv()), and how they were set, for its twin
+		# in the monitor (see _livelily_stack_twin_())
 		self.envs = {}
+		self.envSpecs = {}
 
 	def setPan(self, pan):
 		# its position between its two outputs, from -1 (left) to 1 (right)
@@ -830,6 +832,7 @@ class _LiveLilyStack:
 		value = eval(compile(expression, "<livelily>", "eval"), {"__builtins__": {}}, envs)
 		self.follow.pop((name, attr), None)
 		self.envs[(name, attr)] = list(envs.values())
+		self.envSpecs[(name, attr)] = (expression, envNames, copy)
 		setattr(self.stage(name)["inner"], attr, value)
 
 	def triggerEnvs(self, dur):
@@ -1444,6 +1447,41 @@ def _livelily_stack_has_source_(name):
 def _livelily_stack_set_(name, stage, attr, value):
 	try:
 		_livelily_stack_(name).set(stage, attr, value)
+		return ""
+	except Exception as e:
+		return "error: " + str(e)
+
+def _livelily_stack_twin_(name, twin, out, chnl=-1):
+	# a copy of the stack of an instrument, which plays its notes in the monitor (see \barname.monitor), made again every time: its
+	# classes, files, and the values of their attributes, the attributes that follow the note or envelopes, its level and position,
+	# playing to out; a SoundFont in it reads the inputs chnl and chnl + 1 (where the SoundFont of the twin plays)
+	try:
+		stack = globals()[name]
+		old = globals().get(twin)
+		if isinstance(old, _LiveLilyStack):
+			old.remove()
+		copy = _LiveLilyStack(twin, stack.voices)
+		globals()[twin] = copy
+		for stage in stack.stages:
+			if stage["cls"] is None:
+				copy.stages.append({"name": stage["name"], "obj": _LiveLilySoundFont(chnl), "inner": _LiveLilyNoAttributes(), "generator": True,
+					"cls": None, "path": None, "innerName": None})
+				copy.route()
+				continue
+			copy.add(stage["name"], stage["cls"], stage["innerName"], stage["path"])
+			made = copy.stages[-1]
+			for attr in stack.attributes(stage):
+				try:
+					setattr(made["inner"], attr, getattr(stage["inner"], attr))
+				except Exception:
+					pass
+		copy.follow = dict(stack.follow)
+		for key, spec in stack.envSpecs.items():
+			if key in stack.envs:
+				copy.setEnv(key[0], key[1], spec[0], spec[1], True)
+		copy.pan = stack.pan
+		copy.level = stack.level
+		copy.setOut(out)
 		return ""
 	except Exception as e:
 		return "error: " + str(e)

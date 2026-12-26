@@ -37,6 +37,9 @@ class SoundFontPlayer
 		// an instrument that plays no SoundFont any more (see \instname.remove and \instname.clear): its notes stop, and its channels,
 		// its voices, and its pan slot are free; its handle is not used again
 		void release(int handle);
+		// another handle that plays the program and level of handle, to destination (the twin of a monitored instrument, see
+		// Session::monitorBarLoop()), made when twin is -1 and set again otherwise, or an error
+		std::string twin(int handle, int& twin, int destination);
 		// the slots of the SoundFonts that go through stacks of Pyo, a pair of inputs of the server of Pyo each (see Pyo::soundFontInputs)
 		static constexpr int toStack = 100000;
 		static constexpr int stackSlots = 8;

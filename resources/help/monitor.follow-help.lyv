@@ -1,0 +1,16 @@
+\monitor.follow copies the channels of the PA to the
+channels of the monitor (see \monitor.out) while nothing
+is monitored, so that the monitor hears the performance,
+until a bar or a loop is monitored (see
+\help \barname.monitor):
+
+\monitor.follow {3 4}
+
+off stops copying them, which is the default:
+
+\monitor.follow off
+
+A pair is copied to a pair, one channel to both channels
+of a pair, and a pair to one channel as their average.
+
+See also \help \monitor.

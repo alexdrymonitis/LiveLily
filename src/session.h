@@ -366,6 +366,24 @@ class Session
 		// the channels of \instname.out, \ugenname.out, and \clicktrack.out: one channel, or two neighbouring ones (a pair, its left and right)
 		// from 1, as a destination (0 for the first two, -a for the channels a and a + 1, or a for the channel a alone), or an error
 		std::string outputChannels(std::vector<std::string> args, const std::string& owner, int& destination);
+		// the channels of a destination of the output (see outputChannels()), from 0: a pair, or one channel
+		// monitoring (see \monitor and \barname.monitor): the channels of the monitor (e.g. headphones, 1 and 2 by default), the channels
+		// of the PA that are copied to them while nothing is monitored (see App::onAudioOut()), if monitorFollowOn, the MIDI port the
+		// monitored MIDI instruments play to (from 0, or -1 for none), and whether a bar is monitored now, which the sequencer sets
+		std::atomic<int> monitorOut{0};
+		std::atomic<bool> monitorFollowOn{false};
+		std::atomic<int> monitorFollow{0};
+		int monitorMidiPort = -1;
+		std::atomic<bool> monitoring{false};
+		// the SoundFonts the twins of monitored instruments play, by instrument (see monitorBarLoop()), kept for the next time
+		std::map<int, int> monitorSoundFontTwins;
+		// and the stack slots their SoundFonts go through, when the SoundFonts of the instruments go through their stacks, and the names
+		// of the copies of the Pyo stacks (see _livelily_stack_twin_())
+		std::map<int, int> monitorStackSlots;
+		std::set<std::string> monitorPyoTwins;
+		static std::string monitorTwinName(const std::string& instName) { return "_livelily_monitor_" + instName; }
+		CmdOutput cmdMonitor(CmdInput& cmdInput, int lineNum, int numLines);
+		CmdOutput monitorBarLoop(const std::string& barLoopName, int loopIndex, const std::vector<std::string>& args);
 		// \instname.out: where an instrument plays, its stack and its SoundFont
 		CmdOutput setOut(int instNdx, std::vector<std::string> args);
 		// the SoundFont of an instrument goes through a stack made on it, as its first stage, soundfont (see \instname.stack), in a slot

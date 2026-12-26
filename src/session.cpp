@@ -450,6 +450,7 @@ const std::map<std::string, std::vector<std::string>>& Session::commandMethodNam
 					 "export", "numbars", "play", "recenter", "record", "reset", "seqres", "seqstep", "show", "speed", "stop", "stopnow", "unfollow",
 					 "update", "volume", "view"}},
 		{"\\editor", {"alignment", "animation", "autobrackets", "autocomplete", "mode", "pane", "run", "type"}},
+		{"\\monitor", {"follow", "midiport", "out"}},
 		{"\\insts", {"add", "clear", "init", "remove"}},
 		{"\\paths", {"append", "clear", "remove"}},
 		{"\\python", {"send"}},
@@ -3267,6 +3268,28 @@ void Session::removeInstrument(int instNdx)
 	if (keywordIt != keywords.end()) keywords.erase(keywordIt);
 	// the indexes of the instruments after it go one down, in everything that refers to instruments by their index
 	auto newIndex = [instNdx](int ndx) { return (ndx > instNdx ? ndx - 1 : ndx); };
+	// the SoundFont of its twin in the monitor (see monitorBarLoop())
+	{
+		std::map<int, int> twins, slots;
+		for (auto& twin : monitorSoundFontTwins) {
+			if (twin.first == instNdx) sharedData.soundFonts.release(twin.second);
+			else twins[newIndex(twin.first)] = twin.second;
+		}
+		monitorSoundFontTwins = std::move(twins);
+		for (auto& slot : monitorStackSlots) {
+			if (slot.first == instNdx) soundFontSlots[slot.second] = false;
+			else slots[newIndex(slot.first)] = slot.second;
+		}
+		monitorStackSlots = std::move(slots);
+		// and the copy of its stack
+		auto pyoTwin = monitorPyoTwins.find(monitorTwinName(removedIt->second.getName()));
+		if (pyoTwin != monitorPyoTwins.end()) {
+#ifdef USEPYO
+			sharedData.pyo.eval("_livelily_stack_remove_('" + *pyoTwin + "')");
+#endif
+			monitorPyoTwins.erase(pyoTwin);
+		}
+	}
 	// groups of instruments (\group), by their names
 	for (auto groupIt = instGroups.begin(); groupIt != instGroups.end();) {
 		auto& members = groupIt->second;

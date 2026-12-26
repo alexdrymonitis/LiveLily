@@ -1,0 +1,11 @@
+\monitor.midiport sets the MIDI port the MIDI instruments
+play to when they are monitored (see
+\help \barname.monitor), each on its own channel. The port
+is 1-based, as \listmidiports lists the ports, and it is
+opened if it isn't open yet:
+
+\monitor.midiport 2
+
+Monitoring a MIDI instrument without it is an error.
+
+See also \help \monitor.

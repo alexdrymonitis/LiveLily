@@ -1,0 +1,45 @@
+\barname.monitor plays a bar or a loop through the
+channels of the monitor (e.g. headphones), while the
+performance plays on through the PA, so it can be heard
+before it is played:
+
+\mybar.monitor
+\myloop.monitor {\violin \viola 2}
+\mybar.monitor stop
+
+Its arguments, in curly brackets, are names of
+instruments, with or without a backslash, and a number,
+how many times the bar or loop plays. Without instruments,
+all instruments play it, and without a number, it plays
+once. stop stops what is monitored, at once.
+
+It starts at the next bar of the performance, or, when the
+loop has as many bars as the loop that plays, at the start
+of that loop. Every bar of it starts with a bar of the
+performance: a longer bar is cut, and a shorter one waits.
+A new \barname.monitor replaces what is monitored, at the
+next bar. Before \score.play, it starts with the score,
+and it stops when the score stops.
+
+The instruments play it as they are, also when they are
+muted, without highlights in the editor and the score,
+and without the functions bound to them:
+a SoundFont plays on a channel of its own, a stack of Pyo
+plays from a copy of it, made again every time, and a
+MIDI instrument plays to the port of the monitor, on its
+own channel. An instrument that only sends OSC is left
+out, or is an error when it is named.
+
+The channels of the monitor are set with \monitor.out
+(1 and 2 by default), and the port of MIDI with
+\monitor.midiport. While nothing is monitored, the
+monitor can hear the PA, with \monitor.follow.
+
+Errors worth knowing: a name that is not an instrument,
+an instrument named twice, a number that is not a whole
+number from 1, two numbers, stop with anything else, a
+MIDI instrument without \monitor.midiport, and the
+SoundFonts of more than 8 instruments and of their twins
+going through stacks.
+
+See also \help \monitor.

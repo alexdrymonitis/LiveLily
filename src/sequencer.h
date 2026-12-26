@@ -4,6 +4,7 @@
 #include "osc.h"
 #include "midi.h"
 #include "frontend.h"
+#include "monitor.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -55,7 +56,6 @@ class Sequencer
 		// whether a countdown is set (see \score.beatsin)
 		bool hasCountdown() const { return countdown; }
 		void setMidiTune(float tuneVal);
-		void setCheckLoop(std::string barLoopName, int numIter);
 
 		// the MIDI output (see midi.h), which the app sets before the sequencer plays
 		void setMidiOutput(MidiOutput* output) { midi = output; }
@@ -140,6 +140,40 @@ class Sequencer
 		// the position in the loops of the instrument played ahead, which nextBar() uses, -1 otherwise
 		int aheadLoopIndex = -1;
 		int aheadBarIndex = 0;
+		/* monitoring (see Session::monitorBarLoop()): a bar or loop plays through the channels of the monitor, while the performance
+		   plays on, by twins of its instruments, copies that play to a SoundFont of their own or to the MIDI port of the monitor
+		   it starts at the next bar of the performance, or at the start of the loop that plays, when the loop monitored has as many bars
+		   every bar it plays starts with a bar of the performance, which cuts it if it is longer, or waits for it if it is shorter
+		   and it stops after it has played the times it was asked for, or with stop, or when the performance stops
+		   the twins show nothing and call no functions, and are not muted */
+		struct Monitor {
+			// a request waits for the bar it starts at, and a monitor plays
+			bool waiting = false;
+			bool playing = false;
+			MonitorRequest request;
+			// the bars it plays (from the loop when it starts), the position in them, how many times are left
+			std::vector<int> bars;
+			int barNdx = 0;
+			int timesLeft = 0;
+			// the bar that plays, the bar before it if it went on to this one, and when it started
+			int bar = -1;
+			int prevBar = -1;
+			bool firstStep = true;
+			int64_t barStart = 0;
+			// the twins, by the indexes of their instruments
+			std::map<int, Instrument> twins;
+		};
+		Monitor monitor;
+		// true while the sequencer plays the twins (see runMonitor())
+		bool twinPass = false;
+		// takes the requests of the session (see MonitorRequest), at every step, where stop stops at once
+		void takeMonitorRequests();
+		// at the start of a bar of the performance: starts a monitor that waits, or moves on to its next bar
+		void monitorBarLine(int64_t barStart);
+		void startMonitorBar(int64_t barStart, int prevBar);
+		// plays the twins, at every step
+		void runMonitor(int64_t now);
+		void stopMonitor();
 		// the highlights and function calls of instruments with a delay, with the time to show or call them
 		std::multimap<int64_t, std::function<void()>> delayedVisuals;
 		void runDelayedVisuals(int64_t now);
@@ -173,10 +207,10 @@ class Sequencer
 		void sendBeatVizInfo(int bar);
 		float midiToFreq(float midiNote);
 		float mapVal(float inVal, float fromLow, float fromHigh, float toLow, float toHigh);
-		void startGlissando(int instNdx, int bar, int barDataCounter);
-		void runGlissando(int instNdx, int bar);
+		void startGlissando(Instrument& inst, int bar, int barDataCounter);
+		void runGlissando(Instrument& inst);
 		// sends the pitches of a glissando at a point from 0 (its start) to 1 (its end)
-		void sendGlissando(int instNdx, float progress);
+		void sendGlissando(Instrument& inst, float progress);
 		// the MIDI channel of a voice of an instrument (see midiNoteOn())
 		int midiVoiceChannel(Instrument& inst, int voice);
 		// the bar that is played after a bar, and before it, as the sequencer plays them (in a loop, or when switching to another loop)
@@ -199,7 +233,7 @@ class Sequencer
 		// starts a crescendo or diminuendo during the current note, from its dynamic to the target, which runDynamicsRamp() plays
 		// for MIDI instruments, it returns the velocity of the note, and sends the expression controller it starts with
 		int startDynamicsRamp(Instrument& inst, int bar, std::pair<float, int> from, std::pair<float, int> to);
-		void runDynamicsRamp(int instNdx);
+		void runDynamicsRamp(Instrument& inst);
 		// the articulations of a note: the velocity of its attack and the level of its body (see articulationLevels()), the drop of
 		// an accent from its attack to its body, after the attack, and a trill, which alternates the notes with their trill notes
 		std::pair<int, int> articulationLevels(Instrument& inst, int bar, int noteNdx, int velocity);
@@ -219,7 +253,7 @@ class Sequencer
 	private:
 		std::mutex bendRangeMutex;
 		void stopTrill(Instrument& inst);
-		void runArticulations(int instNdx);
+		void runArticulations(Instrument& inst);
 		// sends the dynamic of an instrument during a crescendo or diminuendo
 		void sendDynamic(Instrument& inst, std::pair<float, int> dynamic);
 		// sends the expression controller (CC 11) to all channels of a MIDI instrument
@@ -309,11 +343,6 @@ class Sequencer
 		int countdownCounter{};
 		bool countdown{};
 		float midiTuneVal{};
-		int loopToCheckNdx{};
-		int loopToCheckBarNdx{};
-		int loopToCheckNumIter{};
-		int loopToCheckIterCounter{};
-		bool checkLoop{};
 		int tempBar{};
 
 		/* iterators for accessing data in Instrument objects */

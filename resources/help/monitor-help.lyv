@@ -1,0 +1,25 @@
+\monitor sets where a bar or a loop is monitored (see
+\help \barname.monitor). It does nothing by itself, you
+must call one of its methods, concatenated with a dot.
+
+The channels of the output of the monitor (e.g.
+headphones), a pair or one channel, 1 and 2 by default:
+
+\monitor.out {1 2}
+
+The channels of the PA, which are copied to the monitor
+while nothing is monitored, so that the monitor hears the
+performance, or off (the default):
+
+\monitor.follow {3 4}
+\monitor.follow off
+
+The MIDI port the monitored MIDI instruments play to,
+each on its own channel (1-based, as \listmidiports lists
+the ports):
+
+\monitor.midiport 2
+
+Errors worth knowing: channels the output doesn't have
+(see \outchannels), two channels that are not neighbours,
+and a MIDI port that doesn't exist.

@@ -1149,6 +1149,33 @@ void App::onAudioOut(float* out, int numFrames, int numChannels, int sampleRate)
 		}
 		lastVolume = volume;
 	}
+	// the channels of the PA are copied to the channels of the monitor (e.g. headphones) while nothing is monitored, so that the monitor
+	// hears what plays (see \monitor.follow), pair to pair, one channel to both of a pair, and a pair mixed to one channel
+	if (session.monitorFollowOn.load() && !session.monitoring.load()) {
+		// the channels of a destination, from 0 (see Session::outputChannels()), without allocating in the audio thread
+		auto channels = [](int destination, int (&c)[2]) {
+			if (destination == 0) { c[0] = 0; c[1] = 1; return 2; }
+			if (destination < 0) { c[0] = -destination - 1; c[1] = -destination; return 2; }
+			c[0] = c[1] = destination - 1;
+			return 1;
+		};
+		int from[2], to[2];
+		int numFrom = channels(session.monitorFollow.load(), from);
+		int numTo = channels(session.monitorOut.load(), to);
+		bool fits = (from[1] < numChannels && to[1] < numChannels);
+		bool same = (numFrom == numTo && from[0] == to[0]);
+		if (fits && !same) {
+			float* frame = out;
+			for (int i = 0; i < numFrames; i++, frame += numChannels) {
+				float left = frame[from[0]], right = frame[from[1]];
+				if (numTo == 1) frame[to[0]] += (numFrom > 1 ? (left + right) * 0.5f : left);
+				else {
+					frame[to[0]] += left;
+					frame[to[1]] += right;
+				}
+			}
+		}
+	}
 	// the recording of \score.record gets all that plays, as it reaches the speakers (see recorder.h)
 	session.recorder.push(out, numFrames, numChannels);
 	// the oscilloscope shows all that plays (see \score.show scope)

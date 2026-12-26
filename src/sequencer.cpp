@@ -40,9 +40,6 @@ void Sequencer::setup(SharedData *sData)
 	countdown = false;
 	countdownCounter = 0;
 	midiTuneVal = 440;
-	loopToCheckNdx = 0;
-	loopToCheckNumIter = 0;
-	checkLoop = false;
 	tempBar = -1;
 	oscSender->setup(HOST, OFSENDPORT);
 }
@@ -419,6 +416,9 @@ void Sequencer::stop()
 void Sequencer::stopNow()
 {
 	sendAllNotesOff();
+	// a bar or loop that is monitored stops with the performance, and a request that waits for a bar is dropped
+	stopMonitor();
+	monitor.waiting = false;
 	delayedVisuals.clear();
 	stopThread();
 	if (sendMidiClock) sendMidiByte(0xFC); // Stop MIDI byte
@@ -810,9 +810,8 @@ void Sequencer::stopTrill(Instrument& inst)
 }
 
 //--------------------------------------------------------------
-void Sequencer::runArticulations(int instNdx)
+void Sequencer::runArticulations(Instrument& inst)
 {
-	Instrument& inst = sharedData->instruments.at(instNdx);
 	int64_t now = scoreMillis();
 	// the drop of an accent, in 80ms after its attack, in steps of GLISSGRAIN
 	if (inst.accentDropActive && now - inst.accentDropLastMs >= GLISSGRAIN) {
@@ -859,9 +858,8 @@ void Sequencer::runArticulations(int instNdx)
 }
 
 //--------------------------------------------------------------
-void Sequencer::runDynamicsRamp(int instNdx)
+void Sequencer::runDynamicsRamp(Instrument& inst)
 {
-	Instrument& inst = sharedData->instruments.at(instNdx);
 	if (!inst.dynamicsRampActive) return;
 	int64_t timeStamp = scoreMillis();
 	if (timeStamp - inst.dynamicsRampLastMs < GLISSGRAIN) return;
@@ -878,9 +876,8 @@ void Sequencer::runDynamicsRamp(int instNdx)
 // every start note gets its own glissando to an end note (see glissandoPairs() in utils.h)
 // MIDI and SoundFont instruments play it with pitch bends, with the notes of a chord on separate channels (see midiVoiceChannel())
 // this is called before the notes of the glissando start, so their voices are set here
-void Sequencer::startGlissando(int instNdx, int bar, int barDataCounter)
+void Sequencer::startGlissando(Instrument& inst, int bar, int barDataCounter)
 {
-	Instrument& inst = sharedData->instruments.at(instNdx);
 	inst.setGlissandoStart(false);
 	inst.glissStart.clear();
 	inst.glissEnd.clear();
@@ -916,16 +913,15 @@ void Sequencer::startGlissando(int instNdx, int bar, int barDataCounter)
 	inst.setGlissandoStart(true);
 	if (inst.isMidi()) {
 		// the bends of the start, before the notes start
-		sendGlissando(instNdx, 0);
+		sendGlissando(inst, 0);
 		// the quarter tone of the first note is part of the bend above, so it is not sent again before the notes start (see update())
 		inst.lastPitchBendSent = (int)std::lround(std::clamp((inst.glissStart[0] - inst.glissMidiNotes[0]) * 8192.0f / (float)inst.bendRange, -8192.0f, 8191.0f));
 	}
 }
 
 //--------------------------------------------------------------
-void Sequencer::sendGlissando(int instNdx, float progress)
+void Sequencer::sendGlissando(Instrument& inst, float progress)
 {
-	Instrument& inst = sharedData->instruments.at(instNdx);
 	if (inst.isMidi()) {
 		for (size_t i = 0; i < inst.glissStart.size(); i++) {
 			float pitch = inst.glissStart[i] + ((inst.glissEnd[i] - inst.glissStart[i]) * progress);
@@ -966,17 +962,16 @@ void Sequencer::sendGlissando(int instNdx, float progress)
 }
 
 //--------------------------------------------------------------
-void Sequencer::runGlissando(int instNdx, int bar)
+void Sequencer::runGlissando(Instrument& inst)
 {
 	// here we run a glissando that has been started by the function above, every GLISSGRAIN ms
 	// its pitches depend on the time since it started, so they reach the end notes at the end of its duration
-	Instrument& inst = sharedData->instruments.at(instNdx);
 	if (!inst.getGlissandoStart()) return;
 	// the time of the score, so a glissando lasts its note also when the score follows a performer at another tempo
 	int64_t timeStamp = scoreMillis();
 	if (inst.glissCounter > 0 && timeStamp - inst.glissTimeStamp < inst.glissTimeDiff) return;
 	float progress = std::clamp((float)(timeStamp - inst.glissStartTimeStamp) / (float)inst.glissDurMs, 0.0f, 1.0f);
-	sendGlissando(instNdx, progress);
+	sendGlissando(inst, progress);
 	if (inst.isMidi()) {
 		// the next note sends its pitch bend for quarter tones again (see update())
 		inst.lastPitchBendSent = INT_MIN;
@@ -984,16 +979,6 @@ void Sequencer::runGlissando(int instNdx, int bar)
 	inst.glissCounter++;
 	inst.glissTimeStamp = timeStamp;
 	if (progress >= 1) inst.setGlissandoStart(false);
-}
-
-//--------------------------------------------------------------
-void Sequencer::setCheckLoop(std::string barLoopName, int numIter)
-{
-	loopToCheckNdx = sharedData->loopsIndexes[barLoopName];
-	loopToCheckNumIter = numIter;
-	loopToCheckIterCounter = 0;
-	loopToCheckBarNdx = 0;
-	checkLoop = true;
 }
 
 //--------------------------------------------------------------
@@ -1190,7 +1175,7 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 							sendData = !tiedFromPrevBar;
 						}
 						if (instMapIt->second.glissandi.at(bar).at(instMapIt->second.getBarDataCounter()) == 1) {
-							startGlissando(instMapIt->first, bar, instMapIt->second.getBarDataCounter());
+							startGlissando(instMapIt->second, bar, instMapIt->second.getBarDataCounter());
 						}
 						if (sendData) {
 							OscMessage m;
@@ -1342,7 +1327,7 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 							sendData = !tiedFromPrevBar;
 						}
 						if (instMapIt->second.glissandi.at(bar).at(instMapIt->second.getBarDataCounter()) == 1) {
-							startGlissando(instMapIt->first, bar, instMapIt->second.getBarDataCounter());
+							startGlissando(instMapIt->second, bar, instMapIt->second.getBarDataCounter());
 						}
 						if (sendData) {
 							//std::cout << "bar: " << bar << ", barLocal: " << barLocal << ", prevNoteNdx: " << prevNoteNdx << std::endl;
@@ -1479,7 +1464,7 @@ void Sequencer::fireNote(std::map<int, Instrument>::iterator instMapIt, int bar,
 			// the functions bound to the instrument, at the start of a step (with its note on, not its note off)
 			// the steps of a binding are the notes of the instrument (see Function::setBind()), so rests and notes tied from the note
 			// before don't count, and a function is called only at a step that starts a note
-			if (!instMapIt->second.getSeqToggle()) {
+			if (!instMapIt->second.getSeqToggle() && !twinPass) {
 				int step = instMapIt->second.getBarDataCounter();
 				Instrument& inst = instMapIt->second;
 				auto startsNoteAt = [&](int i) {
@@ -1585,6 +1570,8 @@ void Sequencer::runDelayedVisuals(int64_t now)
 //--------------------------------------------------------------
 void Sequencer::visual(Instrument& inst, std::function<void()> fn)
 {
+	// the twins of monitored instruments show nothing (see runMonitor())
+	if (twinPass) return;
 	if (aheadPass && inst.getDelayTime() > 0) delayedVisuals.emplace((int64_t)Clock::micros() + inst.getDelayTime(), fn);
 	else fn();
 }
@@ -1741,15 +1728,168 @@ void Sequencer::playDelayedInstrument(std::map<int, Instrument>::iterator instMa
 	aheadBarIndex = inst.soundBarIndex;
 	int stepBefore = inst.barDataCounter;
 	int toggleBefore = inst.getSeqToggle();
-	runGlissando(instMapIt->first, inst.soundBar);
-	runDynamicsRamp(instMapIt->first);
-	runArticulations(instMapIt->first);
+	runGlissando(inst);
+	runDynamicsRamp(inst);
+	runArticulations(inst);
 	fireNote(instMapIt, inst.soundBar, (uint64_t)now, false);
 	if (inst.barDataCounter != stepBefore || inst.getSeqToggle() != toggleBefore) inst.soundFirstStep = false;
 	aheadPass = false;
 	aheadLoopIndex = -1;
 	previousBar = savedPreviousBar;
 	sequencerStart = savedSequencerStart;
+}
+
+//--------------------------------------------------------------
+void Sequencer::takeMonitorRequests()
+{
+	std::vector<MonitorRequest> requests;
+	{
+		std::lock_guard<std::mutex> lock(sharedData->monitorMutex);
+		requests.swap(sharedData->monitorRequests);
+		sharedData->monitorPending = false;
+	}
+	for (MonitorRequest& request : requests) {
+		if (request.stop) {
+			stopMonitor();
+			monitor.waiting = false;
+			continue;
+		}
+		// the last request starts at the next bar, and replaces what is monitored then
+		monitor.request = std::move(request);
+		monitor.waiting = true;
+	}
+}
+
+//--------------------------------------------------------------
+void Sequencer::monitorBarLine(int64_t barStart)
+{
+	if (monitor.waiting) {
+		auto loopIt = sharedData->loopData.find(monitor.request.loop);
+		if (loopIt == sharedData->loopData.end() || loopIt->second.empty()) {
+			monitor.waiting = false;
+		}
+		else {
+			// a loop with as many bars as the loop that plays starts with it, and anything else at the next bar
+			size_t playing = sharedData->loopData[sharedData->loopIndex].size();
+			if (loopIt->second.size() != playing || sharedData->thisBarIndex == 0) {
+				stopMonitor();
+				monitor.waiting = false;
+				monitor.bars = loopIt->second;
+				monitor.barNdx = 0;
+				monitor.timesLeft = std::max(1, monitor.request.times);
+				// the twins are copies of their instruments as they are now, which play to the monitor
+				for (int index : monitor.request.instruments) {
+					auto instIt = sharedData->instruments.find(index);
+					if (instIt == sharedData->instruments.end()) continue;
+					Instrument twin = instIt->second;
+					// a copy that tells the display of its instrument nothing
+					twin.display.reset();
+					// its SoundFont, and the copy of its stack, which the code of the sequencer sends to by its name
+					auto soundFont = monitor.request.soundFontTwins.find(index);
+					auto pyo = monitor.request.pyoTwins.find(index);
+					if (soundFont != monitor.request.soundFontTwins.end()) twin.setSoundFontChannel(soundFont->second);
+					if (pyo != monitor.request.pyoTwins.end()) twin.setName(pyo->second);
+					if (soundFont == monitor.request.soundFontTwins.end() && pyo == monitor.request.pyoTwins.end()) {
+						if (twin.isMidi()) twin.setMidiPort(monitor.request.midiPort);
+						else continue;
+					}
+					twin.setDelay(0);
+					twin.setMute(false);
+					twin.setToMute(false);
+					twin.setToUnmute(false);
+					twin.soundSynced = false;
+					twin.dynamicsRampActive = false;
+					twin.setGlissandoStart(false);
+					monitor.twins.emplace(index, std::move(twin));
+				}
+				if (monitor.twins.empty()) return;
+				monitor.playing = true;
+				if (session) session->monitoring = true;
+				startMonitorBar(barStart, -1);
+				return;
+			}
+		}
+	}
+	if (!monitor.playing) return;
+	// a bar that hasn't finished is cut, and its notes stop
+	bool cut = false;
+	for (auto& twin : monitor.twins) {
+		Instrument& inst = twin.second;
+		auto notes = inst.notes.find(monitor.bar);
+		if (notes != inst.notes.end() && (inst.getBarDataCounter() < (int)notes->second.size())) cut = true;
+	}
+	int prevBar = monitor.bar;
+	monitor.barNdx++;
+	if (monitor.barNdx >= (int)monitor.bars.size()) {
+		monitor.barNdx = 0;
+		if (--monitor.timesLeft <= 0) {
+			stopMonitor();
+			return;
+		}
+	}
+	if (cut) {
+		twinPass = true;
+		for (auto& twin : monitor.twins) silenceInstrument(twin.second);
+		twinPass = false;
+	}
+	startMonitorBar(barStart, cut ? -1 : prevBar);
+}
+
+//--------------------------------------------------------------
+void Sequencer::startMonitorBar(int64_t barStart, int prevBar)
+{
+	monitor.bar = monitor.bars[monitor.barNdx];
+	monitor.prevBar = prevBar;
+	monitor.firstStep = (prevBar < 0);
+	monitor.barStart = barStart;
+	for (auto& twin : monitor.twins) {
+		twin.second.setSeqStep(0, barStart);
+		twin.second.setGlissandoStart(false);
+		twin.second.dynamicsRampActive = false;
+	}
+}
+
+//--------------------------------------------------------------
+void Sequencer::runMonitor(int64_t now)
+{
+	if (!monitor.playing || now < monitor.barStart) return;
+	// the functions that play the notes use the bar before, and the position in the loop monitored for the bar that comes next
+	int savedPreviousBar = previousBar;
+	bool savedSequencerStart = sequencerStart;
+	previousBar = monitor.prevBar;
+	sequencerStart = monitor.firstStep;
+	twinPass = true;
+	aheadLoopIndex = monitor.request.loop;
+	aheadBarIndex = monitor.barNdx;
+	bool stepped = false;
+	for (auto it = monitor.twins.begin(); it != monitor.twins.end(); ++it) {
+		Instrument& inst = it->second;
+		int stepBefore = inst.getBarDataCounter();
+		int toggleBefore = inst.getSeqToggle();
+		runGlissando(inst);
+		runDynamicsRamp(inst);
+		runArticulations(inst);
+		fireNote(it, monitor.bar, (uint64_t)now, true);
+		if (inst.getBarDataCounter() != stepBefore || inst.getSeqToggle() != toggleBefore) stepped = true;
+	}
+	if (stepped) monitor.firstStep = false;
+	twinPass = false;
+	aheadLoopIndex = -1;
+	previousBar = savedPreviousBar;
+	sequencerStart = savedSequencerStart;
+}
+
+//--------------------------------------------------------------
+void Sequencer::stopMonitor()
+{
+	if (monitor.playing) {
+		twinPass = true;
+		for (auto& twin : monitor.twins) silenceInstrument(twin.second);
+		twinPass = false;
+	}
+	monitor.twins.clear();
+	monitor.playing = false;
+	if (session) session->monitoring = false;
 }
 
 //--------------------------------------------------------------
@@ -1898,9 +2038,6 @@ bool Sequencer::step()
 							instMapIt->second.setLoopStart(true);
 						}
 					}
-					if (checkLoop) {
-						loopToCheckBarNdx = 0;
-					}
 				}
 			}
 			else {
@@ -2043,6 +2180,11 @@ bool Sequencer::step()
 					}
 					// a performer the score follows is expected to play the notes of their instrument in this bar
 					if (!countdown && followInst >= 0) followBar(bar, tickCounter);
+					// a bar or loop that is monitored starts, or goes on to its next bar, with this bar
+					if (!countdown) {
+						if (sharedData->monitorPending) takeMonitorRequests();
+						monitorBarLine((int64_t)tickCounter);
+					}
 					// instruments with a delay play ahead of the score, and must be in the bar the score plays after their delay
 					// which they are not after calling a loop, or going to another bar of the loop, while they were already in their next bar
 					// or when their delay has changed (see Instrument::setDelay())
@@ -2060,17 +2202,6 @@ bool Sequencer::step()
 							thisBarIndex = 0;
 							// when we start a loop from its beginning, we must check if an instrument needs to be muted
 							muteChecked = false;
-						}
-						// do the same for bars that are set to be checked
-						if (checkLoop) {
-							loopToCheckBarNdx++;
-							if (loopToCheckBarNdx >= (int)sharedData->loopData[loopToCheckNdx].size()) {
-								loopToCheckIterCounter++;
-								if (loopToCheckIterCounter >= loopToCheckNumIter) {
-									checkLoop = false;
-								}
-								loopToCheckBarNdx = 0;
-							}
 						}
 						// increment the bar counter which is used for displaying the score only
 						sharedData->barCounter++;
@@ -2193,6 +2324,8 @@ bool Sequencer::step()
 				}
 			}
 			// the notes start with the first beat of the first bar, after the countdown (not between its last beat and the bar)
+			// the requests to monitor a bar or loop, or to stop (see takeMonitorRequests())
+			if (sharedData->monitorPending) takeMonitorRequests();
 			if (!countdown && barsStarted) {
 				// the functions bound to the steps of \score.seqres
 				callStepFunctions(bar, timeStamp);
@@ -2215,16 +2348,13 @@ bool Sequencer::step()
 							instMapIt->second.setUpdateTempo(false);
 						}
 					}
-					runGlissando(instMapIt->first, bar); // this function determines whethere there are any active glissandi
-					runDynamicsRamp(instMapIt->first); // the same for crescendi and diminuendi during notes
-					runArticulations(instMapIt->first); // and for the drop of an accent and for trills (see startTrill())
-					fireNote(instMapIt, bar, timeStamp, false); // last argument is for loops that are being checked
-					//if (checkLoop) {
-					//	int barToCheck = sharedData->loopData[loopToCheckNdx][loopToCheckBarNdx];
-					//	int prevBarToCheck = sharedData->loopData[loopToCheckNdx][((int)loopToCheckBarNdx - 1 < 0 ? (int)sharedData->loopData[loopToCheckNdx].size()-1 : loopToCheckBarNdx-1)];
-					//	fireNote(instMapIt, barToCheck, prevBarToCheck, timeStamp, true);
-					//}
+					runGlissando(instMapIt->second); // this function determines whethere there are any active glissandi
+					runDynamicsRamp(instMapIt->second); // the same for crescendi and diminuendi during notes
+					runArticulations(instMapIt->second); // and for the drop of an accent and for trills (see startTrill())
+					fireNote(instMapIt, bar, timeStamp, false); // last argument is for the twins of monitored instruments (see runMonitor())
 				}
+				// the twins of the instruments of a bar or loop that is monitored
+				runMonitor((int64_t)timeStamp);
 			}
 			// check if we're at the end of the bar
 			if (sharedData->beatCounter == sharedData->numerator[bar] - 1 && !endOfBar) {
@@ -2470,7 +2600,7 @@ bool Sequencer::logged(const std::string& message)
 {
 	if (!dryRunLog) return false;
 	std::ostringstream line;
-	line << std::fixed << std::setprecision(1) << std::setw(9) << (double)(Clock::micros() - dryRunStart) / 1000.0 << " ms  " << message;
+	line << std::fixed << std::setprecision(1) << std::setw(9) << (double)(Clock::micros() - dryRunStart) / 1000.0 << " ms  " << (twinPass ? "monitor " : "") << message;
 	dryRunLog->push_back(line.str());
 	return true;
 }
@@ -2479,6 +2609,8 @@ bool Sequencer::logged(const std::string& message)
 void Sequencer::sendOsc(OscMessage& m)
 {
 	if (logged("osc " + oscText(m))) return;
+	// the twins of monitored instruments play only their sound (see runMonitor())
+	if (twinPass) return;
 	oscSender->send(m);
 }
 

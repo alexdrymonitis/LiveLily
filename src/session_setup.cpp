@@ -179,7 +179,7 @@ void Session::setup(Color foreground)
 	commandsMap[livelily]['u']["unfollow"] = Colors::violet;
 	commandsMap[livelily]['b']["beattype"] = Colors::violet;
 	commandsMap[livelily]['b']["bind"] = Colors::violet;
-	commandsMap[livelily]['c']["check"] = Colors::violet;
+	commandsMap[livelily]['m']["monitor"] = Colors::violet;
 	commandsMap[livelily]['c']["clear"] = Colors::violet;
 	commandsMap[livelily]['c']["colors"] = Colors::violet;
 	commandsMap[livelily]['c']["correct"] = Colors::violet;

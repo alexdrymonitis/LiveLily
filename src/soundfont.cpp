@@ -398,6 +398,23 @@ void SoundFontPlayer::release(int handle)
 }
 
 //--------------------------------------------------------------
+std::string SoundFontPlayer::twin(int handle, int& twin, int destination)
+{
+	std::lock_guard<std::mutex> channels(channelMutex);
+	auto program = programs.find(handle);
+	if (program == programs.end() || !synth) return "no SoundFont to play in the monitor";
+	if (twin < 0) {
+		if (nextHandle >= numChannels) return "no more SoundFont instruments, the maximum is " + std::to_string(numChannels);
+		twin = nextHandle++;
+	}
+	programs[twin] = program->second;
+	destinations[twin] = destination;
+	std::lock_guard<std::mutex> lock(synthMutex);
+	if (!placeInstrument(twin)) return "no more channels for SoundFonts in this destination of the output";
+	return "";
+}
+
+//--------------------------------------------------------------
 int SoundFontPlayer::routedDestination(int handle)
 {
 	auto slot = panSlotOf.find(handle);

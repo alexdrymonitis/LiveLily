@@ -73,6 +73,8 @@
 \setaudiodev     % the device of the input and output
 \setinaudiodev   % the device of the audio input
 \setoutaudiodev  % the device of the audio output
+\monitor         % .out .follow .midiport (where bars
+                 % and loops are monitored)
 
 % MIDI
 \listmidiports   % lists the MIDI ports
@@ -171,8 +173,8 @@
                  % .clicktrack .volume .listaudiodev
                  % .setaudiodev .setoutaudiodev .samplerate
                  % .buffersize .sendto .update
-% \barname       % .change .check .export .goto .insert
-                 % .locate (also of loops)
+% \barname       % .change .export .goto .insert .locate
+                 % .monitor (also of loops)
 % \funcname      % .bind .unbind .onrelease .setargs
 % \listname      % .append .insert .remove .index .clear
                  % .len .traverse

@@ -6,11 +6,13 @@
 #include <map>
 #include <vector>
 #include <mutex>
+#include <atomic>
 #include <cstdint>
 #include <algorithm>
 #include <numeric>
 #include <cmath>
 #include "instrument.h"
+#include "monitor.h"
 #include "function.h"
 #include "soundfont.h"
 #include "clicktrack.h"
@@ -175,6 +177,10 @@ struct SharedData
 	};
 	std::vector<BarSwap> barSwaps;
 	std::mutex barSwapsMutex;
+	std::atomic<bool> monitorPending{false};
+	// the requests to monitor a bar or loop (see monitor.h)
+	std::vector<MonitorRequest> monitorRequests;
+	std::mutex monitorMutex;
 	// copies a bar to another index: the data of every instrument, and its meter and tempo (see Instrument::copyBar())
 	void copyBar(int from, int to)
 	{

@@ -2075,8 +2075,8 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 			[](Session& s, CmdInput& in, int l, int n) { return s.isInstrument(in.inputVec, l, n); }, nullptr},
 		// a bar or loop name gives its bars, and with an instrument after a dot, the line of that instrument, and it takes no arguments
 		// goto and locate take a bar or loop name, check takes a number, and insert and change a melodic line as it is written (see addLineToBar())
-		{NameKind::loop, "a bar or loop", false, {"change", "check", "export", "goto", "insert", "locate"},
-			{{"", takesNone}, {"*", takesNone}, {"goto", {A::raw}}, {"locate", {A::raw}}, {"check", {A::values}}, {"insert", {A::raw}}, {"change", {A::raw}}}, false,
+		{NameKind::loop, "a bar or loop", false, {"change", "export", "goto", "insert", "locate", "monitor"},
+			{{"", takesNone}, {"*", takesNone}, {"goto", {A::raw}}, {"locate", {A::raw}}, {"monitor", {A::values}}, {"insert", {A::raw}}, {"change", {A::raw}}}, false,
 			[](Session& s, const std::string& n) { return s.sharedData.loopsIndexes.count(n) > 0; },
 			[](Session& s, CmdInput& in, int l, int n) { return s.isBarLoop(in.inputVec, in.isMainCmd, l, n); }, nullptr},
 		// a function called takes its arguments evaluated, as any command (e.g. \myfunc \random {1 4} gets a number, \myfunc \x the value
@@ -2826,6 +2826,7 @@ const std::unordered_map<std::string, Session::CommandEntry>& Session::commandTa
 		{"\\tup", {&Session::cmdTuplet, {ArgsMode::values}}},
 		{"\\cluster", {&Session::cmdCluster, {ArgsMode::values}, true}},
 		{"\\arpeggio", {&Session::cmdArpeggio, {ArgsMode::values}}},
+		{"\\monitor", {&Session::cmdMonitor, {ArgsMode::values}, true}},
 		{"\\arp", {&Session::cmdArpeggio, {ArgsMode::values}}},
 		// commands of playback and state, with instrument names, or values
 		{"\\mute", {&Session::cmdMute, {ArgsMode::values}}},
@@ -5308,6 +5309,61 @@ CmdOutput Session::cmdNuminsts(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	if (cmdInput.inputVec.size() > 1) return genError("\\numinsts takes no arguments");
 	return genOutput(std::to_string(sharedData.instruments.size()));
+}
+
+//--------------------------------------------------------------
+CmdOutput Session::cmdMonitor(CmdInput& cmdInput, int lineNum, int numLines)
+{
+	// the settings of monitoring (see \barname.monitor): \monitor.out with the channels of the monitor (e.g. headphones, 1 and 2 by
+	// default), \monitor.follow with the channels of the PA, which the monitor hears while nothing is monitored, or off, and
+	// \monitor.midiport with the MIDI port the monitored MIDI instruments play to, on their own channels
+	const std::string& command = cmdInput.inputVec[0];
+	if (command == "\\monitor") return genError("\\monitor takes its methods, out, follow, and midiport, e.g. \\monitor.out {1 2}");
+	std::string method = command.substr(command.find('.') + 1);
+	std::vector<std::string> args(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
+	if (method == "out") {
+		int destination = 0;
+		std::string error = outputChannels(args, "\\monitor", destination);
+		if (!error.empty()) return genError("\\monitor." + error);
+		monitorOut = destination;
+		// the twins made already play to the new channels
+		for (auto& twin : monitorSoundFontTwins) {
+			if (!monitorStackSlots.count(twin.first)) sharedData.soundFonts.setDestination(twin.second, destination);
+		}
+#ifdef USEPYO
+		for (const std::string& twin : monitorPyoTwins) sharedData.pyo.eval("_livelily_stack_out_('" + twin + "', " + std::to_string(destination) + ")");
+#endif
+		return CmdOutput();
+	}
+	if (method == "follow") {
+		if (args.size() == 1 && args[0] == "off") {
+			monitorFollowOn = false;
+			return CmdOutput();
+		}
+		int destination = 0;
+		std::string error = outputChannels(args, "\\monitor", destination);
+		if (!error.empty() && error.compare(0, 9, "out takes") != 0) return genError("\\monitor.follow: " + error);
+		if (!error.empty()) return genError("\\monitor.follow takes the channels of the PA, which the monitor hears while nothing is monitored, e.g. \\monitor.follow {3 4}, or off");
+		monitorFollow = destination;
+		monitorFollowOn = true;
+		return CmdOutput();
+	}
+	if (method == "midiport") {
+		if (args.size() != 1) return genError("\\monitor.midiport takes the MIDI port the monitored MIDI instruments play to, from 1, e.g. \\monitor.midiport 2");
+		if (!isNumber(args[0]) || std::stoi(args[0]) < 1) return genErrorAt(args[0], "the MIDI port is a number, from 1, not " + args[0]);
+		// the port counts from 1, as \listmidiports shows it
+		int port = std::stoi(args[0]) - 1;
+		if (port >= (int)sequencer.midiOutPorts.size()) return genErrorAt(args[0], "MIDI port " + args[0] + " doesn't exist (see \\listmidiports)");
+		bool opened = false;
+		if (!midi->isOpen(port)) {
+			midi->open(port);
+			opened = true;
+		}
+		monitorMidiPort = port;
+		if (opened) return genNote("opened MIDI port " + args[0]);
+		return CmdOutput();
+	}
+	return genErrorAt(method, method + ": unknown method of \\monitor, which are out, follow, and midiport");
 }
 
 //--------------------------------------------------------------
@@ -10889,6 +10945,107 @@ std::pair<bool, CmdOutput> Session::isInstrument(std::vector<std::string>& origi
 }
 
 //--------------------------------------------------------------
+//--------------------------------------------------------------
+// \barname.monitor plays a bar or loop through the channels of the monitor (see \monitor.out), while the performance plays on,
+// e.g. \mybar.monitor, \mybar.monitor {\violin \viola 2}: instrument names, with or without a backslash, play it (all instruments
+// if none is named), and a number is how many times it plays (once if none is given), and \mybar.monitor stop stops what is monitored
+CmdOutput Session::monitorBarLoop(const std::string& barLoopName, int loopIndex, const std::vector<std::string>& args)
+{
+	MonitorRequest request;
+	request.loop = loopIndex;
+	if (args.size() == 1 && args[0] == "stop") request.stop = true;
+	else {
+		bool timesGiven = false;
+		for (const std::string& arg : args) {
+			if (arg == "stop") return genErrorAt(arg, barLoopName + ".monitor stop takes nothing else");
+			if (isNumber(arg) || isFloat(arg)) {
+				if (timesGiven) return genErrorAt(arg, barLoopName + ".monitor takes one number, how many times it plays");
+				if (arg.find('.') != std::string::npos || std::stoi(arg) < 1) return genErrorAt(arg, barLoopName + ".monitor plays the bar or loop a whole number of times, from 1");
+				request.times = std::stoi(arg);
+				timesGiven = true;
+				continue;
+			}
+			std::string name = (arg.size() > 0 && arg[0] == '\\' ? arg : "\\" + arg);
+			auto it = sharedData.instrumentIndexes.find(name);
+			if (it == sharedData.instrumentIndexes.end()) {
+				return genErrorAt(arg, arg + ": " + barLoopName + ".monitor takes names of instruments and how many times the bar or loop plays, "
+						"e.g. " + barLoopName + ".monitor {\\" + sharedData.instruments.begin()->second.getName() + " 2}");
+			}
+			if (std::find(request.instruments.begin(), request.instruments.end(), it->second) != request.instruments.end()) {
+				return genErrorAt(arg, arg + " is named twice");
+			}
+			request.instruments.push_back(it->second);
+		}
+		if (sharedData.instruments.empty()) return genError("there are no instruments to monitor " + barLoopName + " with");
+		bool named = !request.instruments.empty();
+		if (!named) for (auto& inst : sharedData.instruments) request.instruments.push_back(inst.first);
+		std::vector<int> instruments;
+		for (int index : request.instruments) {
+			Instrument& inst = sharedData.instruments[index];
+			if (inst.isMidi() && inst.getSoundFontChannel() < 0 && monitorMidiPort < 0) {
+				return genError("\\" + inst.getName() + " plays MIDI, which the monitor plays to the port set with \\monitor.midiport, e.g. \\monitor.midiport 2");
+			}
+			// an instrument that only sends OSC has nothing to play in the monitor, which is fine when all instruments are monitored
+			if (!inst.isMidi() && inst.pyoStack.empty()) {
+				if (named) return genError("\\" + inst.getName() + " has no sound of its own (a SoundFont, a Pyo stack, or MIDI) to play in the monitor");
+				continue;
+			}
+			const std::string name = "\\" + inst.getName();
+			// the twin of a SoundFont is another channel of the synthesizer with the same program, which plays to the monitor
+			// or, when the SoundFont goes through the stack of the instrument, to the copy of the stack, through a stack slot of its own
+			// (both kept for the next time)
+			bool throughStack = (inst.getSoundFontChannel() >= 0 && inst.soundFontSlot >= 0);
+			if (inst.getSoundFontChannel() >= 0) {
+				int destination = monitorOut;
+				if (throughStack) {
+					auto slot = monitorStackSlots.find(index);
+					if (slot == monitorStackSlots.end()) {
+						auto free = std::find(soundFontSlots.begin(), soundFontSlots.end(), false);
+						if (free == soundFontSlots.end()) {
+							return genError(name + " can't play in the monitor: the SoundFonts of " + std::to_string(SoundFontPlayer::stackSlots) +
+									" instruments, and of their twins in the monitor, go through stacks already, which is the most");
+						}
+						*free = true;
+						slot = monitorStackSlots.emplace(index, (int)(free - soundFontSlots.begin())).first;
+					}
+					destination = SoundFontPlayer::toStack + slot->second;
+				}
+				auto twin = monitorSoundFontTwins.find(index);
+				int handle = (twin != monitorSoundFontTwins.end() ? twin->second : -1);
+				std::string error = sharedData.soundFonts.twin(inst.getSoundFontChannel(), handle, destination);
+				if (handle >= 0) monitorSoundFontTwins[index] = handle;
+				if (!error.empty()) return genError(name + " can't play in the monitor: " + error);
+				// its level is that of the stack, as for the SoundFont of the instrument (see routeSoundFont())
+				if (throughStack) sharedData.soundFonts.setLevel(handle, 100);
+				request.soundFontTwins[index] = handle;
+			}
+			// the twin of a Pyo stack is a copy of it, made again every time, so that it is the stack as it is now
+			if (!inst.pyoStack.empty()) {
+#ifdef USEPYO
+				std::string twinName = monitorTwinName(inst.getName());
+				int input = (throughStack ? sharedData.pyo.soundFontInput() + monitorStackSlots[index] * 2 : -1);
+				std::string answer = sharedData.pyo.eval("_livelily_stack_twin_('" + inst.getName() + "', '" + twinName + "', " + std::to_string(monitorOut) +
+						", " + std::to_string(input) + ")");
+				if (startsWith(answer, "error: ")) return genError(name + " can't play in the monitor: " + answer.substr(7));
+				monitorPyoTwins.insert(twinName);
+				request.pyoTwins[index] = twinName;
+#else
+				if (named) return genError(name + " plays through Pyo, which this LiveLily is built without");
+				continue;
+#endif
+			}
+			instruments.push_back(index);
+		}
+		if (instruments.empty()) return genError("none of the instruments has a sound of its own (a SoundFont, a Pyo stack, or MIDI) to play in the monitor");
+		request.instruments = instruments;
+		request.midiPort = monitorMidiPort;
+	}
+	std::lock_guard<std::mutex> lock(sharedData.monitorMutex);
+	sharedData.monitorRequests.push_back(request);
+	sharedData.monitorPending = true;
+	return CmdOutput();
+}
+
 std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& originalCommands, bool isMainCmd, int lineNum, int numLines)
 {
 	bool barLoopExists = false;
@@ -10917,6 +11074,12 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 				else {
 					commands.push_back(originalCommands[i]);
 				}
+			}
+			// monitoring the bar or loop, through the channels of the monitor (see monitorBarLoop())
+			if (hasDot && commands.size() > 1 && commands[1] == "monitor") {
+				std::vector<std::string> args(commands.begin() + 2, commands.end());
+				if (args.size() > 1 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
+				return std::make_pair(barLoopExists, monitorBarLoop(barLoopName, indexLocal, args));
 			}
 			// a bar that is being defined, written in its own definition (also the bar a next version is defined for, which is the
 			// bar the lines name, see cmdBar()), gives only the lines of its instruments that come before, e.g. \3.\inst1 in \bar 3 { }
@@ -10985,16 +11148,16 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 				commands.insert(commands.end(), evaluated.outputVec.begin(), evaluated.outputVec.end());
 			}
 			if (commands.size() > 1) {
-				if (commands[1].compare("goto") == 0 || commands[1].compare("locate") == 0 || commands[1].compare("check") == 0) {
+				if (commands[1].compare("goto") == 0 || commands[1].compare("locate") == 0) {
 					if (!hasDot) {
-						return std::make_pair(barLoopExists, genError("\"goto\", \"locate\", and \"check\" and instrument names as methods must be concatenated to the loop name with a dot"));
+						return std::make_pair(barLoopExists, genError("\"goto\" and \"locate\" and instrument names as methods must be concatenated to the loop name with a dot"));
 					}
 					if ((commands[1].compare("goto") == 0 || commands[1].compare("locate") == 0) && sharedData.barsIndexes.find(commands[0]) != sharedData.barsIndexes.end()) {
 						return std::make_pair(barLoopExists, genError("\"goto\" and \"locate\" methods are aimed at loops, not bars"));
 					}
 				}
 				else if (sharedData.instrumentIndexes.find(commands[1]) == sharedData.instrumentIndexes.end()) {
-					return std::make_pair(barLoopExists, genError("if methods or arguments are provided to a bar/loop, first must be \"goto\", \"locate\", \"check\", or name of instrument"));
+					return std::make_pair(barLoopExists, genError("if methods or arguments are provided to a bar/loop, first must be \"goto\", \"locate\", \"monitor\", or name of instrument"));
 				}
 				if (commands.size() < 3 && commands[1].compare("goto") == 0) {
 					return std::make_pair(barLoopExists, genError("\"goto\" takes one argument, the bar/loop-name/index to go to"));
@@ -11002,14 +11165,8 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 				if (commands.size() < 3 && commands[1].compare("locate") == 0) {
 					return std::make_pair(barLoopExists, genError("\"locate\" takes one argument, the bar/loop name to locate"));
 				}
-				if (commands.size() == 3 && commands[1].compare("check") == 0 && !isNumber(commands[2])) {
-					return std::make_pair(barLoopExists, genError("\"check\" takes an int as an argument"));
-				}
 				if (commands.size() == 3) {
-					if (commands[1].compare("check") == 0) {
-						sequencer.setCheckLoop(barLoopName, stoi(commands[2]));
-					}
-					else {
+					{
 						if (sharedData.instrumentIndexes.find(commands[1]) != sharedData.instrumentIndexes.end()) {
 							return std::make_pair(barLoopExists, genError("a bar/loop with an instrument name as a method takes no arguments"));
 						}
@@ -11054,13 +11211,10 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 					}
 				}
 				else if (commands.size() == 2) {
-					if (commands[1].compare("check") != 0 && sharedData.instrumentIndexes.find(commands[1]) == sharedData.instrumentIndexes.end()) {
+					if (sharedData.instrumentIndexes.find(commands[1]) == sharedData.instrumentIndexes.end()) {
 						return std::make_pair(barLoopExists, genErrorAt(commands[1], commands[1] + ": unknown method of " + commands[0]));
 					}
-					if (commands[1].compare("check") == 0) {
-						sequencer.setCheckLoop(barLoopName, 1);
-					}
-					else {
+					{
 						// first check if this is a loop and not a bar
 						if (sharedData.barsIndexes.find(barLoopName) == sharedData.barsIndexes.end()) {
 							std::vector<std::string> v;
