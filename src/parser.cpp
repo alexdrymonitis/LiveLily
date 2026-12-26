@@ -1675,7 +1675,6 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 	auto barIt = sharedData.barsIndexes.find(barName);
 	if (barIt == sharedData.barsIndexes.end()) return fail(source + " is not a bar");
 	int sourceBar = barIt->second;
-	if (sourceBar == getLastBarIndex()) return fail("a bar can't apply its own lines");
 	int sourceInst = lastInstrumentIndex;
 	if (source.find('.') != std::string::npos) {
 		std::string instName = source.substr(source.find('.') + 1);
@@ -1685,6 +1684,16 @@ std::pair<std::string, std::vector<std::string>> Session::applyToLine(const std:
 		sourceInst = instIt->second;
 	}
 	Instrument& src = sharedData.instruments[sourceInst];
+	// in the bar that is defined, a line can apply the line of another instrument written before it, which is parsed already, but not
+	// itself, nor a line written after it
+	if (sourceBar == getLastBarIndex()) {
+		if (sourceInst == lastInstrumentIndex) return fail("a line can't apply itself, " + source + " is this line");
+		// (an instrument has passed once its line in the bar being defined has been parsed, see fillInMissingInsts(), as a bar defined
+		// again keeps the notes of its last definition until then)
+		if (!src.hasPassed() || src.durs.find(sourceBar) == src.durs.end() || src.durs[sourceBar].empty()) {
+			return fail(source + " is written after this line in the bar, and a line can apply only the lines written before it");
+		}
+	}
 	if (src.durs.find(sourceBar) == src.durs.end() || src.durs[sourceBar].empty()) return fail(source + " has no line");
 	const std::vector<int>& durs = src.durs[sourceBar];
 	const std::vector<std::vector<float>>& notes = src.notes[sourceBar];

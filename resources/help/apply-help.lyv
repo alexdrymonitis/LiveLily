@@ -11,6 +11,16 @@ The bar can also be written before the curly brackets:
 
 \inst1 \apply \1.\inst2 {c' <c' ees'>}
 
+The bar can be the bar that is defined, with the line of
+another instrument written before it, which is parsed
+already, but not the line itself, nor a line written after
+it:
+
+\bar 1 {
+    \inst1 c'8 d' e' f' g' a' b' c''
+    \inst2 \apply {\1.\inst1 g a b wrap}
+}
+
 With notes, as above, the notes go to the onsets of the
 line of \inst2 in bar 1. The onsets are its notes, not its
 rests or notes tied from the previous note. The notes are
