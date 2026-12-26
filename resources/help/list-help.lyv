@@ -34,6 +34,13 @@ by the item, so the line below prints e':
 
 \print \name.2
 
+An item that is the name of a function calls it, with the
+arguments of the function after the item, as the function
+takes them:
+
+\list fs {\double \half}
+\print \fs.1 {5}
+
 The traverse method executes the lines inside its curly
 brackets once for every item of the list, replacing $ with
 the item:

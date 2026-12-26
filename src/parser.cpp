@@ -2095,8 +2095,24 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 			[](Session& s, CmdInput& in, int l, int n) { return s.isList(in.inputVec, l, n); }, nullptr,
 			// an item of a list that is a name stands for it, with what follows its index (e.g. \waves.1.cycles is \wave1.cycles, where
 			// \waves.1 is \wave1), the index a number or a variable that holds one (e.g. \waves.\i.rec); \waves.1 alone is the item
+			// but for an item that is a function, which \fs.1 alone stands for, so that it takes the arguments of the function
+			// (e.g. \print \fs.1 {5}), while a wrong index is left to the errors of the list (see isList())
 			[](Session& s, const std::string& name, const std::string& part, size_t numParts) {
-				if (numParts < 3) return std::make_pair(0, std::string());
+				if (numParts < 3) {
+					std::string index = part;
+					if (startsWith(index, "\\")) {
+						variable* var = s.findVariable(index);
+						if (var == nullptr) return std::make_pair(0, std::string());
+						index = var->varStr;
+					}
+					if (!s.isNumber(index)) return std::make_pair(0, std::string());
+					const std::list<std::string>& items = s.listMap[s.listIndexes.at(name)];
+					long n = std::stol(index);
+					if (n < 1 || n > (long)items.size()) return std::make_pair(0, std::string());
+					const std::string& item = *std::next(items.begin(), n - 1);
+					if (item.find('.') == std::string::npos && s.functionIndexes.count(item)) return std::make_pair(1, item);
+					return std::make_pair(0, std::string());
+				}
 				std::string index = part;
 				if (startsWith(index, "\\")) {
 					variable* var = s.findVariable(index);
