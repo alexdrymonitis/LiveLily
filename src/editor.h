@@ -555,8 +555,10 @@ class Editor
 		// counters for auto-inserting quotes and curly brackets
 		// the brackets and quotes that are closed as they are typed (see assembleString()): the opening ones, the quotes, and in
 		// Python the single quote, and the closing character of each (or '\0')
-		bool isAutoPairKey(int key) { return key == '{' || key == '[' || key == '(' || key == ')' || key == ']' || key == '}' || key == '"' || (key == '\'' && thisLang == 1); }
-		char closingOf(char c) { return (c == '{' ? '}' : (c == '[' ? ']' : (c == '(' ? ')' : (c == '"' || c == '\'' ? c : '\0')))); }
+		// angle brackets are the brackets of chords in LiveLily panes only (in Python they compare)
+		bool isAutoPairKey(int key) { return key == '{' || key == '[' || key == '(' || key == ')' || key == ']' || key == '}' || key == '"' || (key == '\'' && thisLang == 1) ||
+			((key == '<' || key == '>') && thisLang == 0); }
+		char closingOf(char c) { return (c == '{' ? '}' : (c == '[' ? ']' : (c == '(' ? ')' : (c == '<' && thisLang == 0 ? '>' : (c == '"' || c == '\'' ? c : '\0'))))); }
 
 		float cursorHeight;
 		int cursorLineIndex; // Y position of cursor

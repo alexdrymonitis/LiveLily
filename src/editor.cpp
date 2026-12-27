@@ -2246,8 +2246,9 @@ void Editor::assembleString(int key, bool executing, bool lineBreaking)
 			// between the brackets or quotes of an empty pair (e.g. {}), the closing one is deleted with the opening one
 			int pairPos = cursorPos + allLines[cursorLineIndex].startPos;
 			std::string& pairLine = allLines[cursorLineIndex].str;
+			// (but not a hairpin, \<, before a >)
 			if (autobrackets && pairPos > 0 && pairPos < (int)pairLine.size() && isAutoPairKey((unsigned char)pairLine[pairPos-1]) &&
-					closingOf(pairLine[pairPos-1]) == pairLine[pairPos]) {
+					closingOf(pairLine[pairPos-1]) == pairLine[pairPos] && !(pairLine[pairPos-1] == '<' && pairPos > 1 && pairLine[pairPos-2] == '\\')) {
 				pairLine.erase(pairPos, 1);
 			}
 			// check if the cursor is at the end of the string
@@ -2495,7 +2496,8 @@ void Editor::assembleString(int key)
 		// before a word (e.g. to put brackets around it), and a closing bracket (or quote) that is the character at the cursor is
 		// stepped over, so the closing brackets typed after nested ones (e.g. {{}}) don't double them; a quote inserts a pair
 		// unless it closes a word (e.g. after "text, or an apostrophe in Python), and a single quote is a quote in Python
-		// panes only, as it is an octave mark in LiveLily
+		// panes only, as it is an octave mark in LiveLily; angle brackets pair in LiveLily panes, as the brackets of chords, but
+		// not after a backslash, which makes them hairpins (\< and \>), and a > after - (an accent, ->) is never stepped over
 		const std::string& line = allLines[cursorLineIndex].str;
 		int pos = cursorPos + allLines[cursorLineIndex].startPos;
 		char next = (pos >= 0 && pos < (int)line.size() ? line[pos] : '\0');
@@ -2503,7 +2505,12 @@ void Editor::assembleString(int key)
 		char c = (char)key;
 		char closing = closingOf(c);
 		bool isQuote = (c == '"' || c == '\'');
-		if ((closing == '\0' || isQuote) && next == c) {
+		bool markChar = ((c == '<' || c == '>') && (prev == '\\' || (c == '>' && prev == '-')));
+		if (markChar) {
+			// a hairpin (\< or \>), or an accent (->), as it is typed
+			charToInsert = std::string(1, c);
+		}
+		else if ((closing == '\0' || isQuote) && next == c) {
 			// a closing bracket or a quote at the cursor is stepped over
 			charToInsert = "";
 		}

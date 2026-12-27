@@ -6,6 +6,12 @@ is on by default, and takes on or off:
 \editor.autobrackets off
 \editor.autobrackets on
 
+In LiveLily panes, angle brackets close too, as the
+brackets of chords (<c' e' g'>), but not after a backslash,
+which makes them hairpins (\< and \>), and the > of an
+accent (->) is typed as it is. In Python panes, they don't,
+as they compare there.
+
 Any other argument, or none, gives an error. Each pane is
 set separately.
 
