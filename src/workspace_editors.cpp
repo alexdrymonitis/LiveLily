@@ -349,7 +349,7 @@ void Workspace::storeEditorNoteSpans(int lineNum, int instNdx, int barNdx, int n
 			}
 		}
 		// an arpeggio gives the notes \arpeggio makes of its arguments, which it is run again with to count them (it only makes notes),
-		// each highlighting it as a whole, so a line can have more than one (e.g. \arp {c'16:m 2 up} \arp {f'16 2 down})
+		// each highlighting it as a whole, so a line can have more than one (e.g. \arp {<c'm>16 2} \arp {<f'maj>16 2 down})
 		if ((t == "\\arp" || t == "\\arpeggio") && groupEnd[order[k]] >= 0) {
 			CmdInput arpeggio = {{t}, std::vector<std::string>(), true, false};
 			for (int j = (int)order[k] + 1; j <= groupEnd[order[k]]; j++) {

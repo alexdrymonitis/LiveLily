@@ -578,6 +578,8 @@ class Session
 		CmdOutput cmdOttava(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdCluster(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines);
+		// the chords written by their names in a melodic line (e.g. <c'm7>4) as the chords of their notes, or an error
+		std::string expandNamedChords(std::vector<std::string>& tokens);
 		CmdOutput cmdTranspose(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdClef(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdEuclide(CmdInput& cmdInput, int lineNum, int numLines);

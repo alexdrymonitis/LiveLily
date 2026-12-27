@@ -3284,21 +3284,319 @@ CmdOutput Session::cmdOttava(CmdInput& cmdInput, int lineNum, int numLines)
 }
 
 //--------------------------------------------------------------
+// a note of a chord: its letter and accidentals as written (e.g. ees), its pitch in quarter tones from c (without octave marks, as
+// transposeNotesOfToken() counts them), and its octave marks (' counted up and , down)
+struct ChordTone {
+	std::string name;
+	int quarterTones = 0;
+	int marks = 0;
+};
+
+//--------------------------------------------------------------
+// a note at pos (e.g. ees' of ees'-.), with the index after it, or false if there is no note at pos
+static bool readChordPitch(const std::string& str, size_t& pos, ChordTone& tone)
+{
+	static const std::map<char, int> semitones = {{'c', 0}, {'d', 2}, {'e', 4}, {'f', 5}, {'g', 7}, {'a', 9}, {'b', 11}};
+	if (pos >= str.size() || semitones.find(str[pos]) == semitones.end()) return false;
+	tone.name = std::string(1, str[pos]);
+	tone.quarterTones = semitones.at(str[pos]) * 2;
+	pos++;
+	while (pos + 1 < str.size() && (str[pos] == 'i' || str[pos] == 'e') && (str[pos+1] == 's' || str[pos+1] == 'h')) {
+		int step = (str[pos+1] == 's' ? 2 : 1);
+		tone.quarterTones += (str[pos] == 'i' ? step : -step);
+		tone.name += str.substr(pos, 2);
+		pos += 2;
+	}
+	tone.marks = 0;
+	while (pos < str.size() && (str[pos] == '\'' || str[pos] == ',')) {
+		tone.quarterTones += (str[pos] == '\'' ? 24 : -24);
+		tone.marks += (str[pos] == '\'' ? 1 : -1);
+		pos++;
+	}
+	return true;
+}
+
+//--------------------------------------------------------------
+// the notes of a chord written by its name inside angle brackets: a root and a quality after it (e.g. c'm7dim5 of <c'm7dim5>16), spelled
+// from the root, or an error (the part of the quality that is wrong, and why); named is false when inner is not a name, but notes
+// written out (e.g. c' e' g', or a single note, c', with marks of its own, c'-.), which are left as they are
+// the quality: m (minor), maj alone (a major triad, as <c'> is a single note), an extension (6, 7, 9, 11, or 13, with its 7th and the
+// extensions below it), maj with a 7th or an extension (a major 7th), sus2 or sus4 (in place of the 3rd), add9, add11, or add13, dim
+// and aug with a tone (5, the default, 7 for dim, and 9, 11, or 13), which can be more than one, no with a tone it leaves out (3, 5, 7,
+// 9, 11, or 13), which can be more than one, and inv with the number of the inversion
+static std::string namedChordTones(const std::string& inner, std::vector<ChordTone>& notes, bool& named)
+{
+	named = false;
+	notes.clear();
+	// the name, and the octaves the chord spans after it (e.g. <cminadd9 2>), 1 by default
+	std::istringstream items(inner);
+	std::vector<std::string> words;
+	std::string word;
+	while (items >> word) words.push_back(word);
+	if (words.empty() || words.size() > 2) return "";
+	const std::string& name = words[0];
+	size_t pos = 0;
+	ChordTone root;
+	if (!readChordPitch(name, pos, root)) return "";
+	// a single note, alone or with its marks, or notes written out
+	if (pos >= name.size() || std::string("-\\^_").find(name[pos]) != std::string::npos) return "";
+	bool numbered = (words.size() == 2 && words[1].find_first_not_of("0123456789") == std::string::npos);
+	if (words.size() == 2 && !numbered) return "";
+	named = true;
+	int octaves = 1;
+	if (numbered) {
+		octaves = (words[1].size() <= 2 ? std::stoi(words[1]) : 0);
+		if (octaves < 1 || octaves > 10) return words[1] + " is not a number of octaves, which the chord spans after its name, from 1, e.g. <" + name + " 2>";
+	}
+	const std::string quality = name.substr(pos);
+	bool minor = false, majorSeventh = false, majorTriad = false, power = false;
+	int extension = 0, suspended = 0, inversion = 0;
+	std::set<int> added, omitted;
+	// the alterations of tones, in semitones (e.g. 5 -> -1 for dim5), and a diminished 7th
+	std::map<int, int> altered;
+	bool diminishedSeventh = false;
+	auto numberAt = [&quality](size_t& at) {
+		size_t numberEnd = quality.find_first_not_of("0123456789", at);
+		if (numberEnd == std::string::npos) numberEnd = quality.size();
+		int value = (numberEnd > at && numberEnd - at <= 2 ? std::stoi(quality.substr(at, numberEnd - at)) : -1);
+		at = numberEnd;
+		return value;
+	};
+	size_t at = 0;
+	while (at < quality.size()) {
+		size_t start = at;
+		if (quality.compare(at, 3, "maj") == 0) {
+			at += 3;
+			if (at >= quality.size() || !isdigit((unsigned char)quality[at])) {
+				if (majorTriad || extension > 0 || minor) return "maj, a major triad, can't be written with m, min, or an extension";
+				majorTriad = true;
+				continue;
+			}
+			int value = numberAt(at);
+			if (value != 7 && value != 9 && value != 11 && value != 13) return quality.substr(start, at - start) + " is not a quality, maj takes a 7th or an extension, e.g. maj7, or nothing, for a major triad";
+			if (extension > 0) return quality.substr(start, at - start) + " is a second extension of the chord";
+			majorSeventh = true;
+			extension = value;
+		}
+		else if (quality[at] == 'm') {
+			// m or min (but m and inv in minv1)
+			bool longForm = (quality.compare(at, 3, "min") == 0 && !(at + 3 < quality.size() && quality[at+3] == 'v'));
+			std::string written = (longForm ? "min" : "m");
+			if (minor) return "a minor 3rd (m or min) is written twice";
+			if (start > 0) return written + " comes first in the quality, e.g. " + written + "7";
+			minor = true;
+			at += written.size();
+		}
+		else if (quality.compare(at, 3, "sus") == 0) {
+			at += 3;
+			int value = numberAt(at);
+			if (value != 2 && value != 4) return quality.substr(start, at - start) + " is not a quality, sus takes 2 or 4";
+			if (suspended > 0) return quality.substr(start, at - start) + " is a second suspension of the chord";
+			suspended = value;
+		}
+		else if (quality.compare(at, 3, "add") == 0) {
+			at += 3;
+			int value = numberAt(at);
+			if (value != 9 && value != 11 && value != 13) return quality.substr(start, at - start) + " is not a quality, add takes 9, 11, or 13";
+			added.insert(value);
+		}
+		else if (quality.compare(at, 3, "dim") == 0 || quality.compare(at, 3, "aug") == 0) {
+			bool diminished = (quality[at] == 'd');
+			at += 3;
+			int value = (at < quality.size() && isdigit((unsigned char)quality[at]) ? numberAt(at) : 5);
+			bool valid = (value == 5 || value == 9 || value == 11 || value == 13 || (diminished && value == 7));
+			if (!valid) return quality.substr(start, at - start) + " is not a quality, " + (diminished ? "dim takes 5 (the default), 7, 9, 11, or 13" : "aug takes 5 (the default), 9, 11, or 13");
+			if (diminished && value == 7) {
+				if (diminishedSeventh) return "dim7 is written twice";
+				diminishedSeventh = true;
+			}
+			else {
+				if (altered.count(value)) return quality.substr(start, at - start) + " alters a tone that is altered already";
+				altered[value] = (diminished ? -1 : 1);
+			}
+		}
+		else if (quality.compare(at, 2, "no") == 0) {
+			at += 2;
+			int value = numberAt(at);
+			if (value != 3 && value != 5 && value != 7 && value != 9 && value != 11 && value != 13) {
+				return quality.substr(start, at - start) + " is not a quality, no takes the tone it leaves out, 3, 5, 7, 9, 11, or 13";
+			}
+			if (omitted.count(value)) return quality.substr(start, at - start) + " is written twice";
+			omitted.insert(value);
+		}
+		else if (quality.compare(at, 3, "inv") == 0) {
+			at += 3;
+			int value = numberAt(at);
+			if (value < 1) return quality.substr(start, at - start) + " is not an inversion, inv takes its number, from 1, e.g. inv1";
+			if (inversion > 0) return quality.substr(start, at - start) + " is a second inversion of the chord";
+			inversion = value;
+		}
+		else if (isdigit((unsigned char)quality[at])) {
+			int value = numberAt(at);
+			// 5, the root and its perfect 5th alone (e.g. <b5> is b fis')
+			if (value == 5) {
+				if (power) return "5 is written twice";
+				power = true;
+				continue;
+			}
+			if (value != 6 && value != 7 && value != 9 && value != 11 && value != 13) return quality.substr(start, at - start) + " is not an extension, which is 6, 7, 9, 11, or 13 (or 5, a root and its 5th)";
+			if (extension > 0) return quality.substr(start, at - start) + " is a second extension of the chord";
+			extension = value;
+		}
+		else {
+			size_t wordEnd = quality.find_first_of("0123456789", at);
+			return quality.substr(at, wordEnd == std::string::npos ? std::string::npos : wordEnd - at) +
+				" is not a quality (the qualities are m or min, maj, 5, an extension (6, 7, 9, 11, 13, or maj7), sus2, sus4, add9, add11, add13, dim, aug, no, "
+				"and inv, see \\help \\arpeggio)";
+		}
+	}
+	if (power && (minor || majorTriad || majorSeventh || extension > 0 || suspended > 0 || !added.empty() || !altered.empty() || diminishedSeventh || !omitted.empty())) {
+		return "5, a root and its 5th, takes no other quality but inv";
+	}
+	if (majorTriad && (minor || extension > 0)) return "maj, a major triad, can't be written with m, min, or an extension";
+	if (minor && suspended > 0) return "sus" + std::to_string(suspended) + " can't be in a minor chord, whose 3rd it would take the place of";
+	if (diminishedSeventh && (majorSeventh || (extension >= 7))) return "dim7 can't be in a chord that has a 7th of its own";
+	// the tones of the chord: their numbers (3 for the 3rd, also of sus2 and sus4, which take its place), their steps of the scale from
+	// the root (2 for a 3rd), and their semitones
+	struct Tone {
+		int number;
+		int step;
+		int semitones;
+	};
+	std::vector<Tone> tones = {{1, 0, 0}};
+	if (power) tones.push_back({5, 4, 7});
+	else tones.push_back(suspended == 2 ? Tone{3, 1, 2} : (suspended == 4 ? Tone{3, 3, 5} : Tone{3, 2, minor ? 3 : 4}));
+	if (!power) tones.push_back({5, 4, 7 + (altered.count(5) ? altered[5] : 0)});
+	if (extension == 6) tones.push_back({6, 5, 9});
+	if (extension >= 7 || diminishedSeventh) tones.push_back({7, 6, diminishedSeventh ? 9 : (majorSeventh ? 11 : 10)});
+	const int upper[3] = {9, 11, 13};
+	const int upperSteps[3] = {8, 10, 12};
+	const int upperSemitones[3] = {14, 17, 21};
+	for (int k = 0; k < 3; k++) {
+		if (extension >= upper[k] || added.count(upper[k]) || altered.count(upper[k])) {
+			tones.push_back({upper[k], upperSteps[k], upperSemitones[k] + (altered.count(upper[k]) ? altered[upper[k]] : 0)});
+		}
+	}
+	// the tones left out (e.g. <c'9no7> is a 9th without its 7th), which must be in the chord, and not altered
+	for (int number : omitted) {
+		auto toneIt = std::find_if(tones.begin(), tones.end(), [number](const Tone& tone) { return tone.number == number; });
+		if (toneIt == tones.end()) return "no" + std::to_string(number) + " leaves out a tone the chord doesn't have";
+		if (altered.count(number) || (number == 7 && diminishedSeventh)) return "no" + std::to_string(number) + " leaves out a tone the quality alters";
+		if (number == 3 && suspended > 0) return "no3 leaves out the tone that sus" + std::to_string(suspended) + " puts in place of the 3rd";
+		tones.erase(toneIt);
+	}
+	// spelled from the root, with the letter of the step and the accidentals the semitones need (e.g. a minor 3rd of c is ees)
+	static const std::string letters = "cdefgab";
+	static const int naturalSemitones[7] = {0, 2, 4, 5, 7, 9, 11};
+	int rootLetter = (int)letters.find(root.name[0]);
+	for (const Tone& tone : tones) {
+		// the letter of the step, in the octave of the marks of the root, counted by letters (so the octave of bis is that of b)
+		int letter = rootLetter + tone.step;
+		int marks = root.marks + letter / 7;
+		int quarterTones = root.quarterTones + tone.semitones * 2;
+		int natural = naturalSemitones[letter % 7] * 2 + marks * 24;
+		int difference = quarterTones - natural;
+		static const std::map<int, std::string> accidentals = {{-4, "eses"}, {-3, "eseh"}, {-2, "es"}, {-1, "eh"}, {0, ""}, {1, "ih"}, {2, "is"}, {3, "isih"}, {4, "isis"}};
+		auto accidental = accidentals.find(difference);
+		if (accidental == accidentals.end()) return "it has a note that can't be spelled";
+		notes.push_back(ChordTone{std::string(1, letters[letter % 7]) + accidental->second, quarterTones, marks});
+	}
+	if (inversion > 0) {
+		if (inversion >= (int)notes.size()) {
+			return "inv" + std::to_string(inversion) + " is more than the chord of " + std::to_string(notes.size()) + " notes has, up to inv" + std::to_string(notes.size() - 1);
+		}
+		// the lowest notes go above the others, each up by as many octaves as it takes to be above the top note (more than one for a
+		// chord wider than an octave, e.g. the root of a 9th chord, whose 9th is above its octave), so the next tone is in the bass
+		int top = notes.back().quarterTones;
+		for (int k = inversion; k < (int)notes.size(); k++) top = std::max(top, notes[k].quarterTones);
+		for (int k = 0; k < inversion; k++) {
+			while (notes[k].quarterTones <= top) {
+				notes[k].quarterTones += 24;
+				notes[k].marks++;
+			}
+			top = notes[k].quarterTones;
+		}
+		std::rotate(notes.begin(), notes.begin() + inversion, notes.end());
+	}
+	// over more octaves, the notes spread evenly between the bass and the octaves above it: in their order from the bass, each in the
+	// octave nearest to equal steps from the bass to the top (the bass and as many octaves as the chord spans), and above the note before
+	// (e.g. <cmin 2> is c ees' g', and <cmin 3> c ees' g'')
+	if (octaves > 1 && notes.size() > 1) {
+		int count = (int)notes.size();
+		int bass = notes[0].quarterTones;
+		int previous = bass;
+		for (int k = 1; k < count; k++) {
+			double target = bass + (double)k * octaves * 24.0 / (count - 1);
+			int pitchClass = ((notes[k].quarterTones % 24) + 24) % 24;
+			int moved = (previous + 1) + ((((pitchClass - (previous + 1)) % 24) + 24) % 24);
+			while (std::abs(moved + 24 - target) < std::abs(moved - target)) moved += 24;
+			notes[k].marks += (moved - notes[k].quarterTones) / 24;
+			notes[k].quarterTones = moved;
+			previous = moved;
+		}
+	}
+	return "";
+}
+
+//--------------------------------------------------------------
+// a note of a chord written as LiveLily writes it (e.g. ees'')
+static std::string chordToneText(const ChordTone& tone)
+{
+	return tone.name + (tone.marks > 0 ? std::string(tone.marks, '\'') : std::string(-tone.marks, ','));
+}
+
+//--------------------------------------------------------------
+// the end of the angle brackets of a chord that starts a token (e.g. <c' e'>16-> or <c'm7>16), the last > that is not a hairpin (\>)
+// or an accent (->), or npos
+static size_t chordClose(const std::string& token)
+{
+	for (size_t i = token.size(); i-- > 1;) {
+		if (token[i] == '>' && token[i-1] != '\\' && token[i-1] != '-') return i;
+	}
+	return std::string::npos;
+}
+
+//--------------------------------------------------------------
+std::string Session::expandNamedChords(std::vector<std::string>& tokens)
+{
+	// the chords written by their names in a melodic line (e.g. <c'm7>4) become the chords of their notes (<c' ees' g' bes'>4)
+	for (std::string& token : tokens) {
+		if (!startsWith(token, "<") || startsWith(token, "<\\")) continue;
+		size_t close = chordClose(token);
+		if (close == std::string::npos) continue;
+		std::vector<ChordTone> notes;
+		bool named = false;
+		std::string error = namedChordTones(token.substr(1, close - 1), notes, named);
+		if (!named) continue;
+		if (!error.empty()) {
+			errorCause = token;
+			return token.substr(0, close + 1) + ": " + error;
+		}
+		std::string chord = "<";
+		for (size_t i = 0; i < notes.size(); i++) chord += (i ? " " : "") + chordToneText(notes[i]);
+		token = chord + token.substr(close);
+	}
+	return "";
+}
+
+//--------------------------------------------------------------
 CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 {
-	// \arpeggio (or \arp) {chord duration direction [octaves]}: the notes of a chord, one after the other, as notes of LiveLily
-	// the chord is written as a chord with the duration of its notes (e.g. <c' e' g'>16), or as a name: a root with the duration and a
-	// quality after a colon (e.g. c'16:m7inv1, or c'16 for a major chord); the duration is that of the arpeggio (e.g. 4 for a quarter),
-	// which the notes must fill exactly; the direction is up, down, updown, or downup (the last two without repeating their turning notes)
-	// and the octaves (from 1, the default) repeat the chord an octave higher every time; dynamics, hairpins, and texts are sticky, so
-	// they go to the first note, and articulations go to every note they are written with (to all, after the chord or before the colon)
+	// \arpeggio (or \arp) {chord duration [direction] [octaves]}: the notes of a chord, one after the other, as notes of LiveLily
+	// the chord is written in angle brackets with the duration of its notes after it, as its notes (e.g. <c' e' g'>16), or as its name,
+	// a root and a quality (e.g. <c'm7inv1>16, see namedChordTones()); the duration is that of the arpeggio (e.g. 4 for a quarter),
+	// which the notes must fill exactly; the direction is up (the default), down, updown, or downup (the last two without repeating
+	// their turning notes), and the octaves (from 1, the default) repeat the chord an octave higher every time; dynamics, hairpins,
+	// and texts are sticky, so they go to the first note, and articulations go to every note they are written with (to all, after
+	// the chord), as \euclide and \apply, it writes notes of a melodic line, so it is written only in bars
 	const std::string& command = cmdInput.inputVec[0];
+	if (!parsingBar) return genError("stray " + command + " command, which writes notes in the melodic lines of bars");
 	const std::string usage = command + " takes in curly brackets a chord with the duration of its notes, the duration of the arpeggio, "
-		"its direction (up, down, updown, or downup), and the octaves it spans (optional), e.g. " + command + " {<c' e' g'>16 4 up}, or " +
-		command + " {c'16:m7 2 updown 2}";
+		"its direction (up, the default, down, updown, or downup), and the octaves it spans (optional), e.g. " + command + " {<c' e' g'>16 4}, or " +
+		command + " {<c'm7>16 2 updown 2}";
 	std::vector<std::string> args;
 	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) args.push_back(plainText(cmdInput.inputVec[i]));
-	if (args.size() < 3 || args.size() > 4) return genError(usage);
+	if (args.size() < 2 || args.size() > 4) return genError(usage);
 	const std::string& chordToken = cmdInput.inputVec[1];
 	// a duration (e.g. 16, or 4. with dots) in units of MINDUR for a whole note, or 0 if it is none
 	auto durationUnits = [](const std::string& str) -> int {
@@ -3315,29 +3613,6 @@ CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 			units += add;
 		}
 		return units;
-	};
-	// a note: its letter and accidentals as written (e.g. ees), its pitch in quarter tones from c (without octave marks, as
-	// transposeNotesOfToken() counts them), its octave marks (' counted up and , down), and the index after it, or false if there
-	// is no note at pos
-	auto readPitch = [](const std::string& str, size_t& pos, std::string& name, int& quarterTones, int& marks) {
-		static const std::map<char, int> semitones = {{'c', 0}, {'d', 2}, {'e', 4}, {'f', 5}, {'g', 7}, {'a', 9}, {'b', 11}};
-		if (pos >= str.size() || semitones.find(str[pos]) == semitones.end()) return false;
-		name = std::string(1, str[pos]);
-		quarterTones = semitones.at(str[pos]) * 2;
-		pos++;
-		while (pos + 1 < str.size() && (str[pos] == 'i' || str[pos] == 'e') && (str[pos+1] == 's' || str[pos+1] == 'h')) {
-			int step = (str[pos+1] == 's' ? 2 : 1);
-			quarterTones += (str[pos] == 'i' ? step : -step);
-			name += str.substr(pos, 2);
-			pos += 2;
-		}
-		marks = 0;
-		while (pos < str.size() && (str[pos] == '\'' || str[pos] == ',')) {
-			quarterTones += (str[pos] == '\'' ? 24 : -24);
-			marks += (str[pos] == '\'' ? 1 : -1);
-			pos++;
-		}
-		return true;
 	};
 	// the marks written after a note (or after a chord): articulations (e.g. -. or ->), which go to every note they are written with,
 	// and sticky marks, which go to the first note: dynamics and hairpins (e.g. \f or \<) and texts (e.g. ^"dolce"), or an error
@@ -3366,34 +3641,34 @@ CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 		}
 		return "";
 	};
-	// the notes of the chord, each with its name, pitch, octave marks, and articulations
+	// the notes of the chord, each with its articulations
 	struct ArpNote {
-		std::string name;
-		int quarterTones;
-		int marks;
+		ChordTone tone;
 		std::string articulations;
 	};
 	std::vector<ArpNote> notes;
 	std::string durationStr, chordArticulations, sticky;
-	int noteUnits = 0;
 	const std::string& chord = args[0];
-	if (startsWith(chord, "<")) {
-		// a chord as it is written, which closes at the last > that is not a hairpin (\>) or an accent (->)
-		size_t close = std::string::npos;
-		for (size_t i = chord.size(); i-- > 1;) {
-			if (chord[i] == '>' && chord[i-1] != '\\' && chord[i-1] != '-') {
-				close = i;
-				break;
-			}
-		}
-		if (close == std::string::npos) return genErrorAt(chordToken, command + ": the chord " + chord + " has no closing >");
-		std::string inner = chord.substr(1, close - 1);
+	if (!startsWith(chord, "<")) {
+		return genErrorAt(chordToken, command + ": " + chord + " is not a chord: it is written in angle brackets, as its notes (e.g. <c' e' g'>16), or as its name (e.g. <c'm7>16)");
+	}
+	size_t close = chordClose(chord);
+	if (close == std::string::npos) return genErrorAt(chordToken, command + ": the chord " + chord + " has no closing >");
+	std::string inner = chord.substr(1, close - 1);
+	std::vector<ChordTone> namedNotes;
+	bool named = false;
+	std::string namedError = namedChordTones(inner, namedNotes, named);
+	if (!namedError.empty()) return genErrorAt(chordToken, command + ": " + chord.substr(0, close + 1) + ": " + namedError);
+	if (named) {
+		for (const ChordTone& tone : namedNotes) notes.push_back(ArpNote{tone, ""});
+	}
+	else {
 		std::istringstream items(inner);
 		std::string item;
 		while (items >> item) {
 			size_t pos = 0;
 			ArpNote note;
-			if (!readPitch(item, pos, note.name, note.quarterTones, note.marks)) {
+			if (!readChordPitch(item, pos, note.tone)) {
 				return genErrorAt(chordToken, command + ": " + item + " is not a note of the chord " + chord);
 			}
 			std::string noteSticky;
@@ -3402,248 +3677,52 @@ CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 			sticky += noteSticky;
 			notes.push_back(note);
 		}
-		if (notes.empty()) return genErrorAt(chordToken, command + ": the chord " + chord + " has no notes");
-		size_t afterDuration = chord.find_first_not_of("0123456789.", close + 1);
-		durationStr = chord.substr(close + 1, (afterDuration == std::string::npos ? chord.size() : afterDuration) - close - 1);
-		noteUnits = durationUnits(durationStr);
-		if (noteUnits == 0) {
-			return genErrorAt(chordToken, command + ": the chord takes the duration of its notes after it, e.g. <c' e' g'>16, not " + (durationStr.empty() ? std::string("none") : durationStr));
-		}
-		std::string wrong = readMarks(chord, afterDuration == std::string::npos ? chord.size() : afterDuration, chord.size(), chordArticulations, sticky);
-		if (!wrong.empty()) return genErrorAt(chordToken, command + ": " + wrong + " can't be written after the chord of an arpeggio, which takes articulations, dynamics, and texts");
 	}
-	else {
-		// a chord by its name: a root, its duration and marks before a colon, and its quality after it (see the help of \arpeggio)
-		size_t pos = 0;
-		std::string rootName;
-		int rootQuarterTones = 0, rootMarks = 0;
-		if (!readPitch(chord, pos, rootName, rootQuarterTones, rootMarks)) {
-			return genErrorAt(chordToken, command + ": " + chord + " is not a chord: it must be in angle brackets (e.g. <c' e' g'>16), or a note with a quality after a colon (e.g. c'16:m7)");
-		}
-		size_t colon = chord.find(':', pos);
-		size_t end = (colon == std::string::npos ? chord.size() : colon);
-		// the duration and the marks, in any order (e.g. cis'-.16 or cis'16-.)
-		std::string rest;
-		while (pos < end) {
-			if (isdigit((unsigned char)chord[pos])) {
-				size_t durationEnd = chord.find_first_not_of("0123456789.", pos);
-				if (durationEnd == std::string::npos || durationEnd > end) durationEnd = end;
-				if (!durationStr.empty()) return genErrorAt(chordToken, command + ": " + chord + " has two durations");
-				durationStr = chord.substr(pos, durationEnd - pos);
-				pos = durationEnd;
-			}
-			else {
-				size_t markEnd = pos;
-				while (markEnd < end && !isdigit((unsigned char)chord[markEnd])) {
-					// (a digit inside a text is part of the text)
-					if ((chord[markEnd] == '^' || chord[markEnd] == '_') && markEnd + 1 < end && chord[markEnd+1] == '"') {
-						size_t closing = chord.find('"', markEnd + 2);
-						markEnd = (closing == std::string::npos ? end : std::min(end, closing + 1));
-					}
-					else markEnd++;
-				}
-				std::string wrong = readMarks(chord, pos, markEnd, chordArticulations, sticky);
-				if (!wrong.empty()) return genErrorAt(chordToken, command + ": " + wrong + " can't be written after the chord of an arpeggio, which takes articulations, dynamics, and texts");
-				pos = markEnd;
-			}
-		}
-		noteUnits = durationUnits(durationStr);
-		if (noteUnits == 0) {
-			return genErrorAt(chordToken, command + ": the chord takes the duration of its notes after its root, e.g. c'16:m7, not " + (durationStr.empty() ? std::string("none") : durationStr));
-		}
-		// the quality: m (minor), an extension (6, 7, 9, 11, or 13, with its 7th and the extensions below it), maj with a 7th or an
-		// extension (a major 7th), sus2 or sus4 (in place of the 3rd), add9, add11, or add13, dim and aug with a tone (5, the
-		// default, 7 for dim, and 9, 11, or 13), which can be more than one, no with a tone it leaves out (3, 5, 7, 9, 11, or 13), which
-		// can be more than one, and inv with the number of the inversion
-		std::string quality = (colon == std::string::npos ? "" : chord.substr(colon + 1));
-		if (colon != std::string::npos && quality.empty()) return genErrorAt(chordToken, command + ": " + chord + " has a colon without a quality after it, e.g. c'16:m7");
-		bool minor = false, majorSeventh = false;
-		int extension = 0, suspended = 0, inversion = 0;
-		std::set<int> added, omitted;
-		// the alterations of tones, in semitones (e.g. 5 -> -1 for dim5), and a diminished 7th
-		std::map<int, int> altered;
-		bool diminishedSeventh = false;
-		// the marks after the quality (e.g. c'16:m7-.), which are part of it as written
-		size_t qualityEnd = quality.find_first_of("-\\^_");
-		std::string qualityMarks = (qualityEnd == std::string::npos ? "" : quality.substr(qualityEnd));
-		quality = quality.substr(0, qualityEnd);
-		std::string wrongMarks = readMarks(qualityMarks, 0, qualityMarks.size(), chordArticulations, sticky);
-		if (!wrongMarks.empty()) return genErrorAt(chordToken, command + ": " + wrongMarks + " can't be written after the chord of an arpeggio, which takes articulations, dynamics, and texts");
-		auto numberAt = [&quality](size_t& at) {
-			size_t numberEnd = quality.find_first_not_of("0123456789", at);
-			if (numberEnd == std::string::npos) numberEnd = quality.size();
-			int value = (numberEnd > at && numberEnd - at <= 2 ? std::stoi(quality.substr(at, numberEnd - at)) : -1);
-			at = numberEnd;
-			return value;
-		};
-		auto qualityError = [&](const std::string& part, const std::string& why) {
-			return genErrorAt(chordToken, command + ": " + chord + ": " + part + " " + why);
-		};
-		size_t at = 0;
-		while (at < quality.size()) {
-			size_t start = at;
-			if (quality.compare(at, 3, "maj") == 0) {
-				at += 3;
-				int value = numberAt(at);
-				if (value != 7 && value != 9 && value != 11 && value != 13) return qualityError(quality.substr(start, at - start), "is not a quality, maj takes a 7th or an extension, e.g. maj7");
-				if (extension > 0) return qualityError(quality.substr(start, at - start), "is a second extension of the chord");
-				majorSeventh = true;
-				extension = value;
-			}
-			else if (quality[at] == 'm') {
-				if (minor) return qualityError("m", "is written twice");
-				if (start > 0) return qualityError("m", "comes first in the quality, e.g. m7");
-				minor = true;
-				at++;
-			}
-			else if (quality.compare(at, 3, "sus") == 0) {
-				at += 3;
-				int value = numberAt(at);
-				if (value != 2 && value != 4) return qualityError(quality.substr(start, at - start), "is not a quality, sus takes 2 or 4");
-				if (suspended > 0) return qualityError(quality.substr(start, at - start), "is a second suspension of the chord");
-				suspended = value;
-			}
-			else if (quality.compare(at, 3, "add") == 0) {
-				at += 3;
-				int value = numberAt(at);
-				if (value != 9 && value != 11 && value != 13) return qualityError(quality.substr(start, at - start), "is not a quality, add takes 9, 11, or 13");
-				added.insert(value);
-			}
-			else if (quality.compare(at, 3, "dim") == 0 || quality.compare(at, 3, "aug") == 0) {
-				bool diminished = (quality[at] == 'd');
-				at += 3;
-				int value = (at < quality.size() && isdigit((unsigned char)quality[at]) ? numberAt(at) : 5);
-				bool valid = (value == 5 || value == 9 || value == 11 || value == 13 || (diminished && value == 7));
-				if (!valid) return qualityError(quality.substr(start, at - start), std::string("is not a quality, ") + (diminished ? "dim takes 5 (the default), 7, 9, 11, or 13" : "aug takes 5 (the default), 9, 11, or 13"));
-				if (diminished && value == 7) {
-					if (diminishedSeventh) return qualityError("dim7", "is written twice");
-					diminishedSeventh = true;
-				}
-				else {
-					if (altered.count(value)) return qualityError(quality.substr(start, at - start), "alters a tone that is altered already");
-					altered[value] = (diminished ? -1 : 1);
-				}
-			}
-			else if (quality.compare(at, 2, "no") == 0) {
-				at += 2;
-				int value = numberAt(at);
-				if (value != 3 && value != 5 && value != 7 && value != 9 && value != 11 && value != 13) {
-					return qualityError(quality.substr(start, at - start), "is not a quality, no takes the tone it leaves out, 3, 5, 7, 9, 11, or 13");
-				}
-				if (omitted.count(value)) return qualityError(quality.substr(start, at - start), "is written twice");
-				omitted.insert(value);
-			}
-			else if (quality.compare(at, 3, "inv") == 0) {
-				at += 3;
-				int value = numberAt(at);
-				if (value < 1) return qualityError(quality.substr(start, at - start), "is not an inversion, inv takes its number, from 1, e.g. inv1");
-				if (inversion > 0) return qualityError(quality.substr(start, at - start), "is a second inversion of the chord");
-				inversion = value;
-			}
-			else if (isdigit((unsigned char)quality[at])) {
-				int value = numberAt(at);
-				if (value != 6 && value != 7 && value != 9 && value != 11 && value != 13) return qualityError(quality.substr(start, at - start), "is not an extension, which is 6, 7, 9, 11, or 13");
-				if (extension > 0) return qualityError(quality.substr(start, at - start), "is a second extension of the chord");
-				extension = value;
-			}
-			else {
-				size_t wordEnd = quality.find_first_of("0123456789", at);
-				return qualityError(quality.substr(at, wordEnd == std::string::npos ? std::string::npos : wordEnd - at),
-						"is not a quality (the qualities are m, an extension (6, 7, 9, 11, 13, or maj7), sus2, sus4, add9, add11, add13, dim, aug, no, and inv, "
-						"see \\help \\arpeggio)");
-			}
-		}
-		if (minor && suspended > 0) return qualityError("sus" + std::to_string(suspended), "can't be in a minor chord, whose 3rd it would take the place of");
-		if (diminishedSeventh && (majorSeventh || (extension >= 7))) return qualityError("dim7", "can't be in a chord that has a 7th of its own");
-		// the tones of the chord: their numbers (3 for the 3rd, also of sus2 and sus4, which take its place), their steps of the scale from
-		// the root (2 for a 3rd), and their semitones
-		struct Tone {
-			int number;
-			int step;
-			int semitones;
-		};
-		std::vector<Tone> tones = {{1, 0, 0}};
-		tones.push_back(suspended == 2 ? Tone{3, 1, 2} : (suspended == 4 ? Tone{3, 3, 5} : Tone{3, 2, minor ? 3 : 4}));
-		tones.push_back({5, 4, 7 + (altered.count(5) ? altered[5] : 0)});
-		if (extension == 6) tones.push_back({6, 5, 9});
-		if (extension >= 7 || diminishedSeventh) tones.push_back({7, 6, diminishedSeventh ? 9 : (majorSeventh ? 11 : 10)});
-		const int upper[3] = {9, 11, 13};
-		const int upperSteps[3] = {8, 10, 12};
-		const int upperSemitones[3] = {14, 17, 21};
-		for (int k = 0; k < 3; k++) {
-			if (extension >= upper[k] || added.count(upper[k]) || altered.count(upper[k])) {
-				tones.push_back({upper[k], upperSteps[k], upperSemitones[k] + (altered.count(upper[k]) ? altered[upper[k]] : 0)});
-			}
-		}
-		// the tones left out (e.g. c'16:9no7 is a 9th without its 7th), which must be in the chord, and not altered
-		for (int number : omitted) {
-			auto toneIt = std::find_if(tones.begin(), tones.end(), [number](const Tone& tone) { return tone.number == number; });
-			if (toneIt == tones.end()) return qualityError("no" + std::to_string(number), "leaves out a tone the chord doesn't have");
-			if (altered.count(number) || (number == 7 && diminishedSeventh)) {
-				return qualityError("no" + std::to_string(number), "leaves out a tone the quality alters");
-			}
-			if (number == 3 && suspended > 0) return qualityError("no3", "leaves out the tone that sus" + std::to_string(suspended) + " puts in place of the 3rd");
-			tones.erase(toneIt);
-		}
-		// spelled from the root, with the letter of the step and the accidentals the semitones need (e.g. a minor 3rd of c is ees)
-		static const std::string letters = "cdefgab";
-		static const int naturalSemitones[7] = {0, 2, 4, 5, 7, 9, 11};
-		int rootLetter = (int)letters.find(rootName[0]);
-		for (const Tone& tone : tones) {
-			// the letter of the step, in the octave of the marks of the root, counted by letters (so the octave of bis is that of b)
-			int letter = rootLetter + tone.step;
-			int marks = rootMarks + letter / 7;
-			int quarterTones = rootQuarterTones + tone.semitones * 2;
-			int natural = naturalSemitones[letter % 7] * 2 + marks * 24;
-			int difference = quarterTones - natural;
-			static const std::map<int, std::string> accidentals = {{-4, "eses"}, {-3, "eseh"}, {-2, "es"}, {-1, "eh"}, {0, ""}, {1, "ih"}, {2, "is"}, {3, "isih"}, {4, "isis"}};
-			auto accidental = accidentals.find(difference);
-			if (accidental == accidentals.end()) return genErrorAt(chordToken, command + ": " + chord + " has a note that can't be spelled");
-			notes.push_back(ArpNote{std::string(1, letters[letter % 7]) + accidental->second, quarterTones, marks, ""});
-		}
-		if (inversion > 0) {
-			if (inversion >= (int)notes.size()) {
-				return qualityError("inv" + std::to_string(inversion), "is more than the chord of " + std::to_string(notes.size()) + " notes has, up to inv" + std::to_string(notes.size() - 1));
-			}
-			// the lowest notes go above the others, each up by as many octaves as it takes to be above the top note (more than one for a
-			// chord wider than an octave, e.g. the root of a 9th chord, whose 9th is above its octave), so the next tone is in the bass
-			int top = notes.back().quarterTones;
-			for (int k = inversion; k < (int)notes.size(); k++) top = std::max(top, notes[k].quarterTones);
-			for (int k = 0; k < inversion; k++) {
-				while (notes[k].quarterTones <= top) {
-					notes[k].quarterTones += 24;
-					notes[k].marks++;
-				}
-				top = notes[k].quarterTones;
-			}
-			std::rotate(notes.begin(), notes.begin() + inversion, notes.end());
-		}
+	if (notes.empty()) return genErrorAt(chordToken, command + ": the chord " + chord + " has no notes");
+	size_t afterDuration = chord.find_first_not_of("0123456789.", close + 1);
+	durationStr = chord.substr(close + 1, (afterDuration == std::string::npos ? chord.size() : afterDuration) - close - 1);
+	int noteUnits = durationUnits(durationStr);
+	if (noteUnits == 0) {
+		return genErrorAt(chordToken, command + ": the chord takes the duration of its notes after it, e.g. " + chord.substr(0, close + 1) + "16, not " +
+				(durationStr.empty() ? std::string("none") : durationStr));
 	}
+	std::string wrong = readMarks(chord, afterDuration == std::string::npos ? chord.size() : afterDuration, chord.size(), chordArticulations, sticky);
+	if (!wrong.empty()) return genErrorAt(chordToken, command + ": " + wrong + " can't be written after the chord of an arpeggio, which takes articulations, dynamics, and texts");
 	// the duration of the arpeggio, which the notes fill
 	int totalUnits = durationUnits(args[1]);
 	if (totalUnits == 0) return genErrorAt(cmdInput.inputVec[2], command + ": the arpeggio lasts a duration, e.g. 4, or 2., not " + args[1]);
 	if (totalUnits % noteUnits != 0) {
 		return genErrorAt(cmdInput.inputVec[2], command + ": notes of " + durationStr + " don't fill a duration of " + args[1] + " exactly");
 	}
-	const std::string& direction = args[2];
-	if (direction != "up" && direction != "down" && direction != "updown" && direction != "downup") {
-		return genErrorAt(cmdInput.inputVec[3], command + ": the direction of an arpeggio is up, down, updown, or downup, not " + direction);
+	// the direction, up if it is left out, and the octaves, which can follow the duration without a direction (e.g. {<c'm>16 2 2})
+	std::string direction = "up";
+	size_t next = 2;
+	if (args.size() > next && !isNumber(args[next])) {
+		direction = args[next];
+		if (direction != "up" && direction != "down" && direction != "updown" && direction != "downup") {
+			return genErrorAt(cmdInput.inputVec[next+1], command + ": the direction of an arpeggio is up, down, updown, or downup, not " + direction);
+		}
+		next++;
 	}
 	int octaves = 1;
-	if (args.size() == 4) {
-		if (!isNumber(args[3]) || std::stoi(args[3]) < 1) return genErrorAt(cmdInput.inputVec[4], command + ": the octaves of an arpeggio are a number, from 1, not " + args[3]);
-		octaves = std::stoi(args[3]);
+	if (args.size() > next) {
+		if (!isNumber(args[next]) || std::stoi(args[next]) < 1) {
+			return genErrorAt(cmdInput.inputVec[next+1], command + ": the octaves of an arpeggio are a number, from 1, not " + args[next]);
+		}
+		octaves = std::stoi(args[next]);
+		next++;
 	}
+	if (args.size() > next) return genErrorAt(cmdInput.inputVec[next+1], command + ": " + args[next] + " is left after the octaves of the arpeggio");
 	// the notes from the lowest up (a chord can be written in any order), an octave higher for every octave after the first
-	std::stable_sort(notes.begin(), notes.end(), [](const ArpNote& a, const ArpNote& b) { return a.quarterTones < b.quarterTones; });
+	std::stable_sort(notes.begin(), notes.end(), [](const ArpNote& a, const ArpNote& b) { return a.tone.quarterTones < b.tone.quarterTones; });
 	std::vector<ArpNote> span;
 	for (int k = 0; k < octaves; k++) {
 		for (const ArpNote& note : notes) {
 			ArpNote higher = note;
-			higher.quarterTones += k * 24;
-			higher.marks += k;
+			higher.tone.quarterTones += k * 24;
+			higher.tone.marks += k;
 			// MIDI notes from 0 to 127, of which c (no octave marks) is 48
-			int midi = higher.quarterTones / 2 + 48;
+			int midi = higher.tone.quarterTones / 2 + 48;
 			if (midi < 0 || midi > 127) return genErrorAt(chordToken, command + ": the arpeggio goes beyond the range of MIDI notes (0 to 127)");
 			span.push_back(higher);
 		}
@@ -3658,7 +3737,7 @@ CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 	int count = totalUnits / noteUnits;
 	for (int k = 0; k < count; k++) {
 		const ArpNote& note = round[k % round.size()];
-		std::string token = note.name + (note.marks > 0 ? std::string(note.marks, '\'') : std::string(-note.marks, ','));
+		std::string token = chordToneText(note.tone);
 		if (k == 0) token += durationStr + sticky;
 		token += note.articulations + chordArticulations;
 		output.push_back(token);
@@ -8415,6 +8494,11 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 		if (spliced != tokens) barLineChanged = true;
 		tokens = spliced;
 	}
+	// the chords written by their names (e.g. <c'm7>4) are the chords of their notes, as the text of the bar has them
+	{
+		std::string chordError = expandNamedChords(tokens);
+		if (!chordError.empty()) return std::make_pair(3, chordError);
+	}
 	// a line with an instrument and maybe a clef, but no notes (e.g. "\\inst \\clef bass")
 	if (tokens.empty()) {
 		return std::make_pair(3, "no notes in the melodic line");
@@ -8814,6 +8898,13 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 					break;
 				}
 			}
+			// a note of a chord after its first one must be a note too (e.g. not x of <c x>4)
+			// (a number is left to the error of digits in a chord, below)
+			if (j > 0 && k >= 8 && !isdigit((unsigned char)subtokens.at(j).at(subtokenNdx))) {
+				const std::string& written = subtokens.at(j);
+				size_t end = written.find_first_of("0123456789>");
+				return std::make_pair(3, written.substr(0, end) + " is not a note, and a chord has notes, e.g. <c' e' g'>4");
+			}
 			if (!foundNotes.at(i)) {
 				// a duration without a note repeats the previous note, as in LilyPond (e.g. after a tie or a slur), but not after a rest
 				if (sharedData.instruments.at(lastInstrumentIndex).isRhythm() || isLastNoteTied || lastMidiNote > -1) {
@@ -8859,7 +8950,10 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 					}
 				}
 				else {
-					return std::make_pair(3, (std::string)"first character must be a note or a chord opening symbol (<), not \"" + subtokens.at(j).at(subtokenNdx) + (std::string)"\"");
+					// (a note of a chord after its first one has no < before it, so its first character is at 0, e.g. x of <c x>4)
+					const std::string& wrongToken = subtokens.at(j);
+					size_t wrongNdx = (subtokenNdx < wrongToken.size() ? subtokenNdx : 0);
+					return std::make_pair(3, (std::string)"first character must be a note or a chord opening symbol (<), not \"" + wrongToken.substr(wrongNdx, 1) + (std::string)"\"");
 				}
 			}
 			for (k = 0; k < subtokens.at(j).size(); k++) {

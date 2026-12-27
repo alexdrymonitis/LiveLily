@@ -1,14 +1,18 @@
 \arpeggio, or \arp, writes the notes of a chord one after
-the other, as notes of a melodic line. It takes in curly
-brackets the chord with the duration of its notes, the
-duration of the arpeggio, its direction, and the number
-of octaves it spans (optional, 1 by default):
+the other, as notes of a melodic line, so it is written
+only in the melodic lines of bars, as \euclide and \apply.
+It takes in curly brackets the chord with the duration of
+its notes, the duration of the arpeggio, its direction
+(optional, up by default), and the number of octaves it
+spans (optional, 1 by default):
 
-\inst1 \arp {<c' e' g'>16 4 up} \arp {c'16:m7 2 updown 2}
+\inst1 \arp {<c' e' g'>16 4} \arp {<c'm7>16 2 updown 2}
 
 The first one gives c'16 e' g' c', four 16ths that fill a
 quarter. The notes must fill the duration exactly, or it
-is an error (both durations can have dots, e.g. 4.).
+is an error (both durations can have dots, e.g. 4.). The
+octaves can follow the duration without a direction, e.g.
+\arp {<c'm>16 2 2}.
 
 The directions are up, from the lowest note, down, from
 the highest, updown, up and down again, and downup, down
@@ -17,16 +21,32 @@ go round the notes as many times as the duration needs.
 With more octaves, the notes are repeated an octave
 higher for every octave after the first.
 
-The chord is written as a chord, in any order of its
-notes, or by its name: a root with the duration of the
-notes, and the quality after a colon:
+The chord is written in angle brackets, as any chord, with
+its notes in any order, or by its name: a root and a
+quality after it, with the duration after the brackets:
 
-\arp {c'16:m7 4 up}
+\arp {<c'm7dim5>16 4}
 
-A root alone is a major chord (c'16 is c' e' g'). The
-quality is made of these, in this order:
+A chord by its name can be written in any melodic line
+too, where it is the chord of its notes:
 
-m       a minor chord
+\inst1 <c'm7>4 <fmaj7>4 <gsus4>8 <g7>8 <c'maj>4
+
+A number after the name is the octaves the chord spans (1
+by default): its notes spread evenly from the bass to as
+many octaves above it, in their order from the bass, each
+above the one before, in the octave nearest its place:
+
+\inst1 <cmin 2>4 <cmin 3>4 <c'm7 2>4
+
+gives <c ees' g'>4 <c ees' g''>4 <c' ees' g'' bes''>4.
+
+The quality is made of these, in this order:
+
+maj     a major chord (a root alone, <c'>, is one note)
+m, min  a minor chord
+5       the root and its perfect 5th alone (<b5> is
+        <b fis'>), which takes no other quality but inv
 6, 7    a 6th, or a 7th (b7)
 9       a 9th, with the 7th (also 11 and 13, with the
         extensions below them)
@@ -42,23 +62,28 @@ inv1    the first inversion, up to the number of notes of
 
 The 3rd is major, unless m makes it minor, and every
 altered tone is written, as more than one dim or aug can
-be, e.g. c'16:m7dim is a half diminished chord (a minor
-7th with a diminished 5th), and c'16:mdim5dim7 a
-diminished 7th chord. More than one no can be written too,
-e.g. c'16:9dim5no7 is c' e' ges' d'' (a 9th with a
-diminished 5th, without the 7th), and what no leaves out
-must be in the chord, and not altered. An inversion puts
-the lowest notes above the others, so the next tone is in
-the bass, even in a chord wider than an octave. The notes
-are spelled from the root (the minor 3rd of c is ees).
+be, e.g. <c'm7dim> is a half diminished chord (a minor 7th
+with a diminished 5th), and <c'mdim5dim7> a diminished 7th
+chord. More than one no can be written too, e.g.
+<c'9dim5no7> is c' e' ges' d'' (a 9th with a diminished
+5th, without the 7th), and what no leaves out must be in
+the chord, and not altered. An inversion puts the lowest
+notes above the others, so the next tone is in the bass,
+even in a chord wider than an octave. The notes are
+spelled from the root (the minor 3rd of c is ees).
 
 A dynamic, a hairpin, or a text is written once, and goes
 to the first note, as they are sticky, and articulations
 go to every note they are written with, or to every note,
-when they are written after the chord or the root:
+when they are written after the chord:
 
-\arp {<c'\f-. ees'-. g'-!>16 4 up}
-\arp {cis'-.16 4 up}
+\arp {<c'\f-. ees'-. g'-!>16 4}
+\arp {<cis'm>16-. 4}
 
-\arp gives notes, so it can also be printed, or kept in a
-string (e.g. \var notes "{\arp {c'8 2 up}}").
+An arpeggio can be kept in a string, in a variable of the
+bar it is written in, as the string runs \arp:
+
+\bar 1 {
+	\var notes "{\arp {<c'maj>8 2}}"
+	\inst1 \notes r2
+}
