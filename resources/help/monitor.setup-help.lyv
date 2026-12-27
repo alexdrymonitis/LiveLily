@@ -17,6 +17,24 @@ path in a string, a preset, and a bank), loaded at once:
 
 \monitor.setup {\violin "~/sf2/FluidR3_GM.sf2" 40}
 
+The SoundFont can go through a stack of Pyo, written after
+it: classes of Pyo, or ugens, with the most notes their
+tone generators play at once after them (those of the
+instrument by default). The tone generators are layered
+with the SoundFont, and the filters and effects process
+both, e.g. a reverb in the headphones only:
+
+\ugen headverb {freeverb}
+\monitor.setup {\violin "~/sf2/FluidR3_GM.sf2" 40 \headverb}
+\monitor.setup {\violin "~/sf2/GM.sf2" 40 sine freeverb 2}
+
+The stack is made again every time the instrument is
+monitored, so changes to its ugens are heard the next
+time. The SoundFont takes one of the 8 stack slots, which
+the SoundFonts of instruments that go through their
+stacks take too, until it is set up without a stack, or
+off.
+
 off gives the instrument its own sound in the monitor
 again:
 
@@ -29,6 +47,7 @@ written with or without a backslash.
 Errors worth knowing: a name that is not an instrument, a
 ugen without a tone generator, a number of notes that is
 not from 1 to 32, a SoundFont file or preset that doesn't
-exist, and monitoring with a ugen that has been removed.
+exist, a class of Pyo that doesn't exist, no stack slot
+left, and monitoring with a ugen that has been removed.
 
 See also \help \monitor.

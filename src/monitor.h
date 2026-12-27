@@ -17,5 +17,7 @@ struct MonitorRequest {
 	std::map<int, std::string> pyoTwins;
 	// the instruments monitored with a sound of their own (see \monitor.setup), whose twins play only the sound above
 	std::vector<int> setups;
+	// and those whose stacks have envelopes, which every note starts (see \env)
+	std::vector<int> envelopes;
 	int midiPort = -1;
 };

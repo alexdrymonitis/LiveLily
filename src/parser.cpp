@@ -5523,7 +5523,9 @@ CmdOutput Session::cmdMonitor(CmdInput& cmdInput, int lineNum, int numLines)
 		for (auto& twin : monitorSoundFontTwins) {
 			if (!monitorStackSlots.count(twin.first)) sharedData.soundFonts.setDestination(twin.second, destination);
 		}
-		for (auto& setup : monitorSetupSoundFonts) sharedData.soundFonts.setDestination(setup.second, destination);
+		for (auto& setup : monitorSetupSoundFonts) {
+			if (!monitorSetupSlots.count(setup.first)) sharedData.soundFonts.setDestination(setup.second, destination);
+		}
 #ifdef USEPYO
 		for (const std::string& twin : monitorPyoTwins) sharedData.pyo.eval("_livelily_stack_out_('" + twin + "', " + std::to_string(destination) + ")");
 #endif
@@ -11172,9 +11174,11 @@ CmdOutput Session::monitorSetup(std::vector<std::string> args)
 	int index = instIt->second;
 	Instrument& inst = sharedData.instruments[index];
 	// the SoundFont of a setup before, which the next setup with a SoundFont gets again
+	// and the stack slot it went through, if it had effects
 	auto releaseSoundFont = [&]() {
 		auto handle = monitorSetupSoundFonts.find(index);
 		if (handle != monitorSetupSoundFonts.end()) sharedData.soundFonts.release(handle->second);
+		freeMonitorSetupSlot(index);
 	};
 	if (args[1] == "off") {
 		if (args.size() > 2) return genErrorAt(args[2], "\\monitor.setup with off takes nothing else");
@@ -11202,22 +11206,46 @@ CmdOutput Session::monitorSetup(std::vector<std::string> args)
 	if (path.size() < 3 || path.front() != '"' || path.back() != '"') {
 		return genErrorAt(args[1], args[1] + " is not a ugen, or a SoundFont in a string: " + usage);
 	}
-	if (args.size() > 4) return genErrorAt(args[4], "\\monitor.setup with a SoundFont takes its path, preset, and bank, and nothing else");
 	path = path.substr(1, path.size() - 2);
 	if (startsWith(path, "~")) path = homeDirectory() + path.substr(1);
 	else if (!std::filesystem::path(path).is_absolute()) path = (std::filesystem::path(dataDirectory) / path).string();
+	// the preset and the bank, the numbers right after the path, and then the stack the SoundFont goes through: classes of Pyo and
+	// ugens (e.g. freeverb, or \headverb), whose tone generators are layered with the SoundFont, and the most notes they play at once
+	// after them (those of the instrument by default)
 	int preset = 0, bank = 0;
-	if (args.size() > 2) {
-		if (!isNumber(args[2]) || std::stoi(args[2]) < 0 || std::stoi(args[2]) > 127) {
-			return genErrorAt(args[2], "the SoundFont preset must be a number from 0 to 127, not " + args[2]);
+	size_t at = 2;
+	if (args.size() > at && (isNumber(args[at]) || isFloat(args[at]))) {
+		if (!isNumber(args[at]) || std::stoi(args[at]) < 0 || std::stoi(args[at]) > 127) {
+			return genErrorAt(args[at], "the SoundFont preset must be a number from 0 to 127, not " + args[at]);
 		}
-		preset = std::stoi(args[2]);
+		preset = std::stoi(args[at++]);
+		if (args.size() > at && (isNumber(args[at]) || isFloat(args[at]))) {
+			if (!isNumber(args[at]) || std::stoi(args[at]) < 0 || std::stoi(args[at]) > 16383) {
+				return genErrorAt(args[at], "the SoundFont bank must be a number from 0 to 16383, not " + args[at]);
+			}
+			bank = std::stoi(args[at++]);
+		}
 	}
-	if (args.size() > 3) {
-		if (!isNumber(args[3]) || std::stoi(args[3]) < 0 || std::stoi(args[3]) > 16383) {
-			return genErrorAt(args[3], "the SoundFont bank must be a number from 0 to 16383, not " + args[3]);
+	std::vector<std::string> classes(args.begin() + at, args.end());
+	int voices = 0;
+	if (!classes.empty() && (isNumber(classes.back()) || isFloat(classes.back()))) {
+		const std::string& given = classes.back();
+		if (!isNumber(given) || std::stoi(given) < 1 || std::stoi(given) > 32) {
+			return genErrorAt(given, "the most notes the stack of the SoundFont plays at once must be a whole number between 1 and 32, not " + given);
 		}
-		bank = std::stoi(args[3]);
+		voices = std::stoi(given);
+		classes.pop_back();
+		if (classes.empty()) return genErrorAt(given, "\\monitor.setup takes the most notes after the classes of Pyo or the ugens the SoundFont goes through, e.g. \\monitor.setup {" + instName + " \"piano.sf2\" 0 freeverb 3}");
+	}
+	if (!classes.empty()) {
+#ifdef USEPYO
+		// checked now, and resolved again every time the instrument is monitored, so that a ugen is copied as it is then
+		ResolvedStages resolved;
+		CmdOutput checked = resolveStackClasses(classes, resolved);
+		if (checked.errorCode == 3) return checked;
+#else
+		return genError("a SoundFont goes through a stack with Python and pyo, which this LiveLily is built without");
+#endif
 	}
 	// loaded now, as loading a file takes time, on a channel of its own that plays to the monitor
 	startSoundStream();
@@ -11226,11 +11254,32 @@ CmdOutput Session::monitorSetup(std::vector<std::string> args)
 	std::string error = sharedData.soundFonts.assign(path, bank, preset, handle, sampleRate);
 	if (handle >= 0) monitorSetupSoundFonts[index] = handle;
 	if (!error.empty()) return genErrorAt(args[1], error);
-	error = sharedData.soundFonts.setDestination(handle, monitorOut);
+	// with a stack, the SoundFont goes through a stack slot of its own, kept for the next time, at the level of the stack (see
+	// routeSoundFont()), and without one it plays to the monitor
+	int destination = monitorOut;
+	if (!classes.empty()) {
+		auto slot = monitorSetupSlots.find(index);
+		if (slot == monitorSetupSlots.end()) {
+			auto free = std::find(soundFontSlots.begin(), soundFontSlots.end(), false);
+			if (free == soundFontSlots.end()) {
+				sharedData.soundFonts.release(handle);
+				return genError("the SoundFont can't go through a stack: the SoundFonts of " + std::to_string(SoundFontPlayer::stackSlots) +
+						" instruments, and of their sounds in the monitor, go through stacks already, which is the most");
+			}
+			*free = true;
+			slot = monitorSetupSlots.emplace(index, (int)(free - soundFontSlots.begin())).first;
+		}
+		destination = SoundFontPlayer::toStack + slot->second;
+	}
+	else freeMonitorSetupSlot(index);
+	error = sharedData.soundFonts.setDestination(handle, destination);
 	if (!error.empty()) return genError(error);
+	if (!classes.empty()) sharedData.soundFonts.setLevel(handle, 100);
 	sharedData.soundFonts.setBendRange(handle, inst.bendRange);
 	MonitorSetup setup;
 	setup.soundFont = true;
+	setup.classes = classes;
+	setup.voices = voices;
 	monitorSetups[index] = setup;
 	return CmdOutput();
 }
@@ -11279,6 +11328,32 @@ CmdOutput Session::monitorBarLoop(const std::string& barLoopName, int loopIndex,
 					int handle = monitorSetupSoundFonts[index];
 					sharedData.soundFonts.setBendRange(handle, inst.bendRange);
 					request.soundFontTwins[index] = handle;
+#ifdef USEPYO
+					// the stack the SoundFont goes through, made again every time, so that its ugens are copied as they are now, with the SoundFont
+					// as its first stage, reading the stack slot of the setup, and its tone generators, which play the notes too (see MonitorRequest)
+					if (!setup->second.classes.empty()) {
+						const std::string twinName = monitorTwinName(inst.getName());
+						int voices = (setup->second.voices > 0 ? setup->second.voices : (inst.pyoStack.empty() ? 1 : inst.pyoVoices));
+						ResolvedStages resolved;
+						CmdOutput checked = resolveStackClasses(setup->second.classes, resolved);
+						if (checked.errorCode == 3) return genError("\\" + inst.getName() + " can't play in the monitor: " + checked.errorStr);
+						sharedData.pyo.eval("_livelily_stack_remove_('" + twinName + "')");
+						int input = sharedData.pyo.soundFontInput() + monitorSetupSlots[index] * 2;
+						std::string answer = sharedData.pyo.eval("_livelily_stack_soundfont_('" + twinName + "', " + std::to_string(input) + ", " + std::to_string(voices) + ")");
+						if (startsWith(answer, "error: ")) return genError("\\" + inst.getName() + " can't play in the monitor: " + answer.substr(7));
+						std::vector<Instrument::PyoStage> stack;
+						CmdOutput built = addResolvedStages(twinName, stack, resolved, voices, false);
+						if (built.errorCode == 3) return genError("\\" + inst.getName() + " can't play in the monitor: " + built.errorStr);
+						sharedData.pyo.eval("_livelily_stack_out_('" + twinName + "', " + std::to_string(monitorOut) + ")");
+						monitorPyoTwins.insert(twinName);
+						request.pyoTwins[index] = twinName;
+						for (const auto& values : resolved.values) {
+							for (const auto& value : values) {
+								if (!envelopesIn(value.second).empty()) request.envelopes.push_back(index);
+							}
+						}
+					}
+#endif
 				}
 				else {
 #ifdef USEPYO
@@ -11292,6 +11367,11 @@ CmdOutput Session::monitorBarLoop(const std::string& barLoopName, int loopIndex,
 					if (startsWith(answer, "error: ")) return genError("\\" + inst.getName() + " can't play in the monitor: " + answer.substr(7));
 					monitorPyoTwins.insert(twinName);
 					request.pyoTwins[index] = twinName;
+					for (const Instrument::PyoStage& stage : ugens[setup->second.ugen].stages) {
+						for (const auto& value : stage.values) {
+							if (!envelopesIn(value.second).empty()) request.envelopes.push_back(index);
+						}
+					}
 #endif
 				}
 				request.setups.push_back(index);

@@ -3288,6 +3288,12 @@ void Session::removeInstrument(int instNdx)
 			else setupSoundFonts[newIndex(handle.first)] = handle.second;
 		}
 		monitorSetupSoundFonts = std::move(setupSoundFonts);
+		std::map<int, int> setupSlots;
+		for (auto& slot : monitorSetupSlots) {
+			if (slot.first == instNdx) soundFontSlots[slot.second] = false;
+			else setupSlots[newIndex(slot.first)] = slot.second;
+		}
+		monitorSetupSlots = std::move(setupSlots);
 		std::map<int, MonitorSetup> setups;
 		for (auto& setup : monitorSetups) {
 			if (setup.first != instNdx) setups[newIndex(setup.first)] = setup.second;

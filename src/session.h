@@ -383,15 +383,26 @@ class Session
 		std::set<std::string> monitorPyoTwins;
 		// a sound of its own that an instrument is monitored with, in place of a twin of its own sound (see \monitor.setup): a ugen, whose
 		// stack is copied when it is monitored, with the most notes it plays at once (0 for those of the instrument), or a SoundFont
+		// a SoundFont can go through a stack (classes of Pyo and ugens, whose tone generators are layered with it), in a stack slot
 		struct MonitorSetup {
 			std::string ugen;
 			int voices = 0;
 			bool soundFont = false;
+			std::vector<std::string> classes;
 		};
 		std::map<int, MonitorSetup> monitorSetups;
 		// the handles of the SoundFonts of the setups, by instrument, kept for the next setup with a SoundFont
 		std::map<int, int> monitorSetupSoundFonts;
 		CmdOutput monitorSetup(std::vector<std::string> args);
+		// the stack slots of the SoundFonts of the setups that go through stacks, by instrument
+		std::map<int, int> monitorSetupSlots;
+		void freeMonitorSetupSlot(int index)
+		{
+			auto slot = monitorSetupSlots.find(index);
+			if (slot == monitorSetupSlots.end()) return;
+			soundFontSlots[slot->second] = false;
+			monitorSetupSlots.erase(slot);
+		}
 		static std::string monitorTwinName(const std::string& instName) { return "_livelily_monitor_" + instName; }
 		CmdOutput cmdMonitor(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput monitorBarLoop(const std::string& barLoopName, int loopIndex, const std::vector<std::string>& args);

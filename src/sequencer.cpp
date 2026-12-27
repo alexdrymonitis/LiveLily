@@ -1790,11 +1790,27 @@ void Sequencer::monitorBarLine(int64_t barStart)
 					if (soundFont != monitor.request.soundFontTwins.end()) twin.setSoundFontChannel(soundFont->second);
 					if (pyo != monitor.request.pyoTwins.end()) twin.setName(pyo->second);
 					// a sound of its own for the monitor plays in place of the sound of the instrument, a SoundFont or a stack
+					// (a SoundFont that goes through a stack plays on its own twin, and the tone generators of the stack on another, which
+					// plays the notes to Pyo, as the SoundFont, the first stage of the stack, takes no notes from Pyo)
 					if (std::find(monitor.request.setups.begin(), monitor.request.setups.end(), index) != monitor.request.setups.end()) {
 						bool soundFontSetup = (soundFont != monitor.request.soundFontTwins.end());
+						bool pyoSetup = (pyo != monitor.request.pyoTwins.end());
+						bool hasEnvelopes = (std::find(monitor.request.envelopes.begin(), monitor.request.envelopes.end(), index) != monitor.request.envelopes.end());
+						if (soundFontSetup && pyoSetup) {
+							Instrument generators = twin;
+							generators.setMidi(false);
+							generators.setSoundFontChannel(-1);
+							generators.setSendToPython(true);
+							// the envelopes of the stack, which every note starts, if it has any (see \env)
+							generators.pyoEnvelopes = hasEnvelopes;
+							monitor.twins.emplace(-1 - index, std::move(generators));
+						}
 						twin.setMidi(soundFontSetup);
 						if (soundFontSetup) twin.setSendMIDI(true);
-						else twin.setSoundFontChannel(-1);
+						else {
+							twin.setSoundFontChannel(-1);
+							twin.pyoEnvelopes = hasEnvelopes;
+						}
 						twin.setSendToPython(!soundFontSetup);
 					}
 					if (soundFont == monitor.request.soundFontTwins.end() && pyo == monitor.request.pyoTwins.end()) {
