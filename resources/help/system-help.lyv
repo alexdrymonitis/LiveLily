@@ -11,8 +11,17 @@ that holds a string can be the command:
 \var dir "~/Documents"
 \system "ls {\dir}"
 
-The output can be used as the argument of another
-command. For example, the line below prints the current
-date to the traceback area:
+The output is a string for every line it has, which can
+be the argument of another command. For example, the line
+below prints the current date to the traceback area:
 
 \print \system "date"
+
+An output of many lines can be stored in a list, with a
+string for every line, e.g. the files of a directory:
+
+\list files \system "ls ~/samples"
+\print \files.2
+
+A variable holds one value, so it takes an output of one
+line only.

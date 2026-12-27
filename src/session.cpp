@@ -1785,17 +1785,48 @@ std::string Session::storeList(std::string str, int lineNum, int numLines)
 		}
 		item.clear();
 	};
-	int quoteDepth = 0;
-	for (size_t ci = 0; ci < str.size(); ci++) {
-		char c = str[ci];
-		if (c == '"') inQuotes = stepQuotes(str, ci, quoteDepth);
-		if (!inQuotes && (isspace((unsigned char)c) || c == '{' || c == '}')) {
-			endItem();
-			continue;
+	// a command (e.g. \system "ls", or \add {1 2}) is evaluated, with its argument, or what is in the curly brackets after it, as anywhere
+	// a command is an argument, and its values are items (e.g. the lines of \system, see cmdSystem()), while names of every kind stay as
+	// they are written (e.g. a bar, a function, or a variable, whose value is read when the item is used)
+	auto commandAt = [this](const std::string& token) {
+		if (token.size() < 2 || token[0] != '\\') return false;
+		std::string base = token.substr(0, token.find('.'));
+		return commandTable().count(base) > 0 && nameKind(base) == NameKind::none;
+	};
+	std::vector<std::string> tokens = tokenizeLine(str);
+	for (size_t t = 0; t < tokens.size(); t++) {
+		if (!commandAt(tokens[t])) continue;
+		std::vector<std::string> command = {tokens[t]};
+		size_t end = t + 1;
+		if (end < tokens.size() && tokens[end] == "{") {
+			int depth = 0;
+			size_t close = end;
+			for (; close < tokens.size(); close++) {
+				if (tokens[close] == "{") depth++;
+				else if (tokens[close] == "}" && --depth == 0) break;
+			}
+			if (close >= tokens.size()) break;
+			command.insert(command.end(), tokens.begin() + end, tokens.begin() + close + 1);
+			end = close + 1;
 		}
-		item += c;
+		else if (end < tokens.size() && tokens[end] != "}") {
+			command.push_back(tokens[end]);
+			end++;
+		}
+		CmdOutput evaluated = evalArgs(command, lineNum, numLines);
+		if (evaluated.errorCode == 3) return evaluated.errorStr;
+		tokens.erase(tokens.begin() + t, tokens.begin() + end);
+		tokens.insert(tokens.begin() + t, evaluated.outputVec.begin(), evaluated.outputVec.end());
+		t += evaluated.outputVec.size();
+		t--;
 	}
-	endItem();
+	// the items, separated by white space and curly brackets, a string being one item with its quotes
+	for (const std::string& token : tokens) {
+		if (token == "{" || token == "}") continue;
+		item = token;
+		endItem();
+	}
+	(void)inQuotes;
 	return error;
 }
 

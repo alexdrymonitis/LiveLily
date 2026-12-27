@@ -27,6 +27,17 @@ items of another list, copied:
 
 \list allbars \bars
 \list copy \name
+\list files \system "ls ~/samples"
+
+In curly brackets, a command gives its values as items too,
+with its argument, or what is in the curly brackets after
+it, while names (of bars, functions, lists, or variables)
+stay as they are written:
+
+\list mixed {1 \add {2 3} \system "ls ~/samples"}
+
+A list alone gives its items, e.g. \print \name prints
+them all.
 
 An item is retrieved with its index (1-based), after a dot.
 When used as an argument to another command, it is replaced

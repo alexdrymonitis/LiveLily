@@ -7551,7 +7551,17 @@ CmdOutput Session::cmdSystem(CmdInput& cmdInput, int lineNum, int numLines)
 	if (cmdInput.inputVec.size() != 2 || !isQuoted(cmdInput.inputVec[1])) {
 		return genError("\\system takes a shell command in a string, e.g. \\system \"echo foo\"");
 	}
-	return genOutput(systemCommandOutput(plainText(cmdInput.inputVec[1])));
+	// its output is a string for every line (e.g. the files of \system "ls", which \list takes as its items), without the new line
+	// at its end, and nothing for no output
+	std::string text = systemCommandOutput(plainText(cmdInput.inputVec[1]));
+	CmdOutput cmdOutput = CmdOutput();
+	std::istringstream lines(text);
+	std::string line;
+	while (std::getline(lines, line)) {
+		if (!line.empty() && line.back() == '\r') line.pop_back();
+		cmdOutput.outputVec.push_back("\"" + line + "\"");
+	}
+	return cmdOutput;
 }
 
 //--------------------------------------------------------------
@@ -11941,7 +11951,10 @@ std::pair<bool, CmdOutput> Session::isList(std::vector<std::string>& originalCom
 					commands.push_back(originalCommands[i]);
 				}
 			}
+			// a list alone gives its items (e.g. \print \files), as it does as an argument of a function
 			if (commands.size() < 2) {
+				const std::list<std::string>& items = listMap[lastListIndex];
+				cmdOutput.outputVec.assign(items.begin(), items.end());
 				return std::make_pair(listExists, cmdOutput);
 			}
 			if (hasDot && (commands[1] == "append" || commands[1] == "insert" || commands[1] == "index" || commands[1] == "remove" || commands[1] == "clear" || commands[1] == "len")) {
