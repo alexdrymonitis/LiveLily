@@ -14,12 +14,35 @@ is an error (both durations can have dots, e.g. 4.). The
 octaves can follow the duration without a direction, e.g.
 \arp {<c'm>16 2 2}.
 
-The directions are up, from the lowest note, down, from
-the highest, updown, up and down again, and downup, down
-and up again (without the turning notes twice), and they
-go round the notes as many times as the duration needs.
+The duration of the arpeggio is sticky, as that of a
+chord, so a note after it without a duration takes it:
+\arp {<c'm7>16 2} r is followed by a half rest.
+
+The directions are the modes of arp of Tidal Cycles. They
+go round the notes as many times as the duration needs,
+here on <c' e' g' b'>:
+
+up           from the lowest note       c e g b
+down         from the highest           b g e c
+updown       up and down again, without the turning
+             notes twice                c e g b g e
+downup       down and up again          b g e c e g
+up&down      up and down, with the turning notes
+             twice                      c e g b b g e c
+down&up      down and up, as up&down    b g e c c e g b
+converge     from the outer notes in    c b e g
+diverge      from the inner notes out   g e b c
+disconverge  in and out again, without the turning
+             notes twice                c b e g e b
+pinkyup      every note and the top     c b e b g b
+pinkyupdown  pinkyup up and down        c b e b g b g b e b
+thumbup      the bottom before every
+             other note                 c e c g c b
+thumbupdown  thumbup up and down        c e c g c b c g c e
+
 With more octaves, the notes are repeated an octave
-higher for every octave after the first.
+higher for every octave after the first, and the modes go
+over all of them.
 
 The chord is written in angle brackets, as any chord, with
 its notes in any order, or by its name: a root and a

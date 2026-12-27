@@ -2750,8 +2750,8 @@ const std::map<std::string, std::vector<std::string>>& Session::melodicKeywords(
 {
 	static const std::map<std::string, std::vector<std::string>> keywords = {
 		{"\\apply", {"norests", "wrap"}},
-		{"\\arp", {"up", "down", "updown", "downup"}},
-		{"\\arpeggio", {"up", "down", "updown", "downup"}},
+		{"\\arp", arpeggioDirections()},
+		{"\\arpeggio", arpeggioDirections()},
 	};
 	return keywords;
 }
@@ -3557,6 +3557,38 @@ static size_t chordClose(const std::string& token)
 }
 
 //--------------------------------------------------------------
+void Session::stickyArpeggioDurations(std::vector<std::string>& tokens)
+{
+	// the duration an arpeggio carries on its last note (see cmdArpeggio()) goes to the next note, rest, or chord of the line that has
+	// no duration of its own (e.g. r, c'-., or <c e>~), after the pitch and its octave marks, or after the closing angle bracket
+	std::string pending;
+	for (std::string& token : tokens) {
+		size_t mark = token.find(arpeggioDurationMark);
+		if (mark != std::string::npos) {
+			pending = token.substr(mark + 1);
+			token.erase(mark);
+			continue;
+		}
+		if (pending.empty() || token.empty()) continue;
+		size_t end = 0;
+		if (token[0] == '<') {
+			end = token.find('>');
+			if (end == std::string::npos) continue;
+			end++;
+		}
+		else if (std::string("abcdefgrs").find(token[0]) != std::string::npos) {
+			end = 1;
+			while (end + 1 < token.size() && (token[end] == 'i' || token[end] == 'e') && (token[end+1] == 's' || token[end+1] == 'h')) end += 2;
+			while (end < token.size() && (token[end] == '\'' || token[end] == ',')) end++;
+		}
+		// a command, a curly bracket, or anything else that is not a note waits for the note after it
+		else continue;
+		if (end >= token.size() || !isdigit((unsigned char)token[end])) token.insert(end, pending);
+		pending.clear();
+	}
+}
+
+//--------------------------------------------------------------
 std::string Session::expandNamedChords(std::vector<std::string>& tokens)
 {
 	// the chords written by their names in a melodic line (e.g. <c'm7>4) become the chords of their notes (<c' ees' g' bes'>4)
@@ -3580,19 +3612,28 @@ std::string Session::expandNamedChords(std::vector<std::string>& tokens)
 }
 
 //--------------------------------------------------------------
+const std::vector<std::string>& Session::arpeggioDirections()
+{
+	// the directions of \arpeggio, the modes of arp of Tidal Cycles (see cmdArpeggio()), for its errors, colors, and completion
+	static const std::vector<std::string> directions = {"up", "down", "updown", "downup", "up&down", "down&up", "converge", "diverge",
+		"disconverge", "pinkyup", "pinkyupdown", "thumbup", "thumbupdown"};
+	return directions;
+}
+
+//--------------------------------------------------------------
 CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	// \arpeggio (or \arp) {chord duration [direction] [octaves]}: the notes of a chord, one after the other, as notes of LiveLily
 	// the chord is written in angle brackets with the duration of its notes after it, as its notes (e.g. <c' e' g'>16), or as its name,
 	// a root and a quality (e.g. <c'm7inv1>16, see namedChordTones()); the duration is that of the arpeggio (e.g. 4 for a quarter),
-	// which the notes must fill exactly; the direction is up (the default), down, updown, or downup (the last two without repeating
-	// their turning notes), and the octaves (from 1, the default) repeat the chord an octave higher every time; dynamics, hairpins,
+	// which the notes must fill exactly; the direction is up (the default), or another mode of arp of Tidal Cycles (see the round
+	// below, and arpeggioDirections()), and the octaves (from 1, the default) repeat the chord an octave higher every time; dynamics, hairpins,
 	// and texts are sticky, so they go to the first note, and articulations go to every note they are written with (to all, after
 	// the chord), as \euclide and \apply, it writes notes of a melodic line, so it is written only in bars
 	const std::string& command = cmdInput.inputVec[0];
 	if (!parsingBar) return genError("stray " + command + " command, which writes notes in the melodic lines of bars");
 	const std::string usage = command + " takes in curly brackets a chord with the duration of its notes, the duration of the arpeggio, "
-		"its direction (up, the default, down, updown, or downup), and the octaves it spans (optional), e.g. " + command + " {<c' e' g'>16 4}, or " +
+		"its direction (up by default, or another mode, see \\help \\arpeggio), and the octaves it spans (optional), e.g. " + command + " {<c' e' g'>16 4}, or " +
 		command + " {<c'm7>16 2 updown 2}";
 	std::vector<std::string> args;
 	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) args.push_back(plainText(cmdInput.inputVec[i]));
@@ -3699,8 +3740,11 @@ CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 	size_t next = 2;
 	if (args.size() > next && !isNumber(args[next])) {
 		direction = args[next];
-		if (direction != "up" && direction != "down" && direction != "updown" && direction != "downup") {
-			return genErrorAt(cmdInput.inputVec[next+1], command + ": the direction of an arpeggio is up, down, updown, or downup, not " + direction);
+		const std::vector<std::string>& directions = arpeggioDirections();
+		if (std::find(directions.begin(), directions.end(), direction) == directions.end()) {
+			std::string names;
+			for (size_t i = 0; i < directions.size(); i++) names += (i == 0 ? "" : (i + 1 == directions.size() ? ", or " : ", ")) + directions[i];
+			return genErrorAt(cmdInput.inputVec[next+1], command + ": the direction of an arpeggio is " + names + ", not " + direction);
 		}
 		next++;
 	}
@@ -3727,12 +3771,62 @@ CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 			span.push_back(higher);
 		}
 	}
-	// the order of a round of the notes, which repeats, and without the turning notes twice for updown and downup
-	std::vector<ArpNote> round = span;
-	if (direction == "down" || direction == "downup") std::reverse(round.begin(), round.end());
-	if ((direction == "updown" || direction == "downup") && round.size() > 2) {
-		for (size_t k = round.size() - 1; k-- > 1;) round.push_back(round[k]);
+	// the order of a round of the notes, which repeats (the modes of arp of Tidal Cycles): up and down, updown and downup, which
+	// don't repeat their turning notes, up&down and down&up, which do, converge (from the outer notes in), diverge (from the inner
+	// notes out), disconverge (in and out again, without its turning notes twice), pinkyup (every note followed by the top note) and
+	// thumbup (the bottom note before every other note), and pinkyupdown and thumbupdown, which go back down without their turning
+	// notes twice
+	auto reversed = [](std::vector<ArpNote> v) { std::reverse(v.begin(), v.end()); return v; };
+	// a round and then back, without the first and the last note of the way back, which are the turning notes
+	auto andBack = [&reversed](const std::vector<ArpNote>& v) {
+		std::vector<ArpNote> out = v;
+		std::vector<ArpNote> back = reversed(v);
+		if (back.size() > 2) out.insert(out.end(), back.begin() + 1, back.end() - 1);
+		return out;
+	};
+	// a round that goes back without its last note on the way up and on the way back, as Tidal's pinkyupdown and thumbupdown
+	auto initAndBack = [&reversed](const std::vector<ArpNote>& v) {
+		if (v.size() < 2) return v;
+		std::vector<ArpNote> out(v.begin(), v.end() - 1);
+		std::vector<ArpNote> back = reversed(v);
+		out.insert(out.end(), back.begin(), back.end() - 1);
+		return out;
+	};
+	std::vector<ArpNote> converge;
+	for (size_t lo = 0, hi = span.size(); lo < hi;) {
+		converge.push_back(span[lo++]);
+		if (lo < hi) converge.push_back(span[--hi]);
 	}
+	std::vector<ArpNote> pinky, thumb;
+	for (size_t k = 0; k + 1 < span.size(); k++) {
+		pinky.push_back(span[k]);
+		pinky.push_back(span.back());
+	}
+	for (size_t k = 1; k < span.size(); k++) {
+		thumb.push_back(span.front());
+		thumb.push_back(span[k]);
+	}
+	if (span.size() < 2) pinky = thumb = span;
+	std::vector<ArpNote> round = span;
+	if (direction == "down") round = reversed(span);
+	else if (direction == "updown") round = andBack(span);
+	else if (direction == "downup") round = andBack(reversed(span));
+	else if (direction == "up&down") {
+		round = span;
+		std::vector<ArpNote> back = reversed(span);
+		round.insert(round.end(), back.begin(), back.end());
+	}
+	else if (direction == "down&up") {
+		round = reversed(span);
+		round.insert(round.end(), span.begin(), span.end());
+	}
+	else if (direction == "converge") round = converge;
+	else if (direction == "diverge") round = reversed(converge);
+	else if (direction == "disconverge") round = andBack(converge);
+	else if (direction == "pinkyup") round = pinky;
+	else if (direction == "pinkyupdown") round = initAndBack(pinky);
+	else if (direction == "thumbup") round = thumb;
+	else if (direction == "thumbupdown") round = initAndBack(thumb);
 	std::vector<std::string> output;
 	int count = totalUnits / noteUnits;
 	for (int k = 0; k < count; k++) {
@@ -3742,6 +3836,9 @@ CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 		token += note.articulations + chordArticulations;
 		output.push_back(token);
 	}
+	// the duration of the arpeggio is sticky, as that of a chord, so a note without a duration after it takes it (e.g. r of
+	// \arp {<cm7>16 2} r is r2), which the last note carries to the melodic line (see stickyArpeggioDurations())
+	output.back() += std::string(1, arpeggioDurationMark) + args[1];
 	return genOutput(output);
 }
 
@@ -8496,6 +8593,7 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 	}
 	// the chords written by their names (e.g. <c'm7>4) are the chords of their notes, as the text of the bar has them
 	{
+		stickyArpeggioDurations(tokens);
 		std::string chordError = expandNamedChords(tokens);
 		if (!chordError.empty()) return std::make_pair(3, chordError);
 	}

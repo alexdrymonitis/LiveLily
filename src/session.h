@@ -578,8 +578,12 @@ class Session
 		CmdOutput cmdOttava(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdCluster(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines);
+		static const std::vector<std::string>& arpeggioDirections();
 		// the chords written by their names in a melodic line (e.g. <c'm7>4) as the chords of their notes, or an error
 		std::string expandNamedChords(std::vector<std::string>& tokens);
+		// the duration of an arpeggio, which its last note carries after this mark, given to the note after it that has none
+		static constexpr char arpeggioDurationMark = '\x06';
+		void stickyArpeggioDurations(std::vector<std::string>& tokens);
 		CmdOutput cmdTranspose(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdClef(CmdInput& cmdInput, int lineNum, int numLines);
 		CmdOutput cmdEuclide(CmdInput& cmdInput, int lineNum, int numLines);

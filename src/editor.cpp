@@ -4748,9 +4748,10 @@ void Editor::updateCompletions()
 	if (pos > commentStartOf(str)) return;
 	// in LiveLily, names of bars and loops can have hyphens (e.g. \1-4, or the bars of \bars, like \name-1), so they are part of a word
 	// (suggestions appear only after a backslash, so a hyphen of an articulation, e.g. c4-., is never part of one)
-	// in Python a hyphen is the minus sign
+	// in Python a hyphen is the minus sign; and an ampersand is part of a word in LiveLily too, as of the directions up&down and down&up
+	// of \arpeggio
 	bool lilyNames = (thisLang == 0);
-	auto isWordChar = [lilyNames](char c) { return isalnum((unsigned char)c) || c == '_' || (lilyNames && c == '-'); };
+	auto isWordChar = [lilyNames](char c) { return isalnum((unsigned char)c) || c == '_' || (lilyNames && (c == '-' || c == '&')); };
 	// no suggestions with the cursor in the middle of a word
 	if (pos < (int)str.size() && isWordChar(str[pos])) return;
 	int start = pos;
