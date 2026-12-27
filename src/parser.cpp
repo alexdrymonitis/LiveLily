@@ -2750,6 +2750,7 @@ const std::map<std::string, std::vector<std::string>>& Session::melodicKeywords(
 {
 	static const std::map<std::string, std::vector<std::string>> keywords = {
 		{"\\apply", {"norests", "wrap"}},
+		{"\\expand", {"notes"}},
 		{"\\arp", arpeggioDirections()},
 		{"\\arpeggio", arpeggioDirections()},
 	};
@@ -6795,7 +6796,49 @@ CmdOutput Session::cmdExpand(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	CmdOutput cmdOutput = CmdOutput();
 	if (cmdInput.inputVec.size() == 1) {
-		return genError("\\expand takes at least one argument, a bar name to expand");
+		return genError("\\expand takes at least one argument, a bar name to expand, or a chord by its name");
+	}
+	// a chord by its name, with or without angle brackets, and the octaves it spans after it (e.g. \expand {c'm7dim5 2}), gives the chord
+	// of its notes, as it is in a melodic line (see namedChordTones()), e.g. <c' ees' ges' bes'>, which takes the duration before it,
+	// or the duration and the marks after the angle brackets (e.g. \expand <c'm7>4-.)
+	{
+		std::vector<std::string> args(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
+		if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
+		// notes after it gives the notes of the chord, one after the other, without the angle brackets (e.g. for \apply)
+		bool asNotes = (args.size() >= 2 && args.back() == "notes");
+		if (asNotes) args.pop_back();
+		if (!args.empty() && args.size() <= 2) {
+			// in angle brackets, what follows them (a duration and marks, e.g. <c'm7>4-.) stays after the chord
+			std::string name = plainText(args[0]);
+			std::string after;
+			if (startsWith(name, "<")) {
+				size_t close = chordClose(name);
+				if (close != std::string::npos) {
+					after = name.substr(close + 1);
+					name = name.substr(1, close - 1);
+				}
+			}
+			std::vector<ChordTone> notes;
+			bool named = false;
+			std::string error = namedChordTones(name + (args.size() == 2 ? " " + args[1] : ""), notes, named);
+			if (named) {
+				if (!error.empty()) return genErrorAt(args[0], "\\expand: <" + name + ">: " + error);
+				// the notes, with what followed the angle brackets (a duration and marks) on the first one
+				if (asNotes) {
+					std::vector<std::string> output;
+					for (const ChordTone& tone : notes) output.push_back(chordToneText(tone));
+					output.front() += after;
+					return genOutput(output);
+				}
+				std::string chord = "<";
+				for (size_t i = 0; i < notes.size(); i++) chord += (i ? " " : "") + chordToneText(notes[i]);
+				return genOutput(chord + ">" + after);
+			}
+			// a number after a name that is not a chord (e.g. a note without a quality)
+			if ((asNotes || (args.size() == 2 && isNumber(args[1]))) && !startsWith(args[0], "\\")) {
+				return genErrorAt(args[0], "\\expand: " + args[0] + " is not a chord by its name, a root and a quality, e.g. \\expand {c'm7 2}");
+			}
+		}
 	}
 	for (size_t i = 1; i < cmdInput.inputVec.size(); i++) {
 		if (cmdInput.inputVec[i] == "|") {

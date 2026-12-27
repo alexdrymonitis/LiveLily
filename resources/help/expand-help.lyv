@@ -17,5 +17,30 @@ The | separators are kept as they are. A variable that
 holds the name of a bar or loop can also be expanded this
 way.
 
+\expand also takes a chord by its name, a root and a
+quality (see \help \arpeggio), with or without angle
+brackets, and the octaves it spans after it (1 by
+default), and gives the chord of its notes:
+
+\print \expand c'mdim5
+\print \expand {c'7dim5add11 2}
+
+prints <c' ees' ges'> and <c' e' ges' bes'' f'''>. In a
+melodic line it is the chord, which takes the duration of
+the note before it, or the duration and the marks written
+after its angle brackets:
+
+\inst1 \expand <c'm7>4-. \expand {cmin 2} \expand <g7>2
+
+With notes after the chord, \expand gives its notes one
+after the other, without the angle brackets, e.g. to apply
+them to the rhythm of a bar (see \help \apply):
+
+\print \expand {c'm7 2 notes}
+\inst1 \apply {\1.\inst1 \expand {c'm7 notes} wrap}
+
+prints c' ees' g'' bes''. A duration after the angle
+brackets goes to the first note, which the others take.
+
 \expand takes at least one argument, otherwise it throws
 an error.
