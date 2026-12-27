@@ -39,6 +39,9 @@ stay as they are written:
 A list alone gives its items, e.g. \print \name prints
 them all.
 
+A list without items is empty, for items to be appended
+later, e.g. \list found, then \found.append 3.
+
 An item is retrieved with its index (1-based), after a dot.
 When used as an argument to another command, it is replaced
 by the item, so the line below prints e':

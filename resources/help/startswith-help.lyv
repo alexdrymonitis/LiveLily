@@ -1,0 +1,21 @@
+\startswith gives 1 if a value starts with another, and 0
+if it doesn't, and \endswith if it ends with it. They take
+the two values in curly brackets, the value first:
+
+\print \startswith {"piano.sf2" "pi"}
+
+prints 1. The values are compared as they are written,
+without quotes, letter by letter, so capital letters count
+(".SF2" doesn't end with ".sf2"), and numbers are compared
+as text (125 ends with 25).
+
+The result is the condition of \if, e.g. to keep only the
+SoundFonts of a directory in a list:
+
+\list files \system "ls ~/sf2"
+\list sf2s
+\files.traverse {
+	\if \endswith {$ ".sf2"} \then {\sf2s.append $}
+}
+
+See also \help equal, and \help if.

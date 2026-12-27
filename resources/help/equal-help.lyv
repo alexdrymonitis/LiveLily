@@ -28,4 +28,7 @@ The result is the condition of \if, e.g.
 
 \if \greater {$# 2} \then { \print "more than two arguments" }
 
+\startswith and \endswith give whether a value starts, or
+ends, with another (see \help startswith).
+
 See \help if.

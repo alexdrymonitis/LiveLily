@@ -114,6 +114,8 @@
 \equal           % whether values are equal
 \greater         % whether a value is greater
 \less            % whether a value is less
+\startswith      % whether a value starts with another
+\endswith        % whether a value ends with another
 \repeat          % runs lines a number of times
 \break           % ends a loop
 \continue        % goes on with the next round of a loop

@@ -2776,6 +2776,8 @@ const std::unordered_map<std::string, Session::CommandEntry>& Session::commandTa
 		{"\\equal", {&Session::cmdCompare, {ArgsMode::values}}},
 		{"\\greater", {&Session::cmdCompare, {ArgsMode::values}}},
 		{"\\less", {&Session::cmdCompare, {ArgsMode::values}}},
+		{"\\startswith", {&Session::cmdCompare, {ArgsMode::values}}},
+		{"\\endswith", {&Session::cmdCompare, {ArgsMode::values}}},
 		{"\\repeat", {&Session::cmdRepeat, {ArgsMode::raw}}},
 		{"\\break", {&Session::cmdBreak, {ArgsMode::values}}},
 		{"\\continue", {&Session::cmdContinue, {ArgsMode::values, true}}},
@@ -4378,15 +4380,17 @@ CmdOutput Session::cmdCompare(CmdInput& cmdInput, int lineNum, int numLines)
 {
 	// \equal {a b} gives 1 if a and b are equal, and 0 otherwise, as numbers if both are numbers (so 2 equals 2.0), and otherwise
 	// as they are written, without quotes; \greater {a b} gives 1 if a is greater than b, and \less {a b} if it is less, and they
-	// compare numbers only; the result is a value, e.g. the condition of \if (see cmdIf())
+	// compare numbers only; \startswith {a b} and \endswith {a b} give 1 if a starts, or ends, with b, as they are written, without
+	// quotes (e.g. \endswith {$ ".sf2"}); the result is a value, e.g. the condition of \if (see cmdIf())
 	const std::string& command = cmdInput.inputVec[0];
 	// at the start of a line, the curly brackets are in the arguments
 	std::vector<std::string> args(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
 	if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = std::vector<std::string>(args.begin() + 1, args.end() - 1);
 	// (a command inside them takes the value after it as its argument, so it goes last, e.g. \equal {insert \editor.mode})
 	if (args.size() != 2) {
-		return genError(command + " takes two values in curly brackets, e.g. " + command + " {\\x 3}, and a command that takes an argument "
-				"goes last, e.g. \\equal {insert \\editor.mode}");
+		bool affix = (command == "\\startswith" || command == "\\endswith");
+		return genError(command + " takes two values in curly brackets, e.g. " + command + (affix ? " {$ \".sf2\"}" : " {\\x 3}") +
+				", and a command that takes an argument goes last, e.g. \\equal {insert \\editor.mode}");
 	}
 	auto unquoted = [&](const std::string& s) { return isQuoted(s) ? s.substr(1, s.size() - 2) : s; };
 	std::string a = unquoted(args[0]), b = unquoted(args[1]);
@@ -4394,6 +4398,12 @@ CmdOutput Session::cmdCompare(CmdInput& cmdInput, int lineNum, int numLines)
 	bool result = false;
 	if (command == "\\equal") {
 		result = (numbers ? std::stod(a) == std::stod(b) : a == b);
+	}
+	else if (command == "\\startswith") {
+		result = (a.compare(0, b.size(), b) == 0 && a.size() >= b.size());
+	}
+	else if (command == "\\endswith") {
+		result = (a.size() >= b.size() && a.compare(a.size() - b.size(), b.size(), b) == 0);
 	}
 	else {
 		if (!numbers) return genErrorAt((isNumber(a) || isFloat(a)) ? args[1] : args[0], command + " compares numbers, not " + a + " and " + b);
@@ -6705,8 +6715,10 @@ CmdOutput Session::cmdList(CmdInput& cmdInput, int lineNum, int numLines)
 	if (cmdInput.inputVec.size() < 2) {
 		return genError("\\list takes a name as an argument");
 	}
+	// a list without items is made empty, to append items to it later (e.g. \list found, and \found.append in a traverse)
 	if (cmdInput.inputVec.size() < 3) {
-		return genError("\\list must be assigned at least one item, inside curly brackets");
+		cmdInput.inputVec.push_back("{");
+		cmdInput.inputVec.push_back("}");
 	}
 	// inside a function, a list is local to its call, as a variable is, and is removed when the function ends (see FunctionListsFrame)
 	// unless the function declares its name global (\global l), when the list is the global one, which \list makes again
