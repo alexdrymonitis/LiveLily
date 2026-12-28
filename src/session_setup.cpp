@@ -261,6 +261,8 @@ void Session::setup(Color foreground)
 	// arguments
 	commandsMap[livelily]['a']["all"] = Colors::skyBlue;
 	commandsMap[livelily]['a']["alto"] = Colors::skyBlue;
+	commandsMap[livelily]['a']["arp"] = Colors::skyBlue;
+	commandsMap[livelily]['a']["arpeggio"] = Colors::skyBlue;
 	commandsMap[livelily]['b']["barcount"] = Colors::skyBlue;
 	commandsMap[livelily]['b']["barstart"] = Colors::skyBlue;
 	commandsMap[livelily]['b']["bass"] = Colors::skyBlue;

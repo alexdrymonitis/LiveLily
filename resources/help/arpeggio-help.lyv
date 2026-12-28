@@ -64,9 +64,11 @@ above the one before, in the octave nearest its place:
 
 gives <c ees' g'>4 <c ees' g''>4 <c' ees' g'' bes''>4.
 
-The quality is made of these, in this order:
+The quality is made of modifiers, separated by dots, as in
+LilyPond (a dot can be left out where nothing else can be
+read, e.g. m7), m or min first:
 
-maj     a major chord (a root alone, <c'>, is one note)
+maj     a major chord (a root alone, <c'> is one note)
 m, min  a minor chord
 5       the root and its perfect 5th alone (<b5> is
         <b fis'>), which takes no other quality but inv
@@ -74,22 +76,26 @@ m, min  a minor chord
 9       a 9th, with the 7th (also 11 and 13, with the
         extensions below them)
 maj7    a major 7th (also maj9, maj11, and maj13)
-sus2    a 2nd in place of the 3rd (and sus4, a 4th)
-add9    a 9th without the 7th (also add11 and add13)
+5-, 5+  the 5th lowered (diminished) or raised (augmented),
+        also 9-, 9+, 11+, 13- (a tone added on its own)
 dim     a diminished 5th, or dim with the tone it lowers:
         dim5, dim7 (a diminished 7th), dim9, dim11, dim13
 aug     an augmented 5th, or aug5, aug9, aug11, or aug13
-no7     without its 7th (also no3, no5, no9, no11, no13)
+sus2    a 2nd in place of the 3rd (and sus4, a 4th)
+add9    a 9th without the 7th (also add11 and add13)
+^7      without its 7th, as no7 (also 3, 5, 9, 11, 13)
 inv1    the first inversion, up to the number of notes of
         the chord minus one (inv3 for a 7th chord)
+/ees    the bass note: a tone of the chord is put in the
+        bass (as an inversion), and another note is added
+        below the chord, only its name counts
 
 The 3rd is major, unless m makes it minor, and every
-altered tone is written, as more than one dim or aug can
-be, e.g. <c'm7dim> is a half diminished chord (a minor 7th
-with a diminished 5th), and <c'mdim5dim7> a diminished 7th
-chord. More than one no can be written too, e.g.
-<c'9dim5no7> is c' e' ges' d'' (a 9th with a diminished
-5th, without the 7th), and what no leaves out must be in
+altered tone is written, e.g. <c'm7.5-> is a half
+diminished chord (a minor 7th with a diminished 5th), and
+<c'm.5-.dim7> a diminished 7th chord. The same chord can
+be written in more ways, e.g. <c'm.5-.9^7/ees> and
+<c'm.dim5.9.no7.inv1>. What ^ or no leaves out must be in
 the chord, and not altered. An inversion puts the lowest
 notes above the others, so the next tone is in the bass,
 even in a chord wider than an octave. The notes are

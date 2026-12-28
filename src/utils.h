@@ -96,6 +96,16 @@ inline bool endsWith(std::string_view a, std::string_view b)
 	return a.compare(a.size() - b.size(), b.size(), b) == 0;
 }
 
+// whether the > at i of str closes a chord: not after a backslash (a diminuendo, \>) or a hyphen (an accent, ->), but inside a chord
+// a hyphen after a digit lowers a tone of a chord by its name (e.g. <c'm.5->), as no note in a chord has a duration (insideChord)
+inline bool chordClosesAt(std::string_view str, size_t i, bool insideChord)
+{
+	if (i == 0) return true;
+	if (str[i-1] == '\\') return false;
+	if (str[i-1] == '-') return insideChord && i >= 2 && str[i-2] >= '0' && str[i-2] <= '9';
+	return true;
+}
+
 // replace all occurrences of a in str with b
 // the search starts over from the beginning after every replacement
 // so e.g. replacing two spaces with one collapses any number of spaces to one

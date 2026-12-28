@@ -565,7 +565,16 @@ char Editor::bracketAt(const std::string& str, int pos, const std::vector<bool>&
 	if (c == '{' || c == '}' || c == '[' || c == ']' || c == '(' || c == ')') return c;
 	if (thisLang == 0) {
 		if (c == '<' && !(pos > 0 && str[pos-1] == '\\')) return c;
-		if (c == '>' && !(pos > 0 && (str[pos-1] == '\\' || str[pos-1] == '-'))) return c;
+		if (c == '>') {
+			// whether a chord is open before it, for a > after a lowered tone of a chord by its name (e.g. <c'm.5->), see chordClosesAt()
+			int depth = 0;
+			for (int k = 0; k < pos; k++) {
+				if (k >= (int)code.size() || !code[k]) continue;
+				if (str[k] == '<' && !(k > 0 && str[k-1] == '\\')) depth++;
+				else if (str[k] == '>' && depth > 0 && chordClosesAt(str, k, true)) depth--;
+			}
+			if (chordClosesAt(str, pos, depth > 0) && pos > 0) return c;
+		}
 	}
 	return 0;
 }
@@ -5329,7 +5338,7 @@ std::pair<int, std::string> Editor::bracketErrorSpan(const std::string& text, co
 			if (!isCode(i)) continue;
 			char c = text[i];
 			bool chordOpen = (c == '<' && !(i > 0 && text[i-1] == '\\'));
-			bool chordClose = (c == '>' && !(i > 0 && (text[i-1] == '\\' || text[i-1] == '-')));
+			bool chordClose = (c == '>' && i > 0 && chordClosesAt(text, i, !open.empty() && text[open.back()] == '<'));
 			if (c == '[' || c == '{' || chordOpen) open.push_back(i);
 			else if (c == ']' || c == '}' || chordClose) {
 				char opening = (c == ']' ? '[' : (c == '}' ? '{' : '<'));

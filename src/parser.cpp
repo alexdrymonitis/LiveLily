@@ -97,7 +97,7 @@ static void compactNotes(std::vector<std::string>& tokens)
 			if (c == '"') inText = !inText;
 			if (inText) continue;
 			if (c == '<' && (i == 0 || token[i-1] != '\\')) chordDepth++;
-			else if (c == '>' && chordDepth > 0 && token[i-1] != '\\' && token[i-1] != '-') chordDepth--;
+			else if (c == '>' && chordDepth > 0 && chordClosesAt(token, i, true)) chordDepth--;
 			else if (chordDepth == 0 && durationStart == std::string::npos && isdigit((unsigned char)c) && (i == 0 || token[i-1] != '-')) {
 				durationStart = i;
 				durationEnd = token.find_first_not_of("0123456789.", i);
@@ -1333,8 +1333,9 @@ std::vector<std::string> Session::tokenizeLine(const std::string& input, std::ve
 			else if (input[i] == '<' && (i < input.size()-1 && !isspace((unsigned char)input[i+1])) && (i == 0 || input[i-1] != '\\')) {
 				isChord = true;
 			}
-			// a '>' after a backslash or a hyphen is a diminuendo (\>) or an accent (->), not a chord closing
-			else if (input[i] == '>' && (i == 0 || (input[i-1] != '\\' && input[i-1] != '-'))) {
+			// a '>' after a backslash or a hyphen is a diminuendo (\>) or an accent (->), not a chord closing, but in a chord a hyphen after
+			// a digit lowers a tone of a chord by its name (e.g. <c'm.5->)
+			else if (input[i] == '>' && chordClosesAt(input, i, isChord)) {
 				isChord = false;
 			}
 		}
@@ -2750,7 +2751,7 @@ const std::map<std::string, std::vector<std::string>>& Session::melodicKeywords(
 {
 	static const std::map<std::string, std::vector<std::string>> keywords = {
 		{"\\apply", {"norests", "wrap"}},
-		{"\\expand", {"notes"}},
+		{"\\expand", expandWords()},
 		{"\\arp", arpeggioDirections()},
 		{"\\arpeggio", arpeggioDirections()},
 	};
@@ -3341,8 +3342,9 @@ static std::string namedChordTones(const std::string& inner, std::vector<ChordTo
 	size_t pos = 0;
 	ChordTone root;
 	if (!readChordPitch(name, pos, root)) return "";
-	// a single note, alone or with its marks, or notes written out
-	if (pos >= name.size() || std::string("-\\^_").find(name[pos]) != std::string::npos) return "";
+	// a single note, alone or with its marks, or notes written out (^ followed by a tone is a quality, e.g. <c'^5>, and by a text a mark)
+	if (pos >= name.size() || std::string("-\\_").find(name[pos]) != std::string::npos) return "";
+	if (name[pos] == '^' && !(pos + 1 < name.size() && isdigit((unsigned char)name[pos+1]))) return "";
 	bool numbered = (words.size() == 2 && words[1].find_first_not_of("0123456789") == std::string::npos);
 	if (words.size() == 2 && !numbered) return "";
 	named = true;
@@ -3351,7 +3353,15 @@ static std::string namedChordTones(const std::string& inner, std::vector<ChordTo
 		octaves = (words[1].size() <= 2 ? std::stoi(words[1]) : 0);
 		if (octaves < 1 || octaves > 10) return words[1] + " is not a number of octaves, which the chord spans after its name, from 1, e.g. <" + name + " 2>";
 	}
-	const std::string quality = name.substr(pos);
+	// the quality, and the bass note after a / (e.g. c'm7/ees), whose name counts, without its octave
+	std::string quality = name.substr(pos);
+	std::string bassName;
+	size_t slash = quality.find('/');
+	if (slash != std::string::npos) {
+		bassName = quality.substr(slash + 1);
+		quality = quality.substr(0, slash);
+		if (bassName.empty()) return "/ takes the bass note after it, e.g. <c'm7/ees>";
+	}
 	bool minor = false, majorSeventh = false, majorTriad = false, power = false;
 	int extension = 0, suspended = 0, inversion = 0;
 	std::set<int> added, omitted;
@@ -3365,10 +3375,28 @@ static std::string namedChordTones(const std::string& inner, std::vector<ChordTo
 		at = numberEnd;
 		return value;
 	};
+	// the modifiers, separated by dots, as in LilyPond (e.g. m.5-.9), where a dot can be left out if nothing else can be read (e.g. m7)
 	size_t at = 0;
+	bool firstModifier = true;
 	while (at < quality.size()) {
+		if (quality[at] == '.') {
+			at++;
+			continue;
+		}
 		size_t start = at;
-		if (quality.compare(at, 3, "maj") == 0) {
+		bool first = firstModifier;
+		firstModifier = false;
+		// ^ removes the tone after it, as no does (e.g. 9^7 is a 9th without its 7th)
+		if (quality[at] == '^') {
+			at++;
+			int value = numberAt(at);
+			if (value != 3 && value != 5 && value != 7 && value != 9 && value != 11 && value != 13) {
+				return quality.substr(start, at - start) + " is not a quality, ^ takes the tone it leaves out, 3, 5, 7, 9, 11, or 13";
+			}
+			if (omitted.count(value)) return "the " + std::to_string(value) + (value == 3 ? "rd" : "th") + " is left out twice";
+			omitted.insert(value);
+		}
+		else if (quality.compare(at, 3, "maj") == 0) {
 			at += 3;
 			if (at >= quality.size() || !isdigit((unsigned char)quality[at])) {
 				if (majorTriad || extension > 0 || minor) return "maj, a major triad, can't be written with m, min, or an extension";
@@ -3386,7 +3414,7 @@ static std::string namedChordTones(const std::string& inner, std::vector<ChordTo
 			bool longForm = (quality.compare(at, 3, "min") == 0 && !(at + 3 < quality.size() && quality[at+3] == 'v'));
 			std::string written = (longForm ? "min" : "m");
 			if (minor) return "a minor 3rd (m or min) is written twice";
-			if (start > 0) return written + " comes first in the quality, e.g. " + written + "7";
+			if (!first) return written + " comes first in the quality, e.g. " + written + "7";
 			minor = true;
 			at += written.size();
 		}
@@ -3424,7 +3452,7 @@ static std::string namedChordTones(const std::string& inner, std::vector<ChordTo
 			if (value != 3 && value != 5 && value != 7 && value != 9 && value != 11 && value != 13) {
 				return quality.substr(start, at - start) + " is not a quality, no takes the tone it leaves out, 3, 5, 7, 9, 11, or 13";
 			}
-			if (omitted.count(value)) return quality.substr(start, at - start) + " is written twice";
+			if (omitted.count(value)) return "the " + std::to_string(value) + (value == 3 ? "rd" : "th") + " is left out twice";
 			omitted.insert(value);
 		}
 		else if (quality.compare(at, 3, "inv") == 0) {
@@ -3436,6 +3464,18 @@ static std::string namedChordTones(const std::string& inner, std::vector<ChordTo
 		}
 		else if (isdigit((unsigned char)quality[at])) {
 			int value = numberAt(at);
+			// a tone lowered or raised by a semitone, with - or + after it (e.g. 5- for a diminished 5th, 5+ for an augmented one, 9- for a
+			// flat 9th), as dim and aug do
+			if (at < quality.size() && (quality[at] == '-' || quality[at] == '+')) {
+				bool lowered = (quality[at] == '-');
+				at++;
+				if (value != 5 && value != 9 && value != 11 && value != 13) {
+					return quality.substr(start, at - start) + " is not a quality, - and + lower and raise the 5, 9, 11, or 13 (and dim7 is a diminished 7th)";
+				}
+				if (altered.count(value)) return quality.substr(start, at - start) + " alters a tone that is altered already";
+				altered[value] = (lowered ? -1 : 1);
+				continue;
+			}
 			// 5, the root and its perfect 5th alone (e.g. <b5> is b fis')
 			if (value == 5) {
 				if (power) return "5 is written twice";
@@ -3449,8 +3489,8 @@ static std::string namedChordTones(const std::string& inner, std::vector<ChordTo
 		else {
 			size_t wordEnd = quality.find_first_of("0123456789", at);
 			return quality.substr(at, wordEnd == std::string::npos ? std::string::npos : wordEnd - at) +
-				" is not a quality (the qualities are m or min, maj, 5, an extension (6, 7, 9, 11, 13, or maj7), sus2, sus4, add9, add11, add13, dim, aug, no, "
-				"and inv, see \\help \\arpeggio)";
+				" is not a quality (the qualities are m or min, maj, 5, an extension (6, 7, 9, 11, 13, or maj7), a tone lowered or raised (5-, 5+, 9-, 9+, 11+, "
+				"13-), sus2, sus4, add9, add11, add13, dim, aug, no or ^ with a tone, inv, and a bass note after /, separated by dots, see \\help \\arpeggio)";
 		}
 	}
 	if (power && (minor || majorTriad || majorSeventh || extension > 0 || suspended > 0 || !added.empty() || !altered.empty() || diminishedSeventh || !omitted.empty())) {
@@ -3483,9 +3523,11 @@ static std::string namedChordTones(const std::string& inner, std::vector<ChordTo
 	// the tones left out (e.g. <c'9no7> is a 9th without its 7th), which must be in the chord, and not altered
 	for (int number : omitted) {
 		auto toneIt = std::find_if(tones.begin(), tones.end(), [number](const Tone& tone) { return tone.number == number; });
-		if (toneIt == tones.end()) return "no" + std::to_string(number) + " leaves out a tone the chord doesn't have";
-		if (altered.count(number) || (number == 7 && diminishedSeventh)) return "no" + std::to_string(number) + " leaves out a tone the quality alters";
-		if (number == 3 && suspended > 0) return "no3 leaves out the tone that sus" + std::to_string(suspended) + " puts in place of the 3rd";
+		auto ordinal = [](int value) { return std::to_string(value) + (value == 3 ? "rd" : "th"); };
+		const std::string left = "the " + ordinal(number) + " that is left out";
+		if (toneIt == tones.end()) return left + " is not in the chord";
+		if (altered.count(number) || (number == 7 && diminishedSeventh)) return left + " is altered by the quality";
+		if (number == 3 && suspended > 0) return left + " is the " + (suspended == 2 ? "2nd" : "4th") + " that sus" + std::to_string(suspended) + " puts in its place";
 		tones.erase(toneIt);
 	}
 	// spelled from the root, with the letter of the step and the accidentals the semitones need (e.g. a minor 3rd of c is ees)
@@ -3503,6 +3545,32 @@ static std::string namedChordTones(const std::string& inner, std::vector<ChordTo
 		auto accidental = accidentals.find(difference);
 		if (accidental == accidentals.end()) return "it has a note that can't be spelled";
 		notes.push_back(ChordTone{std::string(1, letters[letter % 7]) + accidental->second, quarterTones, marks});
+	}
+	// the bass note after /: a tone of the chord is put in the bass, as an inversion (e.g. <c'm/ees> is <c'm.inv1>), and another note is
+	// added below the chord
+	if (!bassName.empty()) {
+		size_t bassPos = 0;
+		ChordTone bass;
+		if (!readChordPitch(bassName, bassPos, bass) || bassPos != bassName.size()) return bassName + " is not a note, / takes the bass note, e.g. <c'm7/ees>";
+		if (inversion > 0) return "/" + bassName + " and inv" + std::to_string(inversion) + " both put a note in the bass, which only one of them can";
+		int pitchClass = ((bass.quarterTones % 24) + 24) % 24;
+		int tone = -1;
+		for (size_t k = 0; k < notes.size(); k++) {
+			if ((((notes[k].quarterTones % 24) + 24) % 24) == pitchClass) {
+				tone = (int)k;
+				break;
+			}
+		}
+		if (tone > 0) inversion = tone;
+		else if (tone < 0) {
+			int lowest = notes[0].quarterTones;
+			for (const ChordTone& note : notes) lowest = std::min(lowest, note.quarterTones);
+			// in the octave just below the lowest note of the chord
+			int shift = (int)std::floor((double)(lowest - 1 - bass.quarterTones) / 24.0);
+			bass.quarterTones += shift * 24;
+			bass.marks += shift;
+			notes.insert(notes.begin(), bass);
+		}
 	}
 	if (inversion > 0) {
 		if (inversion >= (int)notes.size()) {
@@ -3553,8 +3621,13 @@ static std::string chordToneText(const ChordTone& tone)
 // or an accent (->), or npos
 static size_t chordClose(const std::string& token)
 {
-	for (size_t i = token.size(); i-- > 1;) {
-		if (token[i] == '>' && token[i-1] != '\\' && token[i-1] != '-') return i;
+	// the first > from the start that is not a hairpin, or an accent of a note in the chord (e.g. <c'-> e'>), while a - after a digit
+	// lowers a tone of a chord by its name (e.g. <c'm.5->4->)
+	for (size_t i = 1; i < token.size(); i++) {
+		if (token[i] != '>') continue;
+		if (token[i-1] == '\\') continue;
+		if (token[i-1] == '-' && !(i >= 2 && isdigit((unsigned char)token[i-2]))) continue;
+		return i;
 	}
 	return std::string::npos;
 }
@@ -3612,6 +3685,85 @@ std::string Session::expandNamedChords(std::vector<std::string>& tokens)
 		token = chord + token.substr(close);
 	}
 	return "";
+}
+
+//--------------------------------------------------------------
+// the order of a round of count notes, from the lowest up, by their indexes, for a direction of \arpeggio (see arpeggioDirections()),
+// which \expand uses too, for the notes of a chord with arp
+static std::vector<size_t> arpeggioOrder(size_t count, const std::string& direction)
+{
+	std::vector<size_t> span(count);
+	for (size_t k = 0; k < count; k++) span[k] = k;
+	// the order of a round of the notes, which repeats (the modes of arp of Tidal Cycles): up and down, updown and downup, which
+	// don't repeat their turning notes, up&down and down&up, which do, converge (from the outer notes in), diverge (from the inner
+	// notes out), disconverge (in and out again, without its turning notes twice), pinkyup (every note followed by the top note) and
+	// thumbup (the bottom note before every other note), and pinkyupdown and thumbupdown, which go back down without their turning
+	// notes twice
+	auto reversed = [](std::vector<size_t> v) { std::reverse(v.begin(), v.end()); return v; };
+	// a round and then back, without the first and the last note of the way back, which are the turning notes
+	auto andBack = [&reversed](const std::vector<size_t>& v) {
+		std::vector<size_t> out = v;
+		std::vector<size_t> back = reversed(v);
+		if (back.size() > 2) out.insert(out.end(), back.begin() + 1, back.end() - 1);
+		return out;
+	};
+	// a round that goes back without its last note on the way up and on the way back, as Tidal's pinkyupdown and thumbupdown
+	auto initAndBack = [&reversed](const std::vector<size_t>& v) {
+		if (v.size() < 2) return v;
+		std::vector<size_t> out(v.begin(), v.end() - 1);
+		std::vector<size_t> back = reversed(v);
+		out.insert(out.end(), back.begin(), back.end() - 1);
+		return out;
+	};
+	std::vector<size_t> converge;
+	for (size_t lo = 0, hi = span.size(); lo < hi;) {
+		converge.push_back(lo++);
+		if (lo < hi) converge.push_back(--hi);
+	}
+	std::vector<size_t> pinky, thumb;
+	for (size_t k = 0; k + 1 < span.size(); k++) {
+		pinky.push_back(k);
+		pinky.push_back(span.size() - 1);
+	}
+	for (size_t k = 1; k < span.size(); k++) {
+		thumb.push_back(0);
+		thumb.push_back(k);
+	}
+	if (span.size() < 2) pinky = thumb = span;
+	std::vector<size_t> round = span;
+	if (direction == "down") round = reversed(span);
+	else if (direction == "updown") round = andBack(span);
+	else if (direction == "downup") round = andBack(reversed(span));
+	else if (direction == "up&down") {
+		round = span;
+		std::vector<size_t> back = reversed(span);
+		round.insert(round.end(), back.begin(), back.end());
+	}
+	else if (direction == "down&up") {
+		round = reversed(span);
+		round.insert(round.end(), span.begin(), span.end());
+	}
+	else if (direction == "converge") round = converge;
+	else if (direction == "diverge") round = reversed(converge);
+	else if (direction == "disconverge") round = andBack(converge);
+	else if (direction == "pinkyup") round = pinky;
+	else if (direction == "pinkyupdown") round = initAndBack(pinky);
+	else if (direction == "thumbup") round = thumb;
+	else if (direction == "thumbupdown") round = initAndBack(thumb);
+	return round;
+}
+
+//--------------------------------------------------------------
+const std::vector<std::string>& Session::expandWords()
+{
+	// the words of \expand in its curly brackets, for its completion: arp and arpeggio, and the directions after them
+	static const std::vector<std::string> words = [] {
+		std::vector<std::string> w = {"arp", "arpeggio"};
+		const std::vector<std::string>& directions = arpeggioDirections();
+		w.insert(w.end(), directions.begin(), directions.end());
+		return w;
+	}();
+	return words;
 }
 
 //--------------------------------------------------------------
@@ -3774,62 +3926,9 @@ CmdOutput Session::cmdArpeggio(CmdInput& cmdInput, int lineNum, int numLines)
 			span.push_back(higher);
 		}
 	}
-	// the order of a round of the notes, which repeats (the modes of arp of Tidal Cycles): up and down, updown and downup, which
-	// don't repeat their turning notes, up&down and down&up, which do, converge (from the outer notes in), diverge (from the inner
-	// notes out), disconverge (in and out again, without its turning notes twice), pinkyup (every note followed by the top note) and
-	// thumbup (the bottom note before every other note), and pinkyupdown and thumbupdown, which go back down without their turning
-	// notes twice
-	auto reversed = [](std::vector<ArpNote> v) { std::reverse(v.begin(), v.end()); return v; };
-	// a round and then back, without the first and the last note of the way back, which are the turning notes
-	auto andBack = [&reversed](const std::vector<ArpNote>& v) {
-		std::vector<ArpNote> out = v;
-		std::vector<ArpNote> back = reversed(v);
-		if (back.size() > 2) out.insert(out.end(), back.begin() + 1, back.end() - 1);
-		return out;
-	};
-	// a round that goes back without its last note on the way up and on the way back, as Tidal's pinkyupdown and thumbupdown
-	auto initAndBack = [&reversed](const std::vector<ArpNote>& v) {
-		if (v.size() < 2) return v;
-		std::vector<ArpNote> out(v.begin(), v.end() - 1);
-		std::vector<ArpNote> back = reversed(v);
-		out.insert(out.end(), back.begin(), back.end() - 1);
-		return out;
-	};
-	std::vector<ArpNote> converge;
-	for (size_t lo = 0, hi = span.size(); lo < hi;) {
-		converge.push_back(span[lo++]);
-		if (lo < hi) converge.push_back(span[--hi]);
-	}
-	std::vector<ArpNote> pinky, thumb;
-	for (size_t k = 0; k + 1 < span.size(); k++) {
-		pinky.push_back(span[k]);
-		pinky.push_back(span.back());
-	}
-	for (size_t k = 1; k < span.size(); k++) {
-		thumb.push_back(span.front());
-		thumb.push_back(span[k]);
-	}
-	if (span.size() < 2) pinky = thumb = span;
-	std::vector<ArpNote> round = span;
-	if (direction == "down") round = reversed(span);
-	else if (direction == "updown") round = andBack(span);
-	else if (direction == "downup") round = andBack(reversed(span));
-	else if (direction == "up&down") {
-		round = span;
-		std::vector<ArpNote> back = reversed(span);
-		round.insert(round.end(), back.begin(), back.end());
-	}
-	else if (direction == "down&up") {
-		round = reversed(span);
-		round.insert(round.end(), span.begin(), span.end());
-	}
-	else if (direction == "converge") round = converge;
-	else if (direction == "diverge") round = reversed(converge);
-	else if (direction == "disconverge") round = andBack(converge);
-	else if (direction == "pinkyup") round = pinky;
-	else if (direction == "pinkyupdown") round = initAndBack(pinky);
-	else if (direction == "thumbup") round = thumb;
-	else if (direction == "thumbupdown") round = initAndBack(thumb);
+	// the order of a round of the notes, which repeats (see arpeggioOrder())
+	std::vector<ArpNote> round;
+	for (size_t k : arpeggioOrder(span.size(), direction)) round.push_back(span[k]);
 	std::vector<std::string> output;
 	int count = totalUnits / noteUnits;
 	for (int k = 0; k < count; k++) {
@@ -6804,9 +6903,47 @@ CmdOutput Session::cmdExpand(CmdInput& cmdInput, int lineNum, int numLines)
 	{
 		std::vector<std::string> args(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
 		if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
-		// notes after it gives the notes of the chord, one after the other, without the angle brackets (e.g. for \apply)
-		bool asNotes = (args.size() >= 2 && args.back() == "notes");
-		if (asNotes) args.pop_back();
+		// arp (or arpeggio) after it gives the notes of the chord, one after the other, without the angle brackets (e.g. for \apply), in
+		// the order of a direction of \arpeggio after it, up by default (e.g. \expand {c'm7 arp down}, see arpeggioOrder())
+		const std::vector<std::string>& directions = arpeggioDirections();
+		auto isDirection = [&directions](const std::string& word) { return std::find(directions.begin(), directions.end(), word) != directions.end(); };
+		bool asNotes = false;
+		std::string direction = "up";
+		for (size_t k = 1; k < args.size(); k++) {
+			if (args[k] != "arp" && args[k] != "arpeggio") continue;
+			asNotes = true;
+			if (k + 1 < args.size()) {
+				if (!isDirection(args[k+1])) {
+					std::string names;
+					for (size_t i = 0; i < directions.size(); i++) names += (i == 0 ? "" : (i + 1 == directions.size() ? ", or " : ", ")) + directions[i];
+					return genErrorAt(args[k+1], "\\expand: the direction after " + args[k] + " is " + names + ", not " + args[k+1]);
+				}
+				direction = args[k+1];
+				if (k + 2 < args.size()) return genErrorAt(args[k+2], "\\expand: " + args[k+2] + " is left after the direction of " + args[k]);
+			}
+			args.resize(k);
+			break;
+		}
+		// a direction without arp before it
+		for (size_t k = 1; k < args.size(); k++) {
+			if (isDirection(args[k])) return genErrorAt(args[k], "\\expand: a direction goes after arp (or arpeggio), e.g. \\expand {c'm7 arp " + args[k] + "}");
+		}
+		// a chord with words after it that are not the octaves (e.g. notes in \expand {c'm7 notes}, or {c'm7 2 notes})
+		if (args.size() >= 2 && !(args.size() == 2 && isNumber(args[1]))) {
+			std::string first = plainText(args[0]);
+			if (startsWith(first, "<")) {
+				size_t close = chordClose(first);
+				if (close != std::string::npos) first = first.substr(1, close - 1);
+			}
+			std::vector<ChordTone> alone;
+			bool chordAlone = false;
+			namedChordTones(first, alone, chordAlone);
+			if (chordAlone) {
+				const std::string& wrong = (args.size() == 2 ? args[1] : args[2]);
+				return genErrorAt(wrong, "\\expand takes the octaves the chord spans after it, and arp (or arpeggio) for its notes one after "
+						"the other, not " + wrong + ", e.g. \\expand {c'm7 2 arp}");
+			}
+		}
 		if (!args.empty() && args.size() <= 2) {
 			// in angle brackets, what follows them (a duration and marks, e.g. <c'm7>4-.) stays after the chord
 			std::string name = plainText(args[0]);
@@ -6826,7 +6963,8 @@ CmdOutput Session::cmdExpand(CmdInput& cmdInput, int lineNum, int numLines)
 				// the notes, with what followed the angle brackets (a duration and marks) on the first one
 				if (asNotes) {
 					std::vector<std::string> output;
-					for (const ChordTone& tone : notes) output.push_back(chordToneText(tone));
+					std::stable_sort(notes.begin(), notes.end(), [](const ChordTone& a, const ChordTone& b) { return a.quarterTones < b.quarterTones; });
+					for (size_t k : arpeggioOrder(notes.size(), direction)) output.push_back(chordToneText(notes[k]));
 					output.front() += after;
 					return genOutput(output);
 				}
@@ -8943,7 +9081,7 @@ std::pair<int, std::string> Session::parseMelodicLineTokens(std::vector<std::str
 			// the closing bracket, which isn't a diminuendo (\>) or an accent (->)
 			size_t close = std::string::npos;
 			for (size_t c = 1; c < token.size(); c++) {
-				if (token[c] == '>' && token[c-1] != '\\' && token[c-1] != '-') { close = c; break; }
+				if (token[c] == '>' && chordClosesAt(token, c, true)) { close = c; break; }
 			}
 			if (close != std::string::npos) {
 				std::vector<std::string> inside = tokenizeString(token.substr(1, close - 1), " ");

@@ -1511,6 +1511,8 @@ std::vector<std::string> Session::tokenizeChord(std::string input, bool includeA
 {
 	bool isString = false;
 	int quotesCounter = 0;
+	// whether the chord is open, for a > after a hyphen (see chordClosesAt())
+	bool insideChord = false;
 	std::vector<std::string> tokens;
 	std::string token;
 	for (size_t i = 0; i < input.size(); i++) {
@@ -1527,10 +1529,12 @@ std::vector<std::string> Session::tokenizeChord(std::string input, bool includeA
 		// so that they are not concatenated to the token
 		// a '<' after a backslash is a crescendo (\<), not a chord opening, even if a dynamic follows it (e.g. \<\mp)
 		else if (input[i] == '<' && (i == 0 || input[i-1] != '\\')) {
+			insideChord = true;
 			if (includeAngleBrackets) token += input[i];
 			continue;
 		}
-		else if (input[i] == '>' && (i > 0 && input[i-1] != '\\' && input[i-1] != '-')) {
+		else if (input[i] == '>' && i > 0 && chordClosesAt(input, i, insideChord)) {
+			insideChord = false;
 			if (includeAngleBrackets) token += input[i];
 			continue;
 		}
@@ -1572,8 +1576,11 @@ bool Session::areBracketsBalanced(std::string str)
 			}
 		}
 		else if (str[i] == '}' || str[i] == ']' || str[i] == ')' || str[i] == '>') {
+			// a > after - is an accent (e.g. c4->), but inside a chord a - after a digit lowers a tone of a chord by its name (e.g. <c'm.5->)
+			bool closesChord = (str[i] == '>' && i > 0 && str[i-1] != '\\' &&
+					(str[i-1] != '-' || (!temp.empty() && temp.top() == '<' && i >= 2 && isdigit((unsigned char)str[i-2]))));
 			if (str[i] == '>') {
-				if ((i == 0 || (i > 0 && (str[i-1] != '\\' && str[i-1] != '-'))) && temp.empty()) {
+				if ((i == 0 || closesChord) && temp.empty()) {
 					return false;
 				}
 			}
@@ -1585,9 +1592,7 @@ bool Session::areBracketsBalanced(std::string str)
 					|| (temp.top() == '(' && str[i] == ')')
 					|| (temp.top() == '<' && str[i] == '>'))) {
 				if (str[i] == '>') {
-					if (i > 0 && (str[i-1] != '\\' && str[i-1] != '-')) {
-						temp.pop();
-					}
+					if (closesChord) temp.pop();
 				}
 				else {
 					temp.pop();
@@ -1646,8 +1651,11 @@ bool Session::areBracketsBalanced(std::vector<std::string> v)
 				}
 			}
 			else if (v[i][j] == ']' || v[i][j] == '>') {
+				// as in the string variant above
+				bool closesChord = (v[i][j] == '>' && j > 0 && v[i][j-1] != '\\' &&
+						(v[i][j-1] != '-' || (!charStack.empty() && charStack.top() == '<' && j >= 2 && isdigit((unsigned char)v[i][j-2]))));
 				if (v[i][j] == '>') {
-					if ((j == 0 || (j > 0 && (v[i][j-1] != '\\' && v[i][j-1] != '-'))) && charStack.empty()) {
+					if ((j == 0 || closesChord) && charStack.empty()) {
 						return false;
 					}
 				}
@@ -1657,9 +1665,7 @@ bool Session::areBracketsBalanced(std::vector<std::string> v)
 				if (!charStack.empty() && ((charStack.top() == '[' && v[i][j] == ']')
 						|| (charStack.top() == '<' && v[i][j] == '>'))) {
 					if (v[i][j] == '>') {
-						if (j > 0 && (v[i][j-1] != '\\' && v[i][j-1] != '-')) {
-							charStack.pop();
-						}
+						if (closesChord) charStack.pop();
 					}
 					else {
 						charStack.pop();
@@ -2679,7 +2685,7 @@ std::vector<std::string> Session::detectRepetitions(std::vector<std::string> tok
 				// a '<' after a backslash is a crescendo (\<), and a '>' after a backslash or a hyphen
 				// is a diminuendo (\>) or an accent (->), so they don't open or close a chord
 				// otherwise a crescendo after a note would merge all the following tokens into one chord token
-				bool notChordBracket = (pos > 0 && (expression[pos-1] == '\\' || (c == '>' && expression[pos-1] == '-')));
+				bool notChordBracket = (pos > 0 && (expression[pos-1] == '\\' || (c == '>' && !chordClosesAt(expression, pos, angleBracketDepth > 0))));
 				if (c == '<' && !notChordBracket) {
 					++angleBracketDepth;
 					++pos;

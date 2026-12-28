@@ -1712,7 +1712,7 @@ void MusicXMLLoader::convert(const std::string& xml)
 				char c = str[end];
 				if (c == '"') insideText = !insideText;
 				// a '>' after a backslash or a hyphen is a diminuendo or an accent, not the end of a chord
-				else if (!insideText && insideChord && c == '>' && str[end-1] != '\\' && str[end-1] != '-') insideChord = false;
+				else if (!insideText && insideChord && c == '>' && chordClosesAt(str, end, true)) insideChord = false;
 				else if (!insideText && !insideChord && c == ' ') break;
 			}
 			tokens.push_back({pos, end});
@@ -2025,7 +2025,7 @@ std::string withoutRepeatedDurations(const std::string& line)
 		if (c == '"') inQuotes = !inQuotes;
 		// (not a hairpin, \< or \>, nor an accent, ->)
 		if (!inQuotes && c == '<' && before != '\\') inChord = true;
-		else if (!inQuotes && c == '>' && inChord && before != '\\' && before != '-') inChord = false;
+		else if (!inQuotes && c == '>' && inChord && chordClosesAt(line, i, true)) inChord = false;
 		if (c == ' ' && !inQuotes && !inChord) {
 			tokens.push_back(token);
 			token.clear();
