@@ -228,6 +228,11 @@ class Session
 		const std::map<std::string, CommandSpec> commandMethodSpecs = {
 			{"\\score.seqstep", {ArgsMode::values, true}},
 			{"\\editor.mode", {ArgsMode::values, true}},
+			// \monitor alone takes a bar or loop as it is written (see cmdMonitor()), and its methods their values
+			{"\\monitor.out", {ArgsMode::values}},
+			{"\\monitor.follow", {ArgsMode::values}},
+			{"\\monitor.midiport", {ArgsMode::values}},
+			{"\\monitor.setup", {ArgsMode::values}},
 		};
 		NameKind nameKind(const std::string& name);
 
@@ -367,7 +372,7 @@ class Session
 		// from 1, as a destination (0 for the first two, -a for the channels a and a + 1, or a for the channel a alone), or an error
 		std::string outputChannels(std::vector<std::string> args, const std::string& owner, int& destination);
 		// the channels of a destination of the output (see outputChannels()), from 0: a pair, or one channel
-		// monitoring (see \monitor and \barname.monitor): the channels of the monitor (e.g. headphones, 1 and 2 by default), the channels
+		// monitoring (see \monitor): the channels of the monitor (e.g. headphones, 1 and 2 by default), the channels
 		// of the PA that are copied to them while nothing is monitored (see App::onAudioOut()), if monitorFollowOn, the MIDI port the
 		// monitored MIDI instruments play to (from 0, or -1 for none), and whether a bar is monitored now, which the sequencer sets
 		std::atomic<int> monitorOut{0};

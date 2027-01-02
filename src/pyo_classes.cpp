@@ -1452,7 +1452,7 @@ def _livelily_stack_set_(name, stage, attr, value):
 		return "error: " + str(e)
 
 def _livelily_stack_twin_(name, twin, out, chnl=-1, voices=0):
-	# a copy of the stack of an instrument, which plays its notes in the monitor (see \barname.monitor), made again every time: its
+	# a copy of the stack of an instrument, which plays its notes in the monitor (see \monitor \barname), made again every time: its
 	# classes, files, and the values of their attributes, the attributes that follow the note or envelopes, its level and position,
 	# playing to out; a SoundFont in it reads the inputs chnl and chnl + 1 (where the SoundFont of the twin plays)
 	# name can also be a ugen, the sound an instrument is monitored with (see \monitor.setup), and voices the most notes the copy plays

@@ -1,6 +1,6 @@
 \monitor.setup gives an instrument a sound of its own in
 the monitor, which it is monitored with in place of its
-own sound (see \help \barname.monitor), e.g. when a MIDI
+own sound (see \help \monitor), e.g. when a MIDI
 instrument can't play to another channel, or to hear a
 distinct sound in the headphones.
 

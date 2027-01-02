@@ -2076,8 +2076,8 @@ const std::vector<Session::NameKindEntry>& Session::nameKinds()
 			[](Session& s, CmdInput& in, int l, int n) { return s.isInstrument(in.inputVec, l, n); }, nullptr},
 		// a bar or loop name gives its bars, and with an instrument after a dot, the line of that instrument, and it takes no arguments
 		// goto and locate take a bar or loop name, check takes a number, and insert and change a melodic line as it is written (see addLineToBar())
-		{NameKind::loop, "a bar or loop", false, {"change", "export", "goto", "insert", "locate", "monitor"},
-			{{"", takesNone}, {"*", takesNone}, {"goto", {A::raw}}, {"locate", {A::raw}}, {"monitor", {A::values}}, {"insert", {A::raw}}, {"change", {A::raw}}}, false,
+		{NameKind::loop, "a bar or loop", false, {"change", "export", "goto", "insert", "locate"},
+			{{"", takesNone}, {"*", takesNone}, {"goto", {A::raw}}, {"locate", {A::raw}}, {"insert", {A::raw}}, {"change", {A::raw}}}, false,
 			[](Session& s, const std::string& n) { return s.sharedData.loopsIndexes.count(n) > 0; },
 			[](Session& s, CmdInput& in, int l, int n) { return s.isBarLoop(in.inputVec, in.isMainCmd, l, n); }, nullptr},
 		// a function called takes its arguments evaluated, as any command (e.g. \myfunc \random {1 4} gets a number, \myfunc \x the value
@@ -2846,7 +2846,7 @@ const std::unordered_map<std::string, Session::CommandEntry>& Session::commandTa
 		{"\\tup", {&Session::cmdTuplet, {ArgsMode::values}}},
 		{"\\cluster", {&Session::cmdCluster, {ArgsMode::values}, true}},
 		{"\\arpeggio", {&Session::cmdArpeggio, {ArgsMode::values}}},
-		{"\\monitor", {&Session::cmdMonitor, {ArgsMode::values}, true}},
+		{"\\monitor", {&Session::cmdMonitor, {ArgsMode::raw}, true}},
 		{"\\arp", {&Session::cmdArpeggio, {ArgsMode::values}}},
 		// commands of playback and state, with instrument names, or values
 		{"\\mute", {&Session::cmdMute, {ArgsMode::values}}},
@@ -5617,11 +5617,40 @@ CmdOutput Session::cmdNuminsts(CmdInput& cmdInput, int lineNum, int numLines)
 //--------------------------------------------------------------
 CmdOutput Session::cmdMonitor(CmdInput& cmdInput, int lineNum, int numLines)
 {
-	// the settings of monitoring (see \barname.monitor): \monitor.out with the channels of the monitor (e.g. headphones, 1 and 2 by
+	// the settings of monitoring (see \monitor \barname, below): \monitor.out with the channels of the monitor (e.g. headphones, 1 and 2 by
 	// default), \monitor.follow with the channels of the PA, which the monitor hears while nothing is monitored, or off, and
 	// \monitor.midiport with the MIDI port the monitored MIDI instruments play to, on their own channels
 	const std::string& command = cmdInput.inputVec[0];
-	if (command == "\\monitor") return genError("\\monitor takes its methods, out, follow, midiport, and setup, e.g. \\monitor.out {1 2}");
+	// \monitor alone takes a bar or loop, as it is written (its arguments are raw, see commandTable()), and the instruments and the times
+	// after it, which are evaluated (e.g. \monitor {\myloop \violin \n}), or stop (see monitorBarLoop()); its methods evaluate theirs
+	// (see commandMethodSpecs)
+	if (command == "\\monitor") {
+		std::vector<std::string> args(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
+		if (args.size() >= 2 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
+		const std::string usage = "\\monitor takes a bar or loop to monitor, with the instruments that play it and how many times it plays, "
+			"e.g. \\monitor {\\myloop \\violin 2}, or stop, or its methods, out, follow, midiport, and setup";
+		if (args.empty()) return genError(usage);
+		if (args.size() == 1 && args[0] == "stop") return monitorBarLoop("", -1, {"stop"});
+		// the bar or loop, as it is written, or what an expression gives (e.g. a variable that holds the name of one)
+		std::string name = args[0];
+		if (!sharedData.loopsIndexes.count(name)) {
+			CmdOutput evaluated = evalArgs({name}, lineNum, numLines);
+			if (evaluated.errorCode != 3 && evaluated.outputVec.size() == 1) {
+				std::string value = plainText(evaluated.outputVec[0]);
+				if (!startsWith(value, "\\")) value = "\\" + value;
+				if (sharedData.loopsIndexes.count(value)) name = value;
+			}
+		}
+		auto loop = sharedData.loopsIndexes.find(name);
+		if (loop == sharedData.loopsIndexes.end()) return genErrorAt(args[0], args[0] + " is not a bar or loop: " + usage);
+		std::vector<std::string> rest(args.begin() + 1, args.end());
+		if (!rest.empty()) {
+			CmdOutput evaluated = evalArgs(rest, lineNum, numLines);
+			if (evaluated.errorCode == 3) return evaluated;
+			rest = evaluated.outputVec;
+		}
+		return monitorBarLoop(name, loop->second, rest);
+	}
 	std::string method = command.substr(command.find('.') + 1);
 	std::vector<std::string> args(cmdInput.inputVec.begin() + 1, cmdInput.inputVec.end());
 	if (method == "out") {
@@ -11488,9 +11517,9 @@ CmdOutput Session::monitorSetup(std::vector<std::string> args)
 }
 
 //--------------------------------------------------------------
-// \barname.monitor plays a bar or loop through the channels of the monitor (see \monitor.out), while the performance plays on,
-// e.g. \mybar.monitor, \mybar.monitor {\violin \viola 2}: instrument names, with or without a backslash, play it (all instruments
-// if none is named), and a number is how many times it plays (once if none is given), and \mybar.monitor stop stops what is monitored
+// \monitor \barname plays a bar or loop through the channels of the monitor (see \monitor.out), while the performance plays on,
+// e.g. \monitor \mybar, \monitor {\mybar \violin \viola 2}: instrument names, with or without a backslash, play it (all instruments
+// if none is named), and a number is how many times it plays (once if none is given), and \monitor stop stops what is monitored
 CmdOutput Session::monitorBarLoop(const std::string& barLoopName, int loopIndex, const std::vector<std::string>& args)
 {
 	MonitorRequest request;
@@ -11499,10 +11528,10 @@ CmdOutput Session::monitorBarLoop(const std::string& barLoopName, int loopIndex,
 	else {
 		bool timesGiven = false;
 		for (const std::string& arg : args) {
-			if (arg == "stop") return genErrorAt(arg, barLoopName + ".monitor stop takes nothing else");
+			if (arg == "stop") return genErrorAt(arg, "\\monitor stop takes nothing else, as it stops what is monitored");
 			if (isNumber(arg) || isFloat(arg)) {
-				if (timesGiven) return genErrorAt(arg, barLoopName + ".monitor takes one number, how many times it plays");
-				if (arg.find('.') != std::string::npos || std::stoi(arg) < 1) return genErrorAt(arg, barLoopName + ".monitor plays the bar or loop a whole number of times, from 1");
+				if (timesGiven) return genErrorAt(arg, "\\monitor takes one number, how many times " + barLoopName + " plays");
+				if (arg.find('.') != std::string::npos || std::stoi(arg) < 1) return genErrorAt(arg, "\\monitor plays " + barLoopName + " a whole number of times, from 1");
 				request.times = std::stoi(arg);
 				timesGiven = true;
 				continue;
@@ -11510,8 +11539,8 @@ CmdOutput Session::monitorBarLoop(const std::string& barLoopName, int loopIndex,
 			std::string name = (arg.size() > 0 && arg[0] == '\\' ? arg : "\\" + arg);
 			auto it = sharedData.instrumentIndexes.find(name);
 			if (it == sharedData.instrumentIndexes.end()) {
-				return genErrorAt(arg, arg + ": " + barLoopName + ".monitor takes names of instruments and how many times the bar or loop plays, "
-						"e.g. " + barLoopName + ".monitor {\\" + sharedData.instruments.begin()->second.getName() + " 2}");
+				return genErrorAt(arg, arg + ": \\monitor takes, after " + barLoopName + ", names of instruments and how many times it plays, "
+						"e.g. \\monitor {" + barLoopName + " \\" + sharedData.instruments.begin()->second.getName() + " 2}");
 			}
 			if (std::find(request.instruments.begin(), request.instruments.end(), it->second) != request.instruments.end()) {
 				return genErrorAt(arg, arg + " is named twice");
@@ -11676,9 +11705,7 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 			}
 			// monitoring the bar or loop, through the channels of the monitor (see monitorBarLoop())
 			if (hasDot && commands.size() > 1 && commands[1] == "monitor") {
-				std::vector<std::string> args(commands.begin() + 2, commands.end());
-				if (args.size() > 1 && args.front() == "{" && args.back() == "}") args = {args.begin() + 1, args.end() - 1};
-				return std::make_pair(barLoopExists, monitorBarLoop(barLoopName, indexLocal, args));
+				return std::make_pair(barLoopExists, genErrorAt(originalCommands[0], "a bar or loop is monitored with \\monitor, e.g. \\monitor " + barLoopName));
 			}
 			// a bar that is being defined, written in its own definition (also the bar a next version is defined for, which is the
 			// bar the lines name, see cmdBar()), gives only the lines of its instruments that come before, e.g. \3.\inst1 in \bar 3 { }
@@ -11756,7 +11783,7 @@ std::pair<bool, CmdOutput> Session::isBarLoop(std::vector<std::string>& original
 					}
 				}
 				else if (sharedData.instrumentIndexes.find(commands[1]) == sharedData.instrumentIndexes.end()) {
-					return std::make_pair(barLoopExists, genError("if methods or arguments are provided to a bar/loop, first must be \"goto\", \"locate\", \"monitor\", or name of instrument"));
+					return std::make_pair(barLoopExists, genError("if methods or arguments are provided to a bar/loop, first must be \"goto\", \"locate\", or name of instrument"));
 				}
 				if (commands.size() < 3 && commands[1].compare("goto") == 0) {
 					return std::make_pair(barLoopExists, genError("\"goto\" takes one argument, the bar/loop-name/index to go to"));

@@ -1,9 +1,39 @@
-\monitor sets where a bar or a loop is monitored (see
-\help \barname.monitor). It does nothing by itself, you
-must call one of its methods, concatenated with a dot.
+\monitor plays a bar or a loop through the channels of the
+monitor (e.g. headphones), while the performance plays on
+through the PA, so it can be heard before it is played:
 
-The channels of the output of the monitor (e.g.
-headphones), a pair or one channel, 1 and 2 by default:
+\monitor \mybar
+\monitor {\myloop \violin \viola 2}
+\monitor stop
+
+After the bar or loop come names of instruments, with or
+without a backslash, and a number, how many times it
+plays. Without instruments, all instruments play it, and
+without a number, it plays once. The bar or loop can also
+be given by a variable that holds its name. stop stops
+what is monitored, at once.
+
+It starts at the next bar of the performance, or, when the
+loop has as many bars as the loop that plays, at the start
+of that loop. Every bar of it starts with a bar of the
+performance: a longer bar is cut, and a shorter one waits.
+A new \monitor replaces what is monitored, at the next
+bar. Before \score.play, it starts with the score, and it
+stops when the score stops.
+
+The instruments play it as they are, also when they are
+muted, without highlights in the editor and the score,
+and without the functions bound to them:
+a SoundFont plays on a channel of its own, a stack of Pyo
+plays from a copy of it, made again every time, and a
+MIDI instrument plays to the port of the monitor, on its
+own channel. An instrument that only sends OSC is left
+out, or is an error when it is named.
+
+Its methods set where and how it is monitored:
+
+The channels of the output of the monitor, a pair or one
+channel, 1 and 2 by default:
 
 \monitor.out {1 2}
 
@@ -25,6 +55,11 @@ a ugen or a SoundFont (see \help \monitor.setup), or off:
 
 \monitor.setup {\violin \softsine}
 
-Errors worth knowing: channels the output doesn't have
-(see \outchannels), two channels that are not neighbours,
-and a MIDI port that doesn't exist.
+Errors worth knowing: a name that is not a bar or loop, or
+not an instrument, an instrument named twice, a number
+that is not a whole number from 1, two numbers, stop with
+anything else, a MIDI instrument without \monitor.midiport
+or a setup, the SoundFonts of more than 8 instruments and
+of their twins going through stacks, channels the output
+doesn't have (see \outchannels), two channels that are
+not neighbours, and a MIDI port that doesn't exist.

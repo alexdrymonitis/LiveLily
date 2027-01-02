@@ -1,6 +1,6 @@
 \monitor.out sets the channels of the output of the
 monitor (e.g. headphones), where a bar or a loop is
-monitored (see \help \barname.monitor), a pair or one
+monitored (see \help \monitor), a pair or one
 channel, 1 and 2 by default:
 
 \monitor.out {1 2}

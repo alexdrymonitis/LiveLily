@@ -2,7 +2,7 @@
 channels of the monitor (see \monitor.out) while nothing
 is monitored, so that the monitor hears the performance,
 until a bar or a loop is monitored (see
-\help \barname.monitor):
+\help \monitor):
 
 \monitor.follow {3 4}
 
